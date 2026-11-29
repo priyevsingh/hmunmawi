@@ -139,21 +139,131 @@ final class UsageWatch {
 
     /// Claude usage per account from files a tool of yours writes: <folder>/<account>.json with "used" (percent),
     /// "resets_at" and "updated" (Unix seconds). The folder is HMClaudeUsageFolder; nothing is read until it's set.
+    /// When the file also lists windows (session vs week) in `windows` or `detail`, the higher — blocking — window
+    /// is the one shown, so a 100% weekly limit is never hidden behind a 22% session.
     nonisolated static func claudeLocal() -> [Reading] {
         let folder = UserDefaults.standard.string(forKey: "HMClaudeUsageFolder") ?? ""
         guard !folder.isEmpty else { return [] }
         let dir = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }.compactMap { f in
+            let account = f.deletingPathExtension().lastPathComponent
             guard let d = try? Data(contentsOf: f), let root = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
-                return Reading(service: "Claude", detail: f.deletingPathExtension().lastPathComponent, usedPercent: nil, resets: nil,
+                return Reading(service: "Claude", detail: account.capitalized, usedPercent: nil, resets: nil,
                                source: "your usage files", read: nil, problem: "Couldn't read this account's usage file")
             }
-            return Reading(service: "Claude", detail: f.deletingPathExtension().lastPathComponent.capitalized,
-                           usedPercent: (root["used"] as? Double) ?? (root["used"] as? Int).map(Double.init),
-                           resets: (root["resets_at"] as? Double).map { Date(timeIntervalSince1970: $0) },
-                           source: "your usage files", read: (root["updated"] as? Double).map { Date(timeIntervalSince1970: $0) }, problem: nil)
+            return reading(fromClaudeFile: root, account: account)
         }
+    }
+
+    /// One named usage window (session, week, …) from a Claude usage file.
+    struct UsageWindow: Equatable {
+        var name: String
+        var used: Double
+        var resets: Date?
+    }
+
+    /// Picks the blocking window: the highest used percent. A higher window without its own reset is trusted
+    /// only when the file itself is fresh (updated within 36 hours); otherwise a stale weekly 100% in an old
+    /// file would hide a long-finished plan.
+    nonisolated static func blockingWindow(
+        used: Double?,
+        resets: Date?,
+        updated: Date?,
+        detail: [String: Any]?,
+        windows: [[String: Any]]?,
+        now: Date = .now
+    ) -> UsageWindow? {
+        var list: [UsageWindow] = []
+        if let windows, !windows.isEmpty {
+            for w in windows {
+                let name = w["name"] as? String ?? ""
+                let u = (w["used"] as? Double) ?? (w["used"] as? Int).map(Double.init)
+                guard let u else { continue }
+                let r = epoch(w["resets_at"])
+                list.append(UsageWindow(name: name, used: u, resets: r))
+            }
+        } else if let detail, !detail.isEmpty {
+            for (name, raw) in detail {
+                let u: Double
+                if let n = raw as? Double { u = n }
+                else if let n = raw as? Int { u = Double(n) }
+                else { continue }
+                let isSession = name.lowercased().contains("session")
+                list.append(UsageWindow(name: name, used: u, resets: isSession ? resets : nil))
+            }
+        }
+        if list.isEmpty {
+            guard let used else { return nil }
+            return UsageWindow(name: "", used: used, resets: resets)
+        }
+        let fresh = updated.map { now.timeIntervalSince($0) < 36 * 3600 } ?? false
+        let trusted = list.filter { w in
+            if w.resets != nil { return true }
+            // Window with no reset of its own (typical for "week" in older files): only if the file is fresh.
+            return fresh || abs(w.used - (used ?? w.used)) < 0.5
+        }
+        let pick = (trusted.isEmpty ? list : trusted).max { a, b in
+            if a.used != b.used { return a.used < b.used }
+            let aWeek = a.name.lowercased().contains("week")
+            let bWeek = b.name.lowercased().contains("week")
+            if aWeek != bWeek { return !aWeek && bWeek }
+            return false
+        }
+        return pick
+    }
+
+    nonisolated static func windowCaption(_ name: String) -> String? {
+        let n = name.lowercased()
+        if n.contains("week") { return "week" }
+        if n.contains("session") { return "session" }
+        if name.isEmpty { return nil }
+        return name
+    }
+
+    /// Headline for the AI job pause card when a Claude plan is at 100% even if the policy file is not blocked.
+    nonisolated static func providerPauseLine(_ readings: [Reading], now: Date = .now) -> String? {
+        let blocked = readings.filter { r in
+            r.service.hasPrefix("Claude")
+                && (r.usedPercent ?? 0) >= 100
+                && (r.resets.map { $0 > now } ?? true)
+                && (r.read.map { now.timeIntervalSince($0) < 36 * 3600 } ?? true)
+        }
+        guard let r = blocked.max(by: { ($0.usedPercent ?? 0) < ($1.usedPercent ?? 0) }) else { return nil }
+        let who = [r.service, r.detail].compactMap { $0 }.joined(separator: " · ")
+        let window = (r.detail?.lowercased().contains("week") == true) ? "weekly limit reached" : "limit reached"
+        if let until = r.resets {
+            let when = until.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+            return "\(who): \(window); AI jobs wait until \(when)"
+        }
+        return "\(who): \(window); AI jobs wait until it resets"
+    }
+
+    /// Menu bar and the pause card share this: a 100% Claude plan limit wins over a policy file that is not blocked.
+    nonisolated static func pauseHeadline(blocked: Bool, policyHeadline: String, readings: [Reading], now: Date = .now) -> String {
+        if let line = providerPauseLine(readings, now: now), !blocked { return line }
+        return policyHeadline
+    }
+
+    nonisolated static func reading(fromClaudeFile root: [String: Any], account: String, now: Date = .now) -> Reading {
+        let used = (root["used"] as? Double) ?? (root["used"] as? Int).map(Double.init)
+        let resets = epoch(root["resets_at"])
+        let updated = epoch(root["updated"])
+        let windows = root["windows"] as? [[String: Any]]
+        let detail = root["detail"] as? [String: Any]
+        let best = blockingWindow(used: used, resets: resets, updated: updated, detail: detail, windows: windows, now: now)
+        let caption = best.flatMap { windowCaption($0.name) }
+        let label = [account.capitalized, caption].compactMap { $0 }.joined(separator: " · ")
+        return Reading(service: "Claude", detail: label,
+                       usedPercent: best?.used ?? used,
+                       resets: best?.resets,
+                       source: "your usage files", read: updated, problem: nil)
+    }
+
+    nonisolated static func epoch(_ raw: Any?) -> Date? {
+        if let n = raw as? Double { return Date(timeIntervalSince1970: n) }
+        if let n = raw as? Int { return Date(timeIntervalSince1970: TimeInterval(n)) }
+        return nil
     }
 
     nonisolated static func base32(_ s: String) -> String? {

@@ -10,14 +10,14 @@
           "action": "page:today"
         },
         {
-          "title": "Next payday is the month still unpaid",
-          "detail": "When a new Apple fiscal month has started but the previous payout has not landed yet, Next Apple payday stays on that unpaid month, and Last payout is the latest one already paid.",
+          "title": "Payday and this month stay on the right figures",
+          "detail": "When a new Apple fiscal month has started but the previous payout has not landed yet, Next Apple payday stays on that unpaid month, and Last payout is the latest already paid. This month's forecast uses last month's actual pace, not the unpaid month's report.",
           "action": "page:today"
         },
         {
-          "title": "Disconnected services leave the page",
-          "detail": "A service you disconnected no longer leaves a leftover card on an app page or on Today.",
-          "action": "page:apps"
+          "title": "Weekly AI limit and leftover cards tell the truth",
+          "detail": "Claude Team's weekly limit is the one that counts when it is higher than the 5-hour session, and AI job pause says so. A service you disconnected no longer leaves a leftover card, and wide section cards stay inside their bounds.",
+          "action": "page:today"
         }
       ]
     },

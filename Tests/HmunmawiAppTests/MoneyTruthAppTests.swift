@@ -145,15 +145,36 @@ private final class Calls: @unchecked Sendable {
 
     @Test func paydayPicksTheEarliestUnpaidFiscalMonthWhenANewMonthHasStarted() {
         // 29 Nov 2026 is day 1 of fiscal December, but October (ends 31 Oct, paid ≈ 3 Dec) is still unpaid.
-        let daily = ["2026-09-20": 26189.0 / 93.0, "2026-10-15": 24770.0 / 93.0, "2026-11-10": 7382.0 / 93.0]
+        // Fill every November day so last month's total is the real November pace, not one day scaled up.
+        var daily: [String: Double] = ["2026-09-20": 26189.0 / 93.0, "2026-10-15": 24770.0 / 93.0]
+        for day in 1...28 { daily[String(format: "2026-11-%02d", day)] = 0 }
+        daily["2026-11-10"] = 7382.0 / 93.0
         let overlap = MoneyPlan.plan(daily, now: date("2026-11-29"))
         #expect(overlap.nextPaydayName == "2026-10")
         #expect(overlap.paidMonthName == "2026-09")
         #expect(overlap.lastMonthName == "2026-11")
         #expect(!overlap.payIsThisMonth)
+        #expect(overlap.basedOnLastMonth)
         let pay = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: overlap.payDate)
         #expect(pay.year == 2026 && pay.month == 12 && pay.day == 3)
         #expect(abs(overlap.nextPaydayUSD - 24770.0 / 93.0) < 0.0001)
+        #expect(abs(overlap.lastMonthUSD - 7382.0 / 93.0) < 0.0001)
+        #expect(abs(overlap.forecastUSD - 7382.0 / 93.0) < 0.0001)
+
+        // Official reports for September (already paid) and October (next payday) must not become December's forecast.
+        let file = tempFile(); defer { try? FileManager.default.removeItem(at: file) }
+        write(file, date: "2026-11-29", rates: ["EUR": 1, "USD": 1.0, "INR": 93])
+        let money = Money(file: file, clock: { self.date("2026-11-29") }, fetcher: { nil })
+        money.loadCache(); money.setTarget("INR")
+        let official: [String: [String: Double]] = ["2026-09": ["INR": 26189], "2026-10": ["INR": 24770]]
+        let forecast = MoneyPlan.displayedForecast(plan: overlap, officialMonths: official, money: money)
+        let payday = official[overlap.nextPaydayName].map { money.convert(totals: $0).sum } ?? 0
+        let lastPayout = official[overlap.paidMonthName].map { money.convert(totals: $0).sum } ?? 0
+        #expect(abs(payday - 24770) < 0.51)
+        #expect(abs(forecast - 7382) < 0.51)
+        #expect(abs(lastPayout - 26189) < 0.51)
+        // If official were wrongly used for the forecast, December would show October's ₹24,770.
+        #expect(abs(forecast - 24770) > 1000)
 
         // The day after October's payday, November becomes the next unpaid month (paid ≈ 31 Dec).
         let after = MoneyPlan.plan(daily, now: date("2026-12-04"))

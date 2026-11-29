@@ -324,9 +324,14 @@ struct MenuBarPanel: View {
         if Extras.current.aiPauseCard.on {
             let snap = AIPolicyDisplay.parse(policy.statusJSON, loadFailed: policy.lastError != nil && policy.statusJSON.isEmpty)
             section("AI routines") {
-                Text(AIPolicyDisplay.headline(snap)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(UsageWatch.pauseHeadline(blocked: snap.blocked, policyHeadline: AIPolicyDisplay.headline(snap),
+                                             readings: UsageWatch.shared.readings))
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
-            .task { await policy.refresh() }
+            .task {
+                await policy.refresh()
+                await UsageWatch.shared.refresh()
+            }
         }
     }
 

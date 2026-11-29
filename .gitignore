@@ -95,3 +95,5 @@ scripts/.owner-build
 Tests/Worker/wrangler.hooks-live.toml
 docs/LIVE-ROLLBACK-*.json
 owner.json
+
+.verify-shots/
