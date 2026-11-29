@@ -1,7 +1,7 @@
 {
   "id": "appstoreconnect",
   "name": "App Store Connect",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "protocol": 1,
   "executable": "asc-addon",
   "summary": "Reads your apps' new customer reviews, App Store icons, where each version is on its way to release, and daily downloads and proceeds from Apple's sales reports, every hour.",
@@ -11,7 +11,8 @@
   "permissions": {
     "hosts": [
       "api.appstoreconnect.apple.com",
-      "api.frankfurter.dev"
+      "api.frankfurter.dev",
+      "open.er-api.com"
     ],
     "secrets": [
       "keyID",

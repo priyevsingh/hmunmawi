@@ -59,7 +59,8 @@ public enum MRRModel {
         return f.date(from: day)
     }
 
-    /// Where MRR is heading: each month it keeps (1 − churn) of itself and adds the new subscriptions' value.
+    /// A TREND, not a forecast: each month MRR keeps (1 − churn) of itself and adds the new subscriptions' value. The two ends
+    /// of `in30`/`in90` are two fits of the same data (the last 30 and the last 60 days), not a confidence interval.
     /// Gains and losses come from changes in active subscriptions, smoothed over a week so daily wobble doesn't
     /// count as churn (a day with both shows only the net); the range is the projection from the last 30 days and from the last 60.
     public static func project(_ points: [Point]) -> Projection? {

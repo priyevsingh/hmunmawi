@@ -77,7 +77,7 @@ import Testing
     }
 
     @Test func fieldNamesAndMoney() {
-        #expect(MetricExtractor.readable("mrr_gross_usd") == "MRR before Apple's cut" && MetricExtractor.readable("active_paid") == "Paying subscribers")
+        #expect(MetricExtractor.readable("mrr_gross_usd") == "MRR, customer price incl. tax" && MetricExtractor.readable("active_paid") == "Paying subscribers")
         #expect(MetricExtractor.readable("some_new_field") == "Some new field")
         #expect(MetricExtractor.isMoney("mrr_gross_usd") && MetricExtractor.isMoney("proceeds_usd") && !MetricExtractor.isMoney("units"))
         #expect(MetricExtractor.echoFields.contains("mrr_gross_usd"))

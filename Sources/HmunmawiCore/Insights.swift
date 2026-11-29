@@ -47,7 +47,7 @@ public enum MetricExtractor {
     static let moneyFields: Set<String> = ["proceeds_usd", "usd", "revenue", "proceeds", "earned"]
     /// Money is shown with "$": the known names, and any field that says it's in dollars ("mrr_usd").
     static func isMoney(_ field: String) -> Bool { moneyFields.contains(field) || field.hasSuffix("_usd") }
-    /// Fields that only repeat another one (MRR before Apple's cut moves with MRR): never a finding of their own.
+    /// Fields that only repeat another one (MRR at the customer price, tax included, moves with MRR): never a finding of their own.
     static let echoFields: Set<String> = ["mrr_gross_usd"]
     static let ignoredKinds: Set<String> = ["routine.run", "routine.tell", "icon.snapshot", "outreach.due", "outreach.batch", "plan.step", "mail.reply", "disk.low",
                                             "attention.items", "revenue.family_shares", "section.snapshot",
@@ -247,7 +247,7 @@ public enum MetricExtractor {
     static func date(_ ms: Millis) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
 
     static func readable(_ field: String) -> String {
-        let known = ["mrr_usd": "MRR", "mrr_gross_usd": "MRR before Apple's cut", "active_paid": "Paying subscribers",
+        let known = ["mrr_usd": "MRR", "mrr_gross_usd": "MRR, customer price incl. tax", "active_paid": "Paying subscribers",
                      "proceeds_usd": "Earnings", "units": "Downloads", "crashed": "Crashes"]
         if let k = known[field] { return k }
         let s = field.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: " usd", with: "")

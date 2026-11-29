@@ -39,12 +39,13 @@ struct MRRSummary: Sendable, Equatable {
         let lo = amount(r.lowerBound), hi = amount(r.upperBound)
         return lo == hi ? lo : "\(lo)–\(hi)"
     }
-    /// " MRR ₹X a month, in 90 days ₹A–₹B (rough)." for the Money card; empty before the first report.
-    @MainActor static func footer(_ s: MRRSummary?) -> String {
+    /// " MRR now ₹X a month, trend in 90 days ₹A–₹B (a trend, not a forecast)." plus the notes (not valued, weekly plans,
+    /// set to lapse, live estimate); empty before the first report.
+    @MainActor static func footer(_ s: MRRSummary?, notes: MRRNotes? = nil) -> String {
         guard let s, let latest = s.total.latest else { return "" }
-        var t = " MRR \(amount(latest.mrr)) a month"
-        if let p = s.total.projection { t += ", in 90 days \(rangeText(p.in90))" + (p.rough ? " (rough)" : "") }
-        return t + "."
+        var t = " MRR now \(amount(latest.mrr)) a month"
+        if let p = s.total.projection { t += ", trend in 90 days \(rangeText(p.in90)) (a trend, not a forecast" + (p.rough ? "; rough, few subscribers" : "") + ")" }
+        return t + "." + (notes?.sentences(money: { amount($0) }) ?? "")
     }
 
     /// "in 90 days ₹A–₹B · rough" or why there's no projection yet.
@@ -53,7 +54,7 @@ struct MRRSummary: Sendable, Equatable {
         guard let p = e.projection else {
             return "projection after \(MRRModel.minimumDays) days of reports (\(e.points.count) so far)"
         }
-        return "in 90 days \(rangeText(p.in90))" + (p.rough ? " · rough, few subscribers" : "")
+        return "trend in 90 days \(rangeText(p.in90)) · a trend, not a forecast" + (p.rough ? " · rough, few subscribers" : "")
     }
 
     @MainActor static func amount(_ usd: Double) -> String {
