@@ -77,7 +77,11 @@ struct SystemStatus {
         let failing: Set<String> = ["plugin.unresponsive", "plugin.start_failed", "plugin.poll_failed", "plugin.http_blocked", "plugin.flood", "plugin.delivery_failed", "app.crash_report", "app.hang_report", "app.freeze"]
 
         var status = SystemStatus()
-        status.connections = addOns.filter(\.approved).map { row in
+        // A connection you switched off with Disconnect (its keys deleted on purpose, "plugin.keys_removed") is not
+        // connected: not counted and never "isn't working". A key that vanished some other way still shows as broken.
+        let disconnected = Set(audit.filter { $0.action == "plugin.keys_removed" }
+            .compactMap { $0.subject?.replacingOccurrences(of: "plugin:", with: "") })
+        status.connections = addOns.filter { $0.approved && !(disconnected.contains($0.id) && !$0.missing.isEmpty) }.map { row in
             // "Changed on disk" from before this launch was the previous copy of the app seeing an update or rebuild;
             // this launch trusts the new files, so it isn't a broken connection (it kept the dot red up to 10 minutes).
             let mine = audit.filter { $0.actor == row.id && !(Self.staleUpdateFailure($0, launchedAt: launchedAt)) }

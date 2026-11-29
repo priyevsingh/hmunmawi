@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.3 (build 173), unreleased
+
+**Fixed**
+- **Disconnect no longer turns Health red (`SystemStatus.make`):** Pressing Disconnect deletes a connection's keys but leaves it approved, and an approved connection with missing keys counted as "isn't working", so Today's Health went red for a service you had switched off on purpose (for example Vercel after moving a site). A connection disconnected on purpose (`plugin.keys_removed`) is now simply not connected: not counted, not broken. A key that vanishes any other way still shows as broken. Test: `DisconnectedAddOnTests`.
+
 ## 1.7.2 (build 172), 29 Nov 2026
 
 **Fixed**
