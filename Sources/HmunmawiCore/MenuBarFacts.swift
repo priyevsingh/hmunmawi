@@ -4,6 +4,11 @@ import Foundation
 /// A number that isn't known is nil (hidden), never shown as 0.
 public enum MenuBarFacts {
     public static let saleKinds: Set<String> = ["revenue.purchase", "revenue.renewal"]
+    /// Refunds, cancellations, and rejected App Store items are the bad rows in the menu bar feed.
+    /// A declined or reversed refund is not: the sale was kept, or the money came back.
+    public static func isAdverse(_ e: StoredEvent) -> Bool {
+        e.kind == "revenue.refund" || e.kind == "revenue.cancelled" || e.payload[path: "rejected"] == .bool(true)
+    }
     /// Same payment kinds as Purchases and the ticker, plus reviews, builds and webhook status. Today's sales count still uses saleKinds only.
     public static let feedKinds: Set<String> = PaymentMoment.paymentKinds.union(["review.new", "asc.webhook", "ci.build"])
 
@@ -26,7 +31,7 @@ public enum MenuBarFacts {
         let amounts = sales.compactMap(amount)
         return Today(sales: sales.count, amount: !sales.isEmpty && amounts.count == sales.count ? amounts.reduce(0, +) : nil,
                      reviews: t.filter { $0.kind == "review.new" }.count,
-                     refunds: t.filter { $0.kind == "revenue.refund" || $0.kind == "revenue.cancelled" }.count)
+                     refunds: t.filter { $0.kind == "revenue.refund" }.count)
     }
 
     /// "₹1,240 today · 3 sales · 1 new review", or a plain "No sales yet today".

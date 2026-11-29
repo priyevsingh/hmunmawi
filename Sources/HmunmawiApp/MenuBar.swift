@@ -290,7 +290,7 @@ struct MenuBarPanel: View {
         }
     }
     private func tint(_ e: StoredEvent) -> Color {
-        if e.kind.hasPrefix("revenue.refund") || e.kind == "revenue.cancelled" || e.payload[path: "rejected"] == .bool(true) { return Brand.bad }
+        if MenuBarFacts.isAdverse(e) { return Brand.bad }
         if e.kind == "review.new" { return (e.payload[path: "rating"]?.number ?? 5) <= 2 ? Brand.caution : Brand.Category.users }
         return e.kind.hasPrefix("revenue.") ? Brand.good : .secondary
     }

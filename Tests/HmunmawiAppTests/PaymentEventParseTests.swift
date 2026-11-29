@@ -10,7 +10,7 @@ import HmunmawiCore
             "product": "weekly", "price": 0.0, "currency": "USD", "offer": 1,
             "offerDiscountType": "FREE_TRIAL", "at": 1_795_000_000_000.0, "key": "k1"
         ], appName: { _ in "Presence" })
-        #expect(sub?.kind == "revenue.purchase")  // existing type keeps its kind
+        #expect(sub?.kind == "revenue.free")  // a $0 free trial is a gift, not a sale
         #expect(sub?.app == "Presence")
         #expect(sub?.payload[path: "facts"]?[path: "offerType"]?.number == 1)
         #expect(PaymentMoment.style(StoredEvent(id: 1, source: "live", kind: sub!.kind, app: sub!.app,

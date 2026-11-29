@@ -44,6 +44,14 @@ final class AppModel {
         return out
     }
 
+    /// Drop snapshots from add-ons that are disconnected or not connected; keep core, built-in and sample sources.
+    func visibleSnapshots(_ cache: [String: [StoredEvent]]) -> [String: [StoredEvent]] {
+        let disconnected = DisconnectedConnections.all()
+        let known = Set(addOns.map(\.id)).union(disconnected)
+        let connected = Set(addOns.filter { $0.approved && $0.missing.isEmpty && !disconnected.contains($0.id) }.map(\.id))
+        return SnapshotVisibility.filterCache(cache, disconnected: disconnected, connectedAddOns: connected, knownAddOns: known)
+    }
+
     nonisolated private static func buildSnapshots(_ events: [StoredEvent]) -> [String: [StoredEvent]] {
         let kinds = Set(events.map(\.kind)).filter { kind in
             kind.hasSuffix(".snapshot") || kind.hasPrefix("growth.") || kind.hasPrefix("money.")
@@ -577,7 +585,7 @@ final class AppModel {
             let native = NativeApps.snapshots(events: fresh + salesRows, short: { ComingSoon.shortName($0) })
             if !native.isEmpty { cache["app.snapshot"] = (cache["app.snapshot"] ?? []) + native }
             events = fresh
-            snapshotCache = cache
+            snapshotCache = visibleSnapshots(cache)
             APPName.known = (cache["app.snapshot"] ?? []).compactMap(\.app)
             WorldWatch.developerSites = ProjectStore.shared.projects.flatMap(\.members).filter { $0.contains(".") && !$0.contains(" ") }
             await postStoryEvents()
@@ -889,6 +897,7 @@ final class AppModel {
             return
         }
         addOns = rows
+        if !snapshotCache.isEmpty { snapshotCache = visibleSnapshots(snapshotCache) }
         // First time this version sees an approved connection: remember what it may do now, for later comparison.
         for r in rows where r.approved && Self.approvedPermissions(r.id) == nil { Self.recordApproved(r.id, ApprovedPermissions(r.manifest)) }
         changedAddOns = rows.filter { !$0.approved && ever.contains($0.id) && !keptOff.contains($0.id) }.map(\.manifest.name).sorted()

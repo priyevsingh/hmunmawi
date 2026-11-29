@@ -304,9 +304,15 @@ struct NextPayment: View {
         }
     }
 
+    /// The earliest unpaid month by Apple's payday, not the newest due row in the list.
+    static func nextUnpaid(_ rows: [Row]) -> Row? {
+        rows.filter { $0.state == "due" || $0.state == "should have arrived" }
+            .min { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+    }
+
     var body: some View {
         let rows = Self.rows(model)
-        let next = rows.last { $0.state == "due" || $0.state == "should have arrived" }
+        let next = Self.nextUnpaid(rows)
         VStack(alignment: .leading, spacing: 10) {
             CardHeader(symbol: "building.columns.fill", title: "Next payment", tint: Brand.Category.money)
             if let next, let due = next.due {

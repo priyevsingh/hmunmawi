@@ -37,10 +37,10 @@ public struct Metric: Sendable, Identifiable {
 /// Core event kinds of the Hmunmawi protocol carry their direction (sales up, refunds down, crashes down).
 public enum MetricExtractor {
     static let protocolDirection: [String: Metric.Better] = [
-        "revenue.purchase": .up, "revenue.renewal": .up, "revenue.free": .up, "revenue.refund_reversed": .up,
+        "revenue.purchase": .up, "revenue.renewal": .up, "revenue.free": .up, "revenue.refund_reversed": .up, "revenue.refund_declined": .up,
         "revenue.renewal_extended": .up,
         "revenue.refund": .down, "revenue.cancelled": .down, "revenue.expired": .down, "revenue.billing_issue": .down,
-        "revenue.revoked": .down, "revenue.refund_declined": .down, "revenue.price_increase": .down,
+        "revenue.revoked": .down, "revenue.price_increase": .down,
         "review.new": .up, "crash.daily|crashed": .down, "crash.daily|crash_free_rate": .up,
         "revenue.daily|units": .up, "revenue.daily|proceeds_usd": .up,
     ]

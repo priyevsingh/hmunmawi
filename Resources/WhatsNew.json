@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.10",
+      "items": [
+        {
+          "title": "Refunds and cancellations stay distinct",
+          "detail": "A cancellation is no longer shown as a refund in the menu bar. If Apple declined a refund, it is labelled as declined — the sale was kept — including older events from before this distinction existed.",
+          "action": "page:today"
+        },
+        {
+          "title": "Next payday is the month still unpaid",
+          "detail": "When a new Apple fiscal month has started but the previous payout has not landed yet, Next Apple payday stays on that unpaid month, and Last payout is the latest one already paid.",
+          "action": "page:today"
+        },
+        {
+          "title": "Disconnected services leave the page",
+          "detail": "A service you disconnected no longer leaves a leftover card on an app page or on Today.",
+          "action": "page:apps"
+        }
+      ]
+    },
+    {
       "version": "1.7.9",
       "items": [
         {

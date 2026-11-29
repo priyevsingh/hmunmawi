@@ -34,8 +34,13 @@ import SwiftUI
         var payIsThisMonth = false          // last month's payout already went out, so the next one is this month's
         var completeDays = 0                // whole days since the month started (0 on its first day)
         var lastMonthName = ""              // Apple's name for the last finished fiscal month ("2026-10")
-        var paidMonthName = ""              // the month before it (already paid out) and when that was paid
+        var paidMonthName = ""              // the latest month whose payday is already in the past
         var paidMonthEnd = Date.distantPast
+        /// The earliest unpaid fiscal month (the one Next Apple payday is for). Often the last finished month;
+        /// at the start of a new fiscal month it can still be the month before that, until that payday arrives.
+        var nextPaydayName = ""
+        var nextPaydayEnd = Date.distantPast
+        var nextPaydayUSD = 0.0
     }
 
     /// `knownFrom`: the oldest day every daily report has been read back to (nil: not stated); earlier days are unknown.
@@ -58,9 +63,28 @@ import SwiftUI
         let total = (cal.dateComponents([.day], from: current.start, to: current.end).day ?? 30) + 1
         let complete = max(0, min(total, (cal.dateComponents([.day], from: current.start, to: now).day ?? 0)))
         let elapsed = max(1, complete)
-        var pay = cal.date(byAdding: .day, value: 33, to: previous.end)!
-        var payIsThisMonth = false
-        if pay < cal.startOfDay(for: now) { pay = cal.date(byAdding: .day, value: 33, to: current.end)!; payIsThisMonth = true }
+        let currentFiscal = AppleFiscal.month(containing: now, calendar: cal)
+        let previousFiscal = AppleFiscal.month(containing: previous.start, calendar: cal)
+        func payday(_ m: AppleFiscal.Month) -> Date { cal.date(byAdding: .day, value: 33, to: m.end)! }
+        let today = cal.startOfDay(for: now)
+        // Next payday is the earliest unpaid fiscal month (pay date still today or later), not simply
+        // "the last finished month": a new fiscal month can start before the month-before-last is paid.
+        var nextPay = previousFiscal
+        if payday(previousFiscal) < today {
+            nextPay = currentFiscal
+        } else {
+            var cursor = previousFiscal
+            while payday(AppleFiscal.month(before: cursor, calendar: cal)) >= today {
+                cursor = AppleFiscal.month(before: cursor, calendar: cal)
+            }
+            nextPay = cursor
+        }
+        let payIsThisMonth = nextPay.name == currentFiscal.name
+        let pay = payday(nextPay)
+        let paidFiscal = AppleFiscal.month(before: nextPay, calendar: cal)
+        let (nextPaydayUSD, _, _) = nextPay.name == previousFiscal.name ? (last, lastMissing, lastUnknown)
+            : nextPay.name == currentFiscal.name ? (soFar, missing, unknown)
+            : sum(nextPay.start, nextPay.end)
         let reported = elapsed - missing - unknown
         let early = reported < 3
         let lastDays = (cal.dateComponents([.day], from: previous.start, to: previous.end).day ?? 30) + 1
@@ -70,9 +94,12 @@ import SwiftUI
                     forecastUSD: forecast, daysIn: elapsed, daysTotal: total, missingDays: missing,
                     lastMissing: lastMissing, lastUnknown: lastUnknown, unknownDays: unknown, basedOnLastMonth: early, lastDays: lastDays, payIsThisMonth: payIsThisMonth,
                     completeDays: complete,
-                    lastMonthName: AppleFiscal.month(containing: previous.start, calendar: cal).name,
-                    paidMonthName: AppleFiscal.month(before: AppleFiscal.month(containing: previous.start, calendar: cal), calendar: cal).name,
-                    paidMonthEnd: AppleFiscal.month(before: AppleFiscal.month(containing: previous.start, calendar: cal), calendar: cal).end)
+                    lastMonthName: previousFiscal.name,
+                    paidMonthName: paidFiscal.name,
+                    paidMonthEnd: paidFiscal.end,
+                    nextPaydayName: nextPay.name,
+                    nextPaydayEnd: nextPay.end,
+                    nextPaydayUSD: nextPaydayUSD)
     }
 }
 
@@ -169,7 +196,7 @@ struct MoneyPlanCard: View {
                       systemImage: "arrow.triangle.2.circlepath")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if let p = plan {
-                let lastPay = official.map { money.convert(totals: $0).sum } ?? money.convert(p.lastMonthUSD, from: "USD") ?? 0
+                let lastPay = official.map { money.convert(totals: $0).sum } ?? money.convert(p.nextPaydayUSD, from: "USD") ?? 0
                 // Early in a month the pace comes from last month: Apple's official figure when it's out, scaled to
                 // this month's length (fiscal months are 4 or 5 weeks).
                 let forecast = (p.basedOnLastMonth && official != nil) ? lastPay / Double(max(1, p.lastDays)) * Double(p.daysTotal)
@@ -189,7 +216,7 @@ struct MoneyPlanCard: View {
                 let curEnd = Calendar(identifier: .gregorian).date(byAdding: .day, value: p.daysTotal - 1, to: curStart)!
                 let curName = Self.monthName(AppleFiscal.month(containing: curStart).name)
                 // "October (Apple's month 28 Sep – 1 Nov)": Apple's months are 4 or 5 weeks, not calendar months.
-                let lastSpan = "\(Self.monthName(p.lastMonthName)) (Apple's month to \(dm(p.lastMonthEnd)))"
+                let lastSpan = "\(Self.monthName(p.nextPaydayName)) (Apple's month to \(dm(p.nextPaydayEnd)))"
                 let curSpan = "\(curName) (Apple's month \(dm(curStart)) – \(dm(curEnd)))"
                 // Four across when there's room, fewer rows of equal height when narrow (never off the card's edge).
                 EqualRowsGrid(minWidth: 210, spacing: 28) {
@@ -285,7 +312,7 @@ struct MoneyPlanCard: View {
             plan = computed
             // Apple's own name for the fiscal month (a 5-week October can end on 1 November).
             let all = await model.financeMonths()
-            official = all[computed.lastMonthName]
+            official = computed.payIsThisMonth ? nil : all[computed.nextPaydayName]
             rawMonths = all.keys.sorted().map { m in (m, all[m] ?? [:]) }
             // Forecast check: record this month's forecast from day 15; compare past ones with Apple's reports (USD).
             if computed.dayOfMonth >= 15, !computed.basedOnLastMonth {
