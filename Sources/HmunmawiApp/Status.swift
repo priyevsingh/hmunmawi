@@ -70,7 +70,8 @@ struct SystemStatus {
     }
 
     static func make(audit: [AuditEntry], addOns: [AddOnRow], backups: URL, covered: Set<String> = [],
-                     launchedAt: Millis = SystemStatus.launchedAt) -> SystemStatus {
+                     launchedAt: Millis = SystemStatus.launchedAt,
+                     disconnected marked: Set<String> = DisconnectedConnections.all()) -> SystemStatus {
         let now = Date.now
         let hourAgo = Millis((now.timeIntervalSince1970 - 3600) * 1000)
         let dayAgo = Millis((now.timeIntervalSince1970 - 86_400) * 1000)
@@ -79,7 +80,10 @@ struct SystemStatus {
         var status = SystemStatus()
         // A connection you switched off with Disconnect (its keys deleted on purpose, "plugin.keys_removed") is not
         // connected: not counted and never "isn't working". A key that vanished some other way still shows as broken.
-        let disconnected = Set(audit.filter { $0.action == "plugin.keys_removed" }
+        // The saved mark is the source; the log entry only helps for a Disconnect made before the mark existed. The log
+        // window is the latest 400 entries, so by itself it forgot a Disconnect within hours (29 Nov 2026: Vercel came
+        // back as "isn't working" three hours after it was disconnected).
+        let disconnected = marked.union(audit.filter { $0.action == "plugin.keys_removed" }
             .compactMap { $0.subject?.replacingOccurrences(of: "plugin:", with: "") })
         status.connections = addOns.filter { $0.approved && !(disconnected.contains($0.id) && !$0.missing.isEmpty) }.map { row in
             // "Changed on disk" from before this launch was the previous copy of the app seeing an update or rebuild;

@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.7 (build 177), 29 Nov 2026
+
+**Fixed**
+- **A disconnected connection no longer comes back as "isn't working" hours later (`SystemStatus.make`):** Health decided a connection was disconnected from the `plugin.keys_removed` log entry, but it only reads the latest 400 log entries, so a Disconnect was forgotten after a few hours of normal activity and Vercel showed "isn't working" again (Needs attention). It now uses the saved Disconnect mark (`HMDisconnectedConnections`), and the log entry only covers a Disconnect from before the mark existed. Test: `theSavedMarkKeepsItQuietAfterTheLogEntryScrollsOut`.
+
 ## 1.7.6 (build 176), 29 Nov 2026
 
 **Fixed**
