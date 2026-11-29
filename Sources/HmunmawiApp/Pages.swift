@@ -607,9 +607,47 @@ struct RatioColumns: Layout {
 /// like widgets stepping up a size, so the grid never ends in an empty hole.
 /// A subview marked `.gridFullWidth()` (a table-bearing section card, for example) gets its own full row.
 enum EqualRowsPlanning {
+    static let fallbackWidth: CGFloat = 1200
+    /// Upper bound so column math stays inside `Int` and a first unbounded layout pass stays cheap.
+    static let maxWidth: CGFloat = 100_000
+
+    /// Finite, non-negative width safe for column math. Nil, NaN, and infinite proposals
+    /// (common on SwiftUI's first layout pass) fall back to `fallback`.
+    static func saneWidth(_ width: CGFloat?, fallback: CGFloat = fallbackWidth) -> CGFloat {
+        guard let width, width.isFinite else { return fallback }
+        if width < 0 { return 0 }
+        return min(width, maxWidth)
+    }
+
+    /// How many columns of at least `minWidth` fit in `width`. Never calls `Int(_:)` on a
+    /// non-finite or out-of-range value, which traps (`EXC_BREAKPOINT`).
+    static func columnCount(width: CGFloat, minWidth: CGFloat, spacing: CGFloat) -> Int {
+        guard minWidth.isFinite, minWidth > 0 else { return 1 }
+        let minW = minWidth
+        let sp = (spacing.isFinite && spacing >= 0) ? spacing : 0
+        let w = saneWidth(width)
+        let denom = minW + sp
+        guard denom > 0, denom.isFinite else { return 1 }
+        let raw = (w + sp) / denom
+        guard raw.isFinite, raw > 0 else { return 1 }
+        if raw >= CGFloat(Int.max) { return Int.max }
+        return max(1, Int(raw))
+    }
+
+    /// Width of one cell in a row of `itemCount` items. Always finite and ≥ 0.
+    static func cellWidth(rowWidth: CGFloat, itemCount: Int, spacing: CGFloat) -> CGFloat {
+        let n = max(1, itemCount)
+        let w = saneWidth(rowWidth)
+        let sp = (spacing.isFinite && spacing >= 0) ? spacing : 0
+        let cell = (w - sp * CGFloat(n - 1)) / CGFloat(n)
+        guard cell.isFinite else { return w }
+        return max(0, cell)
+    }
+
     /// Splits `count` items into row ranges. `fullWidth[i] == true` puts item i on its own row.
     static func rows(count: Int, fullWidth: [Bool], columns: Int) -> [Range<Int>] {
         let cols = max(1, columns)
+        guard count > 0 else { return [] }
         var result: [Range<Int>] = []
         var start = 0
         var taken = 0
@@ -651,29 +689,37 @@ struct EqualRowsGrid: Layout {
     private struct Row { let range: Range<Int>; let cell: CGFloat; let height: CGFloat }
 
     private func rows(_ width: CGFloat, _ subviews: Subviews) -> [Row] {
-        let cols = max(1, Int((width + spacing) / (minWidth + spacing)))
+        let w = EqualRowsPlanning.saneWidth(width)
+        let cols = EqualRowsPlanning.columnCount(width: w, minWidth: minWidth, spacing: spacing)
         let flags = subviews.map { $0[GridFullWidthKey.self] }
-        return EqualRowsPlanning.rows(count: subviews.count, fullWidth: flags, columns: cols).map { range in
-            let cell = (width - spacing * CGFloat(range.count - 1)) / CGFloat(range.count)
-            let height = range.map { subviews[$0].sizeThatFits(.init(width: cell, height: nil)).height }.max() ?? 0
-            return Row(range: range, cell: cell, height: height)
+        return EqualRowsPlanning.rows(count: subviews.count, fullWidth: flags, columns: cols).compactMap { range in
+            guard !range.isEmpty, range.lowerBound >= 0, range.upperBound <= subviews.count else { return nil }
+            let cell = EqualRowsPlanning.cellWidth(rowWidth: w, itemCount: range.count, spacing: spacing)
+            let height = range.map { subviews[$0].sizeThatFits(.init(width: cell, height: nil)).height }
+                .filter(\.isFinite)
+                .max() ?? 0
+            return Row(range: range, cell: cell, height: max(0, height))
         }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 1200
+        let width = EqualRowsPlanning.saneWidth(proposal.width)
         let r = rows(width, subviews)
-        return CGSize(width: width, height: r.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, r.count - 1)))
+        let height = r.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, r.count - 1))
+        let safeHeight = height.isFinite ? max(0, height) : 0
+        return CGSize(width: width, height: safeHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in rows(bounds.width, subviews) {
             for (col, i) in row.range.enumerated() {
-                subviews[i].place(at: CGPoint(x: bounds.minX + CGFloat(col) * (row.cell + spacing), y: y),
-                                  proposal: .init(width: row.cell, height: row.height))
+                guard subviews.indices.contains(i) else { continue }
+                let x = bounds.minX + CGFloat(col) * (row.cell + spacing)
+                let point = CGPoint(x: x.isFinite ? x : bounds.minX, y: y.isFinite ? y : bounds.minY)
+                subviews[i].place(at: point, proposal: .init(width: row.cell, height: row.height))
             }
-            y += row.height + spacing
+            if y.isFinite { y += row.height + spacing }
         }
     }
 }
