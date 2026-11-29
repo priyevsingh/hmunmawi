@@ -581,6 +581,7 @@ final class AppModel {
             WorldWatch.developerSites = ProjectStore.shared.projects.flatMap(\.members).filter { $0.contains(".") && !$0.contains(" ") }
             await postStoryEvents()
             await checkRatingDrops()
+            syncPluginQuotas()
             await checkQuotas()
             PublicRatings.runIfDue(model: self)
             ruleStats = (try? await liveStore?.ruleStats()) ?? [:]
@@ -1074,6 +1075,24 @@ final class AppModel {
                               occurredAt: now, dedupeKey: "story-ratingdrop-\(key)")
             _ = try? await liveStore.ingest(worry, rules: await rules(for: worry))
         } }
+    }
+
+    /// Readings that connections work out themselves (no response headers) arrive as `quota.snapshot` events and go into
+    /// the ledger, so they show beside the others and use the same 80% warning. The newest one counts; one older than
+    /// 2 hours or past its reset is dropped (a stale number would look like a fresh one).
+    func syncPluginQuotas(now: Date = .now) {
+        guard let e = snapshots("quota.snapshot").max(by: { $0.occurredAt < $1.occurredAt }),
+              e.payload[path: "service"]?.string == "cloudflare-workers" else { return }
+        let read = Date(timeIntervalSince1970: (e.payload[path: "read_ms"]?.number ?? Double(e.occurredAt)) / 1000)
+        guard now.timeIntervalSince(read) < 7200 else { return }
+        if let note = e.payload[path: "problem"]?.string {
+            QuotaLedger.shared.set(host: QuotaReading.cloudflareWorkersHost, used: nil, limit: nil, window: nil, resetsAt: nil, note: String(note.prefix(200)), seen: read)
+            return
+        }
+        guard let used = e.payload[path: "used"]?.number, let limit = e.payload[path: "limit"]?.number, limit > 0, used >= 0 else { return }
+        let resets = e.payload[path: "resets_ms"]?.number.map { Date(timeIntervalSince1970: $0 / 1000) }
+        if let resets, resets < now { return }
+        QuotaLedger.shared.set(host: QuotaReading.cloudflareWorkersHost, used: Int(used), limit: Int(limit), window: "day", resetsAt: resets, note: nil, seen: read)
     }
 
     /// A service whose own request limit is nearly used up becomes a `quota.high` event (once per service per hour) and a

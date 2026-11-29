@@ -3,7 +3,8 @@ import HmunmawiPluginKit
 
 /// Cloudflare: zone analytics (visits that pass through Cloudflare's proxy, full UTC days only, every 3 hours) and, with
 /// a Worker name set, deploy status every 15 minutes: which commit production runs and whether the branch has a newer
-/// commit that never got deployed (`deploy.snapshot`, the same event the Vercel add-on sends). Read-only.
+/// commit that never got deployed (`deploy.snapshot`, the same event the Vercel add-on sends). Every 15 minutes it also reads
+/// today's Workers requests against the free 100,000 a day (`quota.snapshot`). Read-only.
 struct CloudflareVisitors: HmunmawiPlugin {
     static let query = """
         query($zone: String!, $since: Date!, $until: Date!) { viewer { zones(filter: {zoneTag: $zone}) {
@@ -19,6 +20,10 @@ struct CloudflareVisitors: HmunmawiPlugin {
         if !Self.list(settings, "scriptName").isEmpty {
             do { events += try await deployEvents(core, settings, now: now) }
             catch let e as WireError { core.log("deploy status skipped: \(e.message)") }
+        }
+        // Workers requests today against the free 100,000 a day, every poll (15 minutes). Never stops the rest.
+        if CloudflareDeploy.validAccount(Self.text(settings, "accountID")) {
+            events.append(await quotaEvent(core, Self.text(settings, "accountID"), now: now))
         }
         // Analytics at most every 3 hours (each read counts against Cloudflare's API limits).
         if Self.analyticsDue(now) {
@@ -116,6 +121,26 @@ struct CloudflareVisitors: HmunmawiPlugin {
         // When the token itself expires (once a day; a token without an end date says so). Never fails the poll.
         if let login = await Self.tokenExpiry(core: core, account: account, headers: headers, today: today) { out.append(login) }
         return out
+    }
+
+    // MARK: Workers requests today (the free plan's daily limit)
+
+    func quotaEvent(_ core: Core, _ account: String, now: Date) async -> PluginEvent {
+        let headers = ["Authorization": "Bearer {{secret:apiToken}}", "Content-Type": "application/json"]
+        var result: Result<CloudflareQuota.Usage, CloudflareQuota.Problem>
+        do {
+            let body = try JSONValue.object([
+                "query": .string(CloudflareQuota.query),
+                "variables": .object(["account": .string(account), "since": .string(CloudflareQuota.sinceText(now))]),
+            ]).canonicalText()
+            let r = try await core.http(HTTPRequestSpec(method: "POST", url: "https://api.cloudflare.com/client/v4/graphql", headers: headers, body: body))
+            result = CloudflareQuota.parse(status: r.status, body: r.body ?? "")
+        } catch {
+            result = .failure(.failed("Cloudflare didn't answer"))
+        }
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        return PluginEvent(kind: "quota.snapshot", app: "Cloudflare Workers", payload: .object(CloudflareQuota.payload(result, now: now)),
+                           occurredAt: ms, dedupeKey: "quota-cloudflare-workers-\(Int(now.timeIntervalSince1970 / 900))")
     }
 
     // MARK: Deploy status
