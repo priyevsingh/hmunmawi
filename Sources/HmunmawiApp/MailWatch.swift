@@ -279,8 +279,13 @@ enum ZohoSafariReader {
                         let msgID = ((m["msgid"] as? String) ?? rawID).trimmingCharacters(in: .whitespacesAndNewlines)
                         guard Self.isValidMessageID(msgID) else { continue }
                         fetched += 1
+                        // Zoho changed md.do (28 Nov 2026: the old msgId+mode=view call answers 404, so no reply body was
+                        // ever read and an "unsubscribe" reply went unseen). Now: the account id from the page itself, the
+                        // numeric message id (a collapsed conversation row is "t"+latest message id), still read-only
+                        // (summary view, no read flag). The old call stays as the fallback.
+                        let numericID = msgID.hasPrefix("t") && msgID.dropFirst().allSatisfy(\.isNumber) ? String(msgID.dropFirst()) : msgID
                         let readJS = """
-                        (function(){var x=new XMLHttpRequest();x.open('GET','/zm/md.do?msgId=\(msgID)&isMsgRead=false&mode=view',false);x.send(null);if(x.status!==200)return '';return (x.responseText||'').slice(0,32768);})()
+                        (function(){function g(u){var x=new XMLHttpRequest();x.open('GET',u,false);x.send(null);return x.status===200?(x.responseText||''):'';}var a=(document.documentElement.innerHTML.match(/accId["'=: ]+(\\d{12,})/)||[])[1];var t=a?g('/zm/md.do?accId='+a+'&msgId=\(numericID)&split=true&summary=true&vfc=false'):'';if(!t)t=g('/zm/md.do?msgId=\(msgID)&isMsgRead=false&mode=view');return t.slice(0,65536);})()
                         """
                         if let rawBody = try? await tab.js(readJS), !rawBody.isEmpty, rawBody != "missing value" {
                             let extracted = Self.extractZohoBody(rawBody)
@@ -311,10 +316,16 @@ enum ZohoSafariReader {
 
     /// Extracts message text from Zoho `md.do` JSON or HTML responses.
     nonisolated static func extractZohoBody(_ raw: String) -> String {
-        if let d = raw.data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-            if let c = obj["CONTENT"] as? String { return c }
-            if let body = (obj["DATA"] as? [String: Any])?["CONTENT"] as? String { return body }
+        if let d = raw.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: d) {
+            // Current shape: [1, {"mdata": {"CONTENT": "<html>…", …}}]; older shapes: {"CONTENT": …} and {"DATA": {"CONTENT": …}}.
+            var objects: [[String: Any]] = []
+            if let o = parsed as? [String: Any] { objects = [o] }
+            if let arr = parsed as? [Any] { objects = arr.compactMap { $0 as? [String: Any] } }
+            for obj in objects {
+                if let c = obj["CONTENT"] as? String { return c }
+                if let c = (obj["mdata"] as? [String: Any])?["CONTENT"] as? String { return c }
+                if let body = (obj["DATA"] as? [String: Any])?["CONTENT"] as? String { return body }
+            }
         }
         return raw
     }

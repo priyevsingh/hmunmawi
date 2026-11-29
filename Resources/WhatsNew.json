@@ -2,6 +2,16 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.3",
+      "items": [
+        {
+          "title": "Unsubscribe replies are now caught",
+          "detail": "When a subscriber replies just \"unsubscribe\" (in any language), Hmunmawi now reads the reply and marks them unsubscribed, so they are skipped in the next release email.",
+          "action": "page:automations"
+        }
+      ]
+    },
+    {
       "version": "1.7.2",
       "items": [
         {

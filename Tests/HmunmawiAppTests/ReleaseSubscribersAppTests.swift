@@ -267,4 +267,12 @@ import Testing
         await ctx.model.approve(staleJob)
         #expect(ctx.model.jobErrors[staleJob.id]?.contains("Blocked:") == true)
     }
+
+    @Test func zohoBodyReadsTheCurrentAndOlderResponseShapes() {
+        let current = #"[1, {"mdata":{"FROM":"a@b.c","CONTENT":"<div>unsubscribe</div>"}}]"#
+        #expect(ZohoSafariReader.extractZohoBody(current) == "<div>unsubscribe</div>")
+        #expect(ZohoSafariReader.extractZohoBody(#"{"CONTENT":"old"}"#) == "old")
+        #expect(ZohoSafariReader.extractZohoBody(#"{"DATA":{"CONTENT":"older"}}"#) == "older")
+        #expect(ZohoSafariReader.extractZohoBody("plain text") == "plain text")
+    }
 }
