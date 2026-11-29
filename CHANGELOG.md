@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.11 (build 181), 29 Nov 2026
+
+**Fixed**
+- **The app could quit on reopen while laying out card grids (`EqualRowsGrid`):** SwiftUI often proposes an unbounded (infinite or nil) width on the first layout pass. The grid converted that into a column count with `Int(_:)`, which traps on infinity, NaN, or values outside `Int`. Opening 1.7.10 after a close could hit that immediately (`EXC_BREAKPOINT` in `EqualRowsGrid.rows`). Widths are now sanitized to a finite range, column and cell math never pass a non-finite value to `Int(_:)`, and empty or full-width rows are guarded.
+
 ## 1.7.10 (build 180), 29 Nov 2026
 
 **Fixed**
