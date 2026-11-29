@@ -1,20 +1,79 @@
 {
   "id": "cloudflare",
   "name": "Cloudflare",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "protocol": 1,
   "executable": "cloudflare-addon",
-  "emits": ["login.cloudflare.snapshot", "section.snapshot"],
-  "summary": "Reads how many people visited your website each day over the last 28 days from Cloudflare, every 3 hours.",
-  "poll": { "everySeconds": 10800 },
+  "emits": [
+    "login.cloudflare.snapshot",
+    "section.snapshot",
+    "deploy.snapshot"
+  ],
+  "summary": "Reads how many people visited your website each day over the last 28 days from Cloudflare (every 3 hours) and, if you name your Worker, every 15 minutes whether production is running your branch's newest commit. Read-only.",
+  "poll": {
+    "everySeconds": 900
+  },
   "permissions": {
-    "hosts": ["api.cloudflare.com"],
-    "secrets": ["apiToken"]
+    "hosts": [
+      "api.cloudflare.com",
+      "api.github.com"
+    ],
+    "secrets": [
+      "apiToken",
+      "githubToken"
+    ],
+    "secretHosts": {
+      "apiToken": [
+        "api.cloudflare.com"
+      ],
+      "githubToken": [
+        "api.github.com"
+      ]
+    }
   },
   "settings": [
-    { "key": "accountID", "label": "Account ID (Cloudflare dashboard → your website → Overview, right column under API → Account ID)", "type": "text", "required": true },
-    { "key": "zoneID", "label": "Zone ID (same place, just above Account ID). Leave empty to use the first website in the account", "type": "text" },
-    { "key": "siteName", "label": "Website name to show (e.g. mysite.com)", "type": "text" },
-    { "key": "apiToken", "label": "API token (My Profile → API Tokens → Create Token, permissions: Zone → Analytics → Read and Zone → Zone → Read)", "type": "secret", "required": true }
+    {
+      "key": "accountID",
+      "label": "Account ID (Cloudflare dashboard → your website → Overview, right column under API → Account ID)",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "zoneID",
+      "label": "Zone ID (same place, just above Account ID). Leave empty to use the first website in the account",
+      "type": "text"
+    },
+    {
+      "key": "siteName",
+      "label": "Website name to show (e.g. mysite.com)",
+      "type": "text"
+    },
+    {
+      "key": "apiToken",
+      "label": "API token (My Profile → API Tokens → Create Token, permissions: Zone → Analytics → Read and Zone → Zone → Read)",
+      "type": "secret",
+      "required": true
+    },
+    {
+      "key": "scriptName",
+      "label": "Worker name (optional; Cloudflare → Workers & Pages → your Worker's name, or `name` in wrangler.jsonc) to watch deploys. Comma-separated for several sites. Needs Account → Workers Scripts → Read on the token",
+      "type": "text"
+    },
+    {
+      "key": "repo",
+      "label": "GitHub repository (optional, owner/name) to warn when production is behind your branch",
+      "type": "text"
+    },
+    {
+      "key": "branch",
+      "label": "Production branch (optional; empty = main)",
+      "type": "text"
+    },
+    {
+      "key": "githubToken",
+      "label": "GitHub token (optional; only for a private repository: fine-grained, read-only Contents on that repository)",
+      "type": "secret",
+      "required": false
+    }
   ]
 }

@@ -1,7 +1,9 @@
 import Foundation
 import HmunmawiPluginKit
 
-/// Zone analytics (visits that pass through Cloudflare's proxy), full UTC days only.
+/// Cloudflare: zone analytics (visits that pass through Cloudflare's proxy, full UTC days only, every 3 hours) and, with
+/// a Worker name set, deploy status every 15 minutes: which commit production runs and whether the branch has a newer
+/// commit that never got deployed (`deploy.snapshot`, the same event the Vercel add-on sends). Read-only.
 struct CloudflareVisitors: HmunmawiPlugin {
     static let query = """
         query($zone: String!, $since: Date!, $until: Date!) { viewer { zones(filter: {zoneTag: $zone}) {
@@ -11,6 +13,27 @@ struct CloudflareVisitors: HmunmawiPlugin {
 
     func poll(core: Core) async throws -> [PluginEvent] {
         let settings = await core.settings
+        let now = Date()
+        var events: [PluginEvent] = []
+        // Deploy status every poll (15 minutes), only when a Worker name is set. It never stops the analytics part.
+        if !Self.list(settings, "scriptName").isEmpty {
+            do { events += try await deployEvents(core, settings, now: now) }
+            catch let e as WireError { core.log("deploy status skipped: \(e.message)") }
+        }
+        // Analytics at most every 3 hours (each read counts against Cloudflare's API limits).
+        if Self.analyticsDue(now) {
+            do {
+                events += try await analyticsEvents(core, settings)
+                Self.markAnalytics(now)
+            } catch let e as WireError {
+                if events.isEmpty { throw e }   // nothing else to deliver: show the failure as before
+                core.log("analytics skipped: \(e.message)")
+            }
+        }
+        return events
+    }
+
+    func analyticsEvents(_ core: Core, _ settings: JSONValue) async throws -> [PluginEvent] {
         let account = Self.text(settings, "accountID")
         var zone = Self.text(settings, "zoneID")
         var siteName = Self.text(settings, "siteName")
@@ -93,6 +116,93 @@ struct CloudflareVisitors: HmunmawiPlugin {
         // When the token itself expires (once a day; a token without an end date says so). Never fails the poll.
         if let login = await Self.tokenExpiry(core: core, account: account, headers: headers, today: today) { out.append(login) }
         return out
+    }
+
+    // MARK: Deploy status
+
+    func deployEvents(_ core: Core, _ settings: JSONValue, now: Date) async throws -> [PluginEvent] {
+        let account = Self.text(settings, "accountID")
+        guard CloudflareDeploy.validAccount(account) else {
+            throw WireError("not_set_up", "Add your Cloudflare Account ID (32 letters and digits) to read deploys")
+        }
+        let scripts = Self.list(settings, "scriptName")
+        guard scripts.allSatisfy(CloudflareDeploy.validScript) else {
+            throw WireError("not_set_up", "The Worker name uses letters, digits, dashes and underscores (up to 63); comma-separated for several")
+        }
+        let repos = Self.list(settings, "repo"), branches = Self.list(settings, "branch"), names = Self.list(settings, "siteName")
+        let headers = ["Authorization": "Bearer {{secret:apiToken}}", "Content-Type": "application/json"]
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        var out: [PluginEvent] = []
+        for (i, script) in scripts.enumerated() {
+            let repoSetting = repos.count == scripts.count ? repos[i] : (scripts.count == 1 ? (repos.first ?? "") : "")
+            let repo = CloudflareDeploy.validRepo(repoSetting) ? repoSetting : nil
+            let branch = (branches.count == scripts.count ? branches[i] : (branches.first ?? "")).isEmpty
+                ? "main" : (branches.count == scripts.count ? branches[i] : branches[0])
+            guard CloudflareDeploy.validBranch(branch) else { throw WireError("not_set_up", "That branch name has characters Git doesn't use") }
+            let label = scripts.count == 1 && !(names.first ?? "").isEmpty ? names[0] : script
+
+            let r = try await core.http(HTTPRequestSpec(
+                url: "https://api.cloudflare.com/client/v4/accounts/\(account)/workers/scripts/\(script)/deployments?per_page=5", headers: headers))
+            let latest = CloudflareDeploy.latest(from: try Self.checkedDeploy(r, script: script))
+            let head = repo == nil ? nil : await Self.head(core, repo: repo!, branch: branch)
+            let payload = CloudflareDeploy.payload(project: label, script: script, branch: branch, latest: latest, repo: repo,
+                                                   headSHA: head?.sha, headAt: head?.at, checkedAtMs: ms)
+            let key = ["production_sha", "production_id", "head_sha"].map { payload[$0]?.string ?? "-" }.joined(separator: "|")
+            out.append(PluginEvent(kind: "deploy.snapshot", app: label, payload: .object(payload), occurredAt: ms,
+                                   dedupeKey: "deploy-cloudflare-\(script)-\(key)-\(Int(now.timeIntervalSince1970 / 3600))"))
+        }
+        return out
+    }
+
+    /// The branch's newest commit from GitHub. A public repository needs no token; a private one uses the optional one.
+    static func head(_ core: Core, repo: String, branch: String) async -> (sha: String, at: Date?)? {
+        let url = "https://api.github.com/repos/\(repo)/commits/\(branch.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? branch)"
+        var h = ["Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Hmunmawi"]
+        h["Authorization"] = "Bearer {{secret:githubToken}}"
+        var response = try? await core.http(HTTPRequestSpec(url: url, headers: h))   // fails at once when no token is saved
+        if response?.status != 200 {
+            h["Authorization"] = nil
+            response = try? await core.http(HTTPRequestSpec(url: url, headers: h))
+        }
+        guard let r = response, r.status == 200, let json = try? JSONValue.parse(r.body ?? ""), let sha = json[path: "sha"]?.string else {
+            core.log("GitHub: couldn't read \(repo)@\(branch) (\(response.map { "status \($0.status)" } ?? "no answer"))")
+            return nil
+        }
+        let at = (json[path: "commit.committer.date"]?.string ?? json[path: "commit.author.date"]?.string).flatMap(CloudflareDeploy.date)
+        return (sha, at)
+    }
+
+    static func checkedDeploy(_ response: HTTPResponseSpec, script: String) throws -> JSONValue {
+        let json = (try? JSONValue.parse(response.body ?? "")) ?? .null
+        let message = json[path: "errors"]?.array?.first?[path: "message"]?.string
+        switch response.status {
+        case 200:
+            if let message { throw WireError("cloudflare_failed", "Cloudflare: \(message)") }
+            return json
+        case 401, 403:
+            throw WireError("cloudflare_failed", "Cloudflare did not accept the token for deploys. Add Account → Workers Scripts → Read to it")
+        case 404:
+            throw WireError("cloudflare_failed", "Cloudflare could not find a Worker named \(script) in this account")
+        default:
+            throw WireError("cloudflare_failed", "Cloudflare: \(message ?? "status \(response.status)")")
+        }
+    }
+
+    // MARK: Analytics pacing (the poll runs every 15 minutes for deploys)
+
+    static func stamp() -> URL {
+        let d = URL.applicationSupportDirectory.appending(path: "Hmunmawi/AddOnState/cloudflare", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return d.appending(path: "analytics.txt")
+    }
+    static func analyticsDue(_ now: Date) -> Bool {
+        guard let t = (try? String(contentsOf: stamp(), encoding: .utf8)).flatMap(Double.init) else { return true }
+        return now.timeIntervalSince1970 - t >= 3 * 3600 - 60
+    }
+    static func markAnalytics(_ now: Date) { StateFile.write(String(now.timeIntervalSince1970), to: stamp()) }
+
+    static func list(_ settings: JSONValue, _ key: String) -> [String] {
+        text(settings, key).split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
     /// Cloudflare's own answer to "is this token valid, and until when?". A user token is checked at

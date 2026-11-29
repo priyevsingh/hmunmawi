@@ -8,6 +8,11 @@
           "title": "Disconnecting no longer turns Health red",
           "detail": "If you press Disconnect on a service you no longer use, Hmunmawi now treats it as switched off instead of reporting that it isn't working.",
           "action": "page:today"
+        },
+        {
+          "title": "Cloudflare deploy status",
+          "detail": "Name your Cloudflare Worker in Settings → Connections and Hmunmawi warns you when your branch has a commit that never got deployed, like it already does for Vercel.",
+          "action": "settings:connections"
         }
       ]
     },
