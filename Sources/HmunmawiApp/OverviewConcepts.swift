@@ -249,9 +249,11 @@ struct HeroSection: View {
     private func liveTotal(daysAgo: Int) -> Double {
         guard let start = Calendar.current.date(byAdding: .day, value: -daysAgo, to: dayStart),
               let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else { return 0 }
-        return facts.allPayments.filter {
+        // Payments in a currency with no rate are not counted as 0 here; the day's total simply leaves them out (the
+        // headline and Money card say "+ N payments not converted").
+        return Money.shared.total(facts.allPayments.filter {
             let d = Date(timeIntervalSince1970: Double($0.occurredAt) / 1000); return d >= start && d < end
-        }.compactMap { Money.shared.amount($0) }.reduce(0, +)
+        }).sum
     }
 
     private var nextPaymentDate: String {

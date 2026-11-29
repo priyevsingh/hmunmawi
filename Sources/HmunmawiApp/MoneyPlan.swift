@@ -25,6 +25,10 @@ import SwiftUI
         var dayOfMonth: Int { min(daysTotal, completeDays + 1) }
         var missingDays: Int                // days without a sales report (shown, never hidden)
         var lastMissing: Int
+        /// Days of last month / this month before the oldest day Apple's reports were read back to (still loading):
+        /// unknown, not "no sales". A month with any is partial.
+        var lastUnknown = 0
+        var unknownDays = 0
         var basedOnLastMonth: Bool          // too early in the month to judge: last month's pace is used
         var lastDays = 28                   // length of the last fiscal month (Apple's are 4 or 5 weeks)
         var payIsThisMonth = false          // last month's payout already went out, so the next one is this month's
@@ -34,35 +38,37 @@ import SwiftUI
         var paidMonthEnd = Date.distantPast
     }
 
-    static func plan(_ daily: [String: Double], now: Date = .now) -> Plan {
+    /// `knownFrom`: the oldest day every daily report has been read back to (nil: not stated); earlier days are unknown.
+    static func plan(_ daily: [String: Double], now: Date = .now, knownFrom: String? = nil) -> Plan {
         let cal = Calendar(identifier: .gregorian)
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = cal.timeZone; f.dateFormat = "yyyy-MM-dd"   // same zone as the days it walks (UTC made every month start a day early in India)
-        func sum(_ a: Date, _ b: Date) -> (Double, Int) {
-            var total = 0.0, missing = 0, d = a
+        func sum(_ a: Date, _ b: Date) -> (Double, Int, Int) {
+            var total = 0.0, missing = 0, unknown = 0, d = a
             while d <= b && d < now.addingTimeInterval(-86_400) {
-                if let v = daily[f.string(from: d)] { total += v } else { missing += 1 }
+                let day = f.string(from: d)
+                if let v = daily[day] { total += v } else if let k = knownFrom, day < k { unknown += 1 } else { missing += 1 }
                 d = cal.date(byAdding: .day, value: 1, to: d)!
             }
-            return (total, missing)
+            return (total, missing, unknown)
         }
         let current = fiscalMonth(containing: now)
         let previous = fiscalMonth(containing: cal.date(byAdding: .day, value: -1, to: current.start)!)
-        let (last, lastMissing) = sum(previous.start, previous.end)
-        let (soFar, missing) = sum(current.start, now)
+        let (last, lastMissing, lastUnknown) = sum(previous.start, previous.end)
+        let (soFar, missing, unknown) = sum(current.start, now)
         let total = (cal.dateComponents([.day], from: current.start, to: current.end).day ?? 30) + 1
         let complete = max(0, min(total, (cal.dateComponents([.day], from: current.start, to: now).day ?? 0)))
         let elapsed = max(1, complete)
         var pay = cal.date(byAdding: .day, value: 33, to: previous.end)!
         var payIsThisMonth = false
         if pay < cal.startOfDay(for: now) { pay = cal.date(byAdding: .day, value: 33, to: current.end)!; payIsThisMonth = true }
-        let reported = elapsed - missing
+        let reported = elapsed - missing - unknown
         let early = reported < 3
         let lastDays = (cal.dateComponents([.day], from: previous.start, to: previous.end).day ?? 30) + 1
-        let forecast = early ? last / Double(max(1, lastDays - lastMissing)) * Double(total)
+        let forecast = early ? last / Double(max(1, lastDays - lastMissing - lastUnknown)) * Double(total)
                              : soFar / Double(max(1, reported)) * Double(total)
         return Plan(lastMonthUSD: last, lastMonthEnd: previous.end, payDate: pay, monthSoFarUSD: soFar,
                     forecastUSD: forecast, daysIn: elapsed, daysTotal: total, missingDays: missing,
-                    lastMissing: lastMissing, basedOnLastMonth: early, lastDays: lastDays, payIsThisMonth: payIsThisMonth,
+                    lastMissing: lastMissing, lastUnknown: lastUnknown, unknownDays: unknown, basedOnLastMonth: early, lastDays: lastDays, payIsThisMonth: payIsThisMonth,
                     completeDays: complete,
                     lastMonthName: AppleFiscal.month(containing: previous.start, calendar: cal).name,
                     paidMonthName: AppleFiscal.month(before: AppleFiscal.month(containing: previous.start, calendar: cal), calendar: cal).name,
@@ -136,8 +142,8 @@ struct MoneyPlanCard: View {
     /// Official months as Apple reported them (per currency), oldest first; converted when drawn, so a currency
     /// or rate change never leaves old amounts under a new symbol.
     @State private var rawMonths: [(month: String, byCurrency: [String: Double])] = []
-    private var months: [(month: String, total: Double)] {
-        rawMonths.map { m in (m.month, m.byCurrency.compactMap { Money.shared.convert($0.value, from: $0.key) }.reduce(0, +)) }
+    private var months: [(month: String, total: Double, notConverted: [String: Double])] {
+        rawMonths.map { m in let c = Money.shared.convert(totals: m.byCurrency); return (m.month, c.sum, c.left) }
     }
     @State private var aiRead: String?
     @State private var aiBusy = false
@@ -163,7 +169,7 @@ struct MoneyPlanCard: View {
                       systemImage: "arrow.triangle.2.circlepath")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if let p = plan {
-                let lastPay = official.map { $0.compactMap { money.convert($0.value, from: $0.key) }.reduce(0, +) } ?? money.convert(p.lastMonthUSD, from: "USD") ?? 0
+                let lastPay = official.map { money.convert(totals: $0).sum } ?? money.convert(p.lastMonthUSD, from: "USD") ?? 0
                 // Early in a month the pace comes from last month: Apple's official figure when it's out, scaled to
                 // this month's length (fiscal months are 4 or 5 weeks).
                 let forecast = (p.basedOnLastMonth && official != nil) ? lastPay / Double(max(1, p.lastDays)) * Double(p.daysTotal)
@@ -191,6 +197,7 @@ struct MoneyPlanCard: View {
                            p.payIsThisMonth ? "\(curSpan), forecast · paid ≈ \(dm(p.payDate)) (Apple's payment calendar)"
                                : official != nil ? "\(lastSpan), Apple's finance report · paid ≈ \(dm(p.payDate)) (Apple's payment calendar)"
                                    + Self.unconverted(official)
+                               : p.lastUnknown > 0 ? "\(lastSpan). Partial: \(p.lastUnknown) day\(p.lastUnknown == 1 ? "" : "s") of Apple's daily reports are still being read, so this forecast is too low"
                                : p.lastMissing > 7 ? "\(lastSpan). Partial: only \(max(0, p.lastDays - p.lastMissing)) days of reports so far; the real payday will be higher"
                                : "\(lastSpan), forecast from daily sales · paid ≈ \(dm(p.payDate))", Brand.Category.money, usd: money.usdNote(pay, from: money.target))
                     figure(money.format(forecast, from: money.target, decimals: 0), "This month, if it keeps up",
@@ -222,7 +229,7 @@ struct MoneyPlanCard: View {
                     let trend = months.count >= 2 ? " · trend: " + months.suffix(3).map { "\(Self.monthName($0.month).prefix(3)) \(money.format($0.total, from: money.target, decimals: 0))" }.joined(separator: " → ") : ""
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "checkmark.seal.fill").foregroundStyle(Brand.good)
-                        (Text("Last payout \(money.format(last.total, from: money.target, decimals: 0))").font(.body.weight(.semibold))
+                        (Text("Last payout \(money.format(last.total, from: money.target, decimals: 0))" + (last.notConverted.isEmpty ? "" : " + \(last.notConverted.keys.sorted().joined(separator: ", ")) not converted")).font(.body.weight(.semibold))
                          + Text(" · Apple's \(Self.monthName(paidMonth)) report · paid ≈ \(paidOn.formatted(.dateTime.day().month(.abbreviated))) by Apple's calendar\(trend)")
                             .font(.callout).foregroundStyle(.secondary))
                             .fixedSize(horizontal: false, vertical: true)
@@ -254,6 +261,10 @@ struct MoneyPlanCard: View {
                     Text("\(p.lastMissing) day\(p.lastMissing == 1 ? "" : "s") of last month had no sales report here, so payday may be a bit higher.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if p.unknownDays > 0 && !p.basedOnLastMonth {
+                    Text("\(p.unknownDays) day\(p.unknownDays == 1 ? "" : "s") of this month \(p.unknownDays == 1 ? "is" : "are") not read yet (Apple's older daily reports are still loading), so the figures above are partial.")
+                        .font(.caption).foregroundStyle(Brand.caution)
+                }
                 if p.missingDays > 0 && !p.basedOnLastMonth {
                     Text("\(p.missingDays) day\(p.missingDays == 1 ? "" : "s") this month \(p.missingDays == 1 ? "has" : "have") no sales report yet; Apple publishes each day about a day late.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -270,7 +281,7 @@ struct MoneyPlanCard: View {
         // change, or the day turns (new fiscal month, "day X of Y").
         .task(id: "\(model.windowLastID)|\(Money.shared.target)|\(Money.shared.ratesDate ?? "")|\(Date.now.localDay)") {
             let since = Calendar.current.date(byAdding: .day, value: -75, to: .now)!
-            let computed = MoneyPlan.plan(await model.dailyProceeds(since: since))
+            let computed = MoneyPlan.plan(await model.dailyProceeds(since: since), knownFrom: model.historyFrom)
             plan = computed
             // Apple's own name for the fiscal month (a 5-week October can end on 1 November).
             let all = await model.financeMonths()
@@ -461,7 +472,8 @@ struct MoneyPlanCard: View {
     /// Currencies in Apple's report that can't be converted are left out of the total; say which, never hide it.
     static func unconverted(_ totals: [String: Double]?) -> String {
         let left = (totals ?? [:]).filter { $0.value != 0 && Money.shared.convert($0.value, from: $0.key) == nil }.keys.sorted()
-        return left.isEmpty ? "" : " · not counted (no exchange rate): " + left.joined(separator: ", ")
+        let est = Money.shared.estimatedNote(among: (totals ?? [:]).filter { $0.value != 0 }.map(\.key)).map { " · " + $0 } ?? ""
+        return (left.isEmpty ? "" : " · not counted (no exchange rate): " + left.joined(separator: ", ")) + est
     }
 
     private func figure(_ value: String, _ label: String, _ note: String, _ tint: Color, usd: String? = nil) -> some View {

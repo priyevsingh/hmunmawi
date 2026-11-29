@@ -7,22 +7,28 @@ struct Sales {
     static let base = AppStoreConnect.base
     static let days = 7
 
-    /// One app's totals for one report day.
-    struct Totals: Sendable, Codable {
-        var name: String
-        var units: Double = 0
-        var proceedsUSD: Double = 0
-        /// First downloads per country ("US"); nil in days read before this was kept.
-        var countries: [String: Double]?
-    }
+    /// One app's totals for one report day (the arithmetic lives in SalesMath, where it is tested).
+    typealias Totals = SalesMath.Totals
 
     /// Reports already read, kept on disk: Apple doesn't change a day's report once it's published, so each day
     /// (read with exchange rates) is downloaded once, not every day and not again after a relaunch.
     actor Cache {
         private var reports: [String: [String: Totals]] = [:]
+        /// Days read with an amount left out (a currency without a rate): kept in memory only, and read again after an
+        /// hour, so a day that can't be fully converted is never frozen on disk as if it were complete.
+        private var partials: [String: (at: Date, totals: [String: Totals])] = [:]
+        static let partialRetry: TimeInterval = 3600
+
+        func freshPartial(for day: String) -> [String: Totals]? {
+            guard let p = partials[day], Date.now.timeIntervalSince(p.at) < Self.partialRetry else { return nil }
+            return p.totals
+        }
+
+        func storePartial(_ totals: [String: Totals], for day: String) { partials[day] = (Date.now, totals) }
 
         func totals(for day: String, today: String) -> [String: Totals]? {
             if let hit = reports[day] { return hit }
+            if let p = freshPartial(for: day) { return p }
             guard let data = try? Data(contentsOf: State.file("sales-day-\(day).json")),
                   let saved = try? JSONDecoder().decode([String: Totals].self, from: data) else { return nil }
             reports[day] = saved
@@ -51,7 +57,11 @@ struct Sales {
             names[id] = shortName(app[path: "attributes.name"]?.string ?? id)
             if let sku = app[path: "attributes.sku"]?.string { bySKU[sku] = id }
         }
-        let rates = await usdRates(core: core)
+        // Days cached by the first schema may hold a permanent undercount: repaired once (see SalesMath.migrateSchema).
+        if SalesMath.migrateSchema(in: State.dir) { core.log("sales: cached days and backfill marks from the old schema cleared once; reading again from the newest day") }
+        let book = await usdRateBook(core: core)
+        let rates = book?.rates
+        let estimatedCodes = book?.estimated ?? []
         if rates == nil { core.log("sales: exchange rates unavailable, proceeds left out this time") }
 
         var pacific = Calendar(identifier: .gregorian)
@@ -74,11 +84,12 @@ struct Sales {
             }
             do {
                 guard let rows = try await report(vendor: vendor, day: day, core: core) else { continue }
-                var unconverted = 0
-                let totals = summarize(rows, names: names, bySKU: bySKU, rates: rates, unconverted: &unconverted)
-                if unconverted > 0 { core.log("sales \(day): \(unconverted) paid rows in currencies without a rate, left out") }
-                // Without rates the proceeds are incomplete; fetch the day again next poll rather than keep them.
-                if rates != nil { await cache.store(totals, for: day, today: today) }
+                let totals = SalesMath.summarize(rows, names: names, bySKU: bySKU, rates: rates, estimated: estimatedCodes)
+                let left = SalesMath.notConverted(in: totals)
+                if !left.isEmpty { core.log("sales \(day): amounts in \(left.keys.sorted().joined(separator: ", ")) have no exchange rate: not converted, day marked partial and read again later") }
+                // Without rates, or with an amount left out, the day is incomplete: never keep it for good.
+                if SalesMath.mayKeep(rates: rates, totals: totals) { await cache.store(totals, for: day, today: today) }
+                else if rates != nil { await cache.storePartial(totals, for: day) }
                 byDay.append((day, totals))
             } catch {
                 core.log("sales \(day): \(error)")
@@ -89,24 +100,35 @@ struct Sales {
         // use whole months. A day is marked done only after it was read with exchange rates.
         let recentDays = Set(byDay.map(\.day))
         var fetched = 0
+        var markedNow: Set<String> = []
         for back in (days + 1)...365 where fetched < 12 && Budget.left {
             guard let date = pacific.date(byAdding: .day, value: -back, to: now) else { continue }
             let day = format.string(from: date)
             let mark = State.file("hm-sales-\(vendor)-\(day)")
             if FileManager.default.fileExists(atPath: mark.path) { continue }
+            if await cache.freshPartial(for: day) != nil { continue }     // read an hour ago with an amount left out: its (partial) events are stored
             fetched += 1
             do {
                 guard let rows = try await report(vendor: vendor, day: day, core: core) else {
                     Pending.note(mark, "")               // Apple has no report for that day (nothing sold)
                     continue
                 }
-                var unconverted = 0
-                let totals = summarize(rows, names: names, bySKU: bySKU, rates: rates, unconverted: &unconverted)
+                let totals = SalesMath.summarize(rows, names: names, bySKU: bySKU, rates: rates, estimated: estimatedCodes)
                 byDay.append((day, totals))
-                if rates != nil { Pending.note(mark, "") }
+                if SalesMath.mayKeep(rates: rates, totals: totals) { Pending.note(mark, ""); markedNow.insert(day) }
+                else if rates != nil { await cache.storePartial(totals, for: day) }
             } catch {
                 core.log("sales backfill \(day): \(error)")
             }
+        }
+
+        // How far back every report has been read completely (the marks, plus this round's): older months are partial.
+        var historyFrom: String?
+        for back in (days + 1)...365 {
+            guard let date = pacific.date(byAdding: .day, value: -back, to: now) else { break }
+            let day = format.string(from: date)
+            guard markedNow.contains(day) || FileManager.default.fileExists(atPath: State.file("hm-sales-\(vendor)-\(day)").path) else { break }
+            historyFrom = day
         }
 
         // Every app seen in the window gets a row each day (0 when it sold nothing that day).
@@ -114,6 +136,7 @@ struct Sales {
         var events: [PluginEvent] = []
         var shares: [String: Double] = [:]
         var total = 0.0
+        var recentNotConverted: [String: Double] = [:]
         let utcDay = DateFormatter()
         utcDay.locale = Locale(identifier: "en_US_POSIX")
         utcDay.timeZone = TimeZone(identifier: "UTC")
@@ -126,15 +149,20 @@ struct Sales {
                 var payload: [String: JSONValue] = ["day": .string(day), "units": .number(t.units)]
                 if let c = t.countries, !c.isEmpty { payload["units_by_country"] = .object(c.mapValues { .number($0) }) }
                 if rates != nil {
-                    payload["proceeds_usd"] = .number(round2(t.proceedsUSD))
+                    payload["proceeds_usd"] = .number(round4(t.proceedsUSD))   // not 2 places: rows are added up, and rounded figures must not be summed
                     // The 7-day money summary counts only the recent window, never backfilled days.
-                    if recentDays.contains(day) { shares[t.name, default: 0] += t.proceedsUSD; total += t.proceedsUSD }
+                    if recentDays.contains(day) {
+                        shares[t.name, default: 0] += t.proceedsUSD; total += t.proceedsUSD
+                        for (c, v) in t.notConverted ?? [:] { recentNotConverted[c, default: 0] += v }
+                    }
+                    // Amounts in a currency with no rate are not in `proceeds_usd`: the day says so, with the amounts.
+                    for (k, v) in SalesMath.partialFields(t) { payload[k] = v }
                 }
                 // Without exchange rates the day is held back (not cached, so the next round fetches it again):
                 // a rate-less event would take the dedupe key and the day would stay at zero for good.
                 guard rates != nil else { continue }
                 events.append(PluginEvent(kind: "revenue.daily", app: t.name, payload: .object(payload),
-                                          occurredAt: endOfDay, dedupeKey: "sales-\(key)-\(day)"))
+                                          occurredAt: endOfDay, dedupeKey: SalesMath.dedupeKey(app: key, day: day, partial: t.isPartial)))
             }
         }
 
@@ -143,9 +171,7 @@ struct Sales {
                 .map { JSONValue.object(["name": .string($0.key), "usd": .number(round2($0.value))]) }
             events.append(PluginEvent(
                 kind: "money.portal", app: "All apps",
-                payload: .object(["proceeds_usd": .number(round2(total)), "window": .string("USD · 7 days"),
-                                  "meaning": .string("Money Apple estimates you keep over the last 7 days, in US dollars."),
-                                  "shares": .array(list)]),
+                payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom)),
                 occurredAt: Int64(now.timeIntervalSince1970 * 1000),
                 dedupeKey: "money-portal-\(AppStoreConnect.hour().replacingOccurrences(of: "T", with: "-"))"))
         }
@@ -227,69 +253,48 @@ struct Sales {
         }
     }
 
-    /// Totals per app ID for one day's rows.
-    static func summarize(_ rows: [[String: String]], names: [String: String], bySKU: [String: String],
-                          rates: [String: Double]?, unconverted: inout Int) -> [String: Totals] {
-        var out: [String: Totals] = [:]
-        for row in rows {
-            let type = row["Product Type Identifier"] ?? ""
-            let appleID = row["Apple Identifier"] ?? ""
-            let isApp = type.hasPrefix("1") || type.hasPrefix("F1") || type.hasPrefix("3") || type.hasPrefix("7")
-            // App rows carry the app's own ID; in-app rows point at the app's SKU in "Parent Identifier".
-            let key: String
-            if isApp || names[appleID] != nil {
-                key = appleID
-            } else if let parent = row["Parent Identifier"], let id = bySKU[parent] {
-                key = id
-            } else {
-                continue
-            }
-            guard !key.isEmpty else { continue }
-            let name = names[key] ?? shortName(isApp ? (row["Title"] ?? key) : key)
-            var t = out[key] ?? Totals(name: name, countries: [:])
-            let units = Double(row["Units"] ?? "") ?? 0
-            if type == "1" || type == "1F" || type == "1T" || type == "F1" {
-                t.units += units
-                let c = (row["Country Code"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
-                if c.count == 2 { t.countries?[c, default: 0] += units }
-            }
-            if let rates {
-                let amount = units * (Double(row["Developer Proceeds"] ?? "") ?? 0)
-                let currency = (row["Currency of Proceeds"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
-                if currency.isEmpty || currency == "USD" {
-                    t.proceedsUSD += amount
-                } else if let rate = rates[currency], rate > 0 {
-                    t.proceedsUSD += amount / rate
-                } else if amount != 0 {
-                    unconverted += 1
-                }
-            }
-            out[key] = t
+    /// The 7-day money summary's payload (the 7-day window is the sender's own; the Money card works out 14 days from the daily rows).
+    static func portalFields(total: Double, list: [JSONValue], notConverted: [String: Double], historyFrom: String?) -> [String: JSONValue] {
+        var f: [String: JSONValue] = ["proceeds_usd": .number(round2(total)), "window": .string("USD · 7 days"),
+                                      "meaning": .string("Money Apple estimates you keep over the last 7 days, in US dollars."),
+                                      "shares": .array(list)]
+        if !notConverted.isEmpty {
+            f["partial"] = .bool(true)
+            f["not_converted"] = .object(notConverted.mapValues { .number(round2($0)) })
         }
-        return out
+        if let historyFrom { f["history_from"] = .string(historyFrom) }
+        return f
     }
 
-    /// ECB rates per US dollar (EUR → 0.92 means 1 USD buys 0.92 EUR).
-    static func usdRates(core: Core) async -> [String: Double]? {
+    /// Rates per US dollar for the day's money: ECB (Frankfurter), then the dollar pegs, then, only for a currency
+    /// neither has (e.g. RUB), the secondary source's current rate, reported in `estimated`. A currency no source has
+    /// stays out: it is never guessed, the day is partial.
+    static func usdRateBook(core: Core) async -> (rates: [String: Double], estimated: Set<String>)? {
         guard let response = try? await core.http(HTTPRequestSpec(url: "https://api.frankfurter.dev/v1/latest?from=USD")),
               response.status == 200,
               let body = try? JSONValue.parse(response.body ?? ""),
               case .object(let rates)? = body[path: "rates"]
         else { return nil }
-        var out = rates.compactMapValues(\.number)
-        // The ECB does not publish these; they are fixed to the dollar.
-        for (code, rate) in ["AED": 3.6725, "SAR": 3.75, "QAR": 3.64, "BHD": 0.376, "OMR": 0.3845, "JOD": 0.709]
-        where out[code] == nil { out[code] = rate }
-        out["USD"] = 1
-        return out
+        return RateBook.perUSD(primary: rates.compactMapValues(\.number), secondary: await secondaryRates(core: core))
     }
+
+    /// The secondary source, asked at most every 30 minutes (the last answer is reused in between, a failure too).
+    nonisolated(unsafe) private static var secondaryCache: (at: Date, rates: [String: Double]?)?
+    static func secondaryRates(core: Core, now: Date = .now) async -> [String: Double]? {
+        if let c = secondaryCache, now.timeIntervalSince(c.at) < 1800 { return c.rates }
+        let rates = (try? await core.http(HTTPRequestSpec(url: RateBook.secondaryURL))).flatMap { $0.status == 200 ? RateBook.parseSecondary($0.body) : nil }
+        secondaryCache = (now, rates)
+        return rates
+    }
+
+    /// ECB rates per US dollar (EUR → 0.92 means 1 USD buys 0.92 EUR), with pegs and the secondary source.
+    static func usdRates(core: Core) async -> [String: Double]? { await usdRateBook(core: core)?.rates }
 
     /// "My App: Photo Editor" → "My App".
-    static func shortName(_ full: String) -> String {
-        String(full.split(separator: ":", maxSplits: 1).first ?? Substring(full)).trimmingCharacters(in: .whitespaces)
-    }
+    static func shortName(_ full: String) -> String { SalesMath.shortName(full) }
 
     static func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }
+    static func round4(_ x: Double) -> Double { (x * 10_000).rounded() / 10_000 }
 
     /// Unpacks a gzip file (RFC 1952). Foundation has no gunzip, so the header and trailer are stripped
     /// by hand and the raw deflate stream is decoded with Compression's ZLIB (raw deflate) decoder.

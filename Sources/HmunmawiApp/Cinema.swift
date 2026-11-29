@@ -211,9 +211,9 @@ struct MomentBanner: View {
         // Apple's finance report for a new month arrived.
         let months = await model.financeMonths()
         if let m = months.keys.sorted().last, !seen.contains("finance-\(m)") {
-            let total = months[m]!.compactMap { Money.shared.convert($0.value, from: $0.key) }.reduce(0, +)
+            let (total, left) = Money.shared.convert(totals: months[m]!)
             pick = ("finance-\(m)", "banknote.fill", Brand.Category.money, Quips.pick(["Apple's report is in", "Payday paperwork landed"]),
-                    "\(MoneyPlanCard.monthName(m)): \(Money.shared.format(total, from: Money.shared.target, decimals: 0)) on its way to you.")
+                    "\(MoneyPlanCard.monthName(m)): \(Money.shared.format(total, from: Money.shared.target, decimals: 0))\(left.isEmpty ? "" : " (+ \(left.keys.sorted().joined(separator: ", ")) not converted)")\(Money.shared.estimatedNote(among: Array(months[m]!.keys)).map { " (\($0))" } ?? "") on its way to you.")
         }
         // A release approved.
         for r in ComingSoon.releases(model) where pick == nil && r.status.hasPrefix("Approved") && !seen.contains("approved-\(r.app)-\(r.version ?? "")") {

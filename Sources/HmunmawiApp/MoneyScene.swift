@@ -84,6 +84,8 @@ struct MonthBars: View {
         let label: String; let short: String; let byApp: [(String, Double)]
         /// The month isn't over or Apple's monthly report isn't out: built from Apple's daily sales reports.
         var estimate = false
+        /// Built from daily reports that are not all read yet (older days still loading, or an amount left out): never a complete month.
+        var partial = false
         var total: Double { byApp.map(\.1).reduce(0, +) }
     }
 
@@ -98,7 +100,7 @@ struct MonthBars: View {
         let pendingLabels = Self.pending(model, after: reported.last?.label)
         // Past 12 bars the same month name comes round again, so each bar then carries its year ("Oct ’25").
         let withYear = reported.count + pendingLabels.count > 12
-        let months = reported.map { Month(label: $0.label, short: Self.shortName($0.label, withYear: withYear), byApp: $0.byApp, estimate: $0.estimate) }
+        let months = reported.map { Month(label: $0.label, short: Self.shortName($0.label, withYear: withYear), byApp: $0.byApp, estimate: $0.estimate, partial: $0.partial) }
         let pending = pendingLabels.map { Self.shortName($0, withYear: withYear) }
         let apps = Self.apps(months)
         let usd: (Double) -> String = { Money.shared.format($0, from: "USD", decimals: 0) }
@@ -163,6 +165,10 @@ struct MonthBars: View {
             if let est = months.last(where: \.estimate) {
                 Text("\(est.label) is an estimate from Apple's daily sales reports (lighter bar); Apple's monthly report replaces it when it comes out.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let part = months.last(where: \.partial) {
+                Text("\(part.label) is partial: Apple's older daily reports are still being read, or some amounts are in a currency with no exchange rate, so the real figure is higher.")
+                    .font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
             }
             if !pending.isEmpty {
                 Text("Your lifetime total is higher than these bars because Apple hasn't reported \(pending.joined(separator: " and ")) yet.")
@@ -235,7 +241,7 @@ struct MonthBars: View {
                 let byApp = splitTotal > 0 ? split.map { ($0.key, total * $0.value / splitTotal) }.sorted { $0.0 < $1.0 } : [("All apps", total)]
                 list.append(Month(label: label, short: String(label.prefix(3)), byApp: byApp))
             } else if splitTotal > 0 {
-                list.append(Month(label: label, short: String(label.prefix(3)), byApp: split.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 }, estimate: true))
+                list.append(Month(label: label, short: String(label.prefix(3)), byApp: split.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 }, estimate: true, partial: model.partialMonths.contains(k)))
             }
             guard let next = Calendar.current.date(byAdding: .month, value: 1, to: d) else { break }
             d = next
