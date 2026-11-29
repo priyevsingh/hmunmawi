@@ -101,6 +101,17 @@ import SwiftUI
                     nextPaydayEnd: nextPay.end,
                     nextPaydayUSD: nextPaydayUSD)
     }
+
+    /// "This month, if it keeps up" in the target currency.
+    /// Early in a fiscal month this is the previous fiscal month's pace. Apple's official
+    /// report is used only when it is actually for that previous month — never the unpaid
+    /// month-before-last that Next Apple payday may still be showing.
+    static func displayedForecast(plan: Plan, officialMonths: [String: [String: Double]], money: Money) -> Double {
+        if plan.basedOnLastMonth, let prev = officialMonths[plan.lastMonthName] {
+            return money.convert(totals: prev).sum / Double(max(1, plan.lastDays)) * Double(plan.daysTotal)
+        }
+        return money.convert(plan.forecastUSD, from: "USD") ?? 0
+    }
 }
 
 /// What you pay to run the business (tools, AI, memberships), monthly. Typed once; usage sources join later.
@@ -197,10 +208,10 @@ struct MoneyPlanCard: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if let p = plan {
                 let lastPay = official.map { money.convert(totals: $0).sum } ?? money.convert(p.nextPaydayUSD, from: "USD") ?? 0
-                // Early in a month the pace comes from last month: Apple's official figure when it's out, scaled to
-                // this month's length (fiscal months are 4 or 5 weeks).
-                let forecast = (p.basedOnLastMonth && official != nil) ? lastPay / Double(max(1, p.lastDays)) * Double(p.daysTotal)
-                    : money.convert(p.forecastUSD, from: "USD") ?? 0
+                // Early in a month the pace comes from the previous fiscal month (November, on day 1 of December),
+                // never from the unpaid month-before-last sitting in `official` (October's payday report).
+                let officialByMonth = Dictionary(uniqueKeysWithValues: rawMonths.map { ($0.month, $0.byCurrency) })
+                let forecast = MoneyPlan.displayedForecast(plan: p, officialMonths: officialByMonth, money: money)
                 // Once last month's money has gone out, the next payday is this month's: its amount is the forecast.
                 let pay = p.payIsThisMonth ? forecast : lastPay
                 // Facts first: costs paid so far are measured; the month's end is a range (spend comes in bursts).

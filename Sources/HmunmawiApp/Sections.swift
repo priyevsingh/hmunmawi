@@ -168,6 +168,23 @@ struct CustomSections: View {
     }
 }
 
+enum SectionLayout {
+    static let figureMinWidth: CGFloat = 110
+    static let figureSpacing: CGFloat = 10
+
+    /// How many figure columns fit in `width` (at most 4, at least 1).
+    static func figureColumns(count: Int, width: CGFloat, minColumn: CGFloat = figureMinWidth, spacing: CGFloat = figureSpacing) -> Int {
+        let wanted = min(max(count, 1), 4)
+        guard width.isFinite, width > 0 else { return wanted }
+        return min(wanted, max(1, Int((width + spacing) / (minColumn + spacing))))
+    }
+
+    /// Table-bearing or 4-figure (or parent-with-children) cards take a full grid row so they don't overflow a narrow column.
+    static func needsFullWidth(figures: Int, hasTable: Bool, hasChildren: Bool) -> Bool {
+        hasTable || figures >= 4 || hasChildren
+    }
+}
+
 struct SectionCard: View {
     let section: CustomSection
     var inline = false
@@ -193,12 +210,12 @@ struct SectionCard: View {
                             main
                             ForEach(split.left) { Divider(); SectionCard(section: $0, inline: true) }
                         }
-                        .frame(minWidth: 460, maxWidth: .infinity, alignment: .topLeading)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
                         Divider()
                         VStack(alignment: .leading, spacing: 24) {
                             ForEach(split.right) { SectionCard(section: $0, inline: true) }
                         }
-                        .frame(minWidth: 460, maxWidth: .infinity, alignment: .topLeading)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
                     }
                     VStack(alignment: .leading, spacing: 24) {
                         main
@@ -209,8 +226,11 @@ struct SectionCard: View {
         }
         .padding(inline ? 0 : 20)
         .frame(maxWidth: .infinity, maxHeight: inline ? nil : .infinity, alignment: .topLeading)
+        .clipped()
         .background { if !inline { Color.clear.contentCard(cornerRadius: 22) } }
         .modifier(LiftIf(on: !inline))
+        // A wide table or a 4-figure row gets a full grid row so it never paints over the card beside it.
+        .gridFullWidth(SectionLayout.needsFullWidth(figures: section.figures.count, hasTable: section.table != nil, hasChildren: !kids.isEmpty))
     }
 
     /// A rough height for a section: header and outcome, figure rows, rings or bars, steps and chips.
@@ -252,10 +272,8 @@ struct SectionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !section.figures.isEmpty {
-                // One flexible column per figure (up to 4) so a short row spreads over the full width
-                // instead of bunching up on the left of a wide window.
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 110), spacing: 10, alignment: .topLeading),
-                                         count: min(section.figures.count, 4)), alignment: .leading, spacing: 10) {
+                // Wrap when the card is narrower than four 110-pt columns, so the last figure is never clipped.
+                EqualRowsGrid(minWidth: 110, spacing: 10) {
                     ForEach(section.figures) { FigureView(figure: $0, tint: section.tint) }
                 }
             }
@@ -280,7 +298,11 @@ struct SectionCard: View {
                 }
             }
             if !section.bars.isEmpty { RankedBars(bars: section.bars, sorted: section.sortBars, tint: section.tint, format: section.barsFormat) }
-            if let table = section.table { SectionTable(table: table, tint: section.tint) }
+            if let table = section.table {
+                SectionTable(table: table, tint: section.tint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+            }
             if let note = section.note {
                 Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -311,7 +333,7 @@ private struct FigureView: View {
             CountUpText(text: CustomSection.format(figure.value, figure.format))
                 .font(.system(size: 30, weight: .bold)).monospacedDigit()
                 .foregroundStyle(tint == .primary ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Kit.vibrant(tint)))
-                .minimumScaleFactor(0.7)
+                .lineLimit(1).minimumScaleFactor(0.7)
             Text(figure.label).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let change = figure.change, change.isFinite {
                 let good = (change >= 0) == figure.betterUp

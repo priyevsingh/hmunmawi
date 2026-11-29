@@ -18,6 +18,7 @@ struct KitCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) { content }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .clipped()
             .background { Color.clear.contentCard(cornerRadius: 22) }
             .hoverLift()
     }

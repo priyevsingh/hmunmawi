@@ -605,6 +605,45 @@ struct RatioColumns: Layout {
 /// A card grid where every card in a row is as tall as the row's tallest card (Apple's comparison rule),
 /// with as many columns of at least `minWidth` as fit. A short last row widens its cards to fill the width,
 /// like widgets stepping up a size, so the grid never ends in an empty hole.
+/// A subview marked `.gridFullWidth()` (a table-bearing section card, for example) gets its own full row.
+enum EqualRowsPlanning {
+    /// Splits `count` items into row ranges. `fullWidth[i] == true` puts item i on its own row.
+    static func rows(count: Int, fullWidth: [Bool], columns: Int) -> [Range<Int>] {
+        let cols = max(1, columns)
+        var result: [Range<Int>] = []
+        var start = 0
+        var taken = 0
+        for i in 0..<count {
+            if i < fullWidth.count, fullWidth[i] {
+                if taken > 0 { result.append(start..<(start + taken)) }
+                result.append(i..<(i + 1))
+                start = i + 1
+                taken = 0
+                continue
+            }
+            if taken == cols {
+                result.append(start..<i)
+                start = i
+                taken = 0
+            }
+            taken += 1
+        }
+        if taken > 0 { result.append(start..<(start + taken)) }
+        return result
+    }
+}
+
+private struct GridFullWidthKey: LayoutValueKey {
+    static let defaultValue = false
+}
+
+extension View {
+    /// Place this subview on its own row in an `EqualRowsGrid`, using the full width.
+    func gridFullWidth(_ on: Bool = true) -> some View {
+        layoutValue(key: GridFullWidthKey.self, value: on)
+    }
+}
+
 struct EqualRowsGrid: Layout {
     var minWidth: CGFloat = 400
     var spacing: CGFloat = 14
@@ -613,14 +652,12 @@ struct EqualRowsGrid: Layout {
 
     private func rows(_ width: CGFloat, _ subviews: Subviews) -> [Row] {
         let cols = max(1, Int((width + spacing) / (minWidth + spacing)))
-        var result: [Row] = []
-        for start in stride(from: 0, to: subviews.count, by: cols) {
-            let range = start..<min(start + cols, subviews.count)
+        let flags = subviews.map { $0[GridFullWidthKey.self] }
+        return EqualRowsPlanning.rows(count: subviews.count, fullWidth: flags, columns: cols).map { range in
             let cell = (width - spacing * CGFloat(range.count - 1)) / CGFloat(range.count)
             let height = range.map { subviews[$0].sizeThatFits(.init(width: cell, height: nil)).height }.max() ?? 0
-            result.append(Row(range: range, cell: cell, height: height))
+            return Row(range: range, cell: cell, height: height)
         }
-        return result
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

@@ -10,6 +10,7 @@ struct AIPolicyPauseCard: View {
     enum Length: Hashable { case untilTime, indefinitely }
 
     @State private var policy = AIPolicyService.shared
+    @State private var watch = UsageWatch.shared
     @State private var editing = false
     @State private var length: Length = .untilTime
     @State private var pauseUntil = Date.now.addingTimeInterval(3600)
@@ -21,6 +22,11 @@ struct AIPolicyPauseCard: View {
     private var snap: AIPolicyDisplay.Snapshot {
         AIPolicyDisplay.parse(policy.statusJSON, loadFailed: policy.lastError != nil && policy.statusJSON.isEmpty)
     }
+
+    /// A 100% Claude plan limit (weekly or session) means jobs cannot run, even if the policy file is not blocked.
+    private var providerLine: String? { UsageWatch.providerPauseLine(watch.readings) }
+    private var shownHeadline: String { UsageWatch.pauseHeadline(blocked: snap.blocked, policyHeadline: AIPolicyDisplay.headline(snap), readings: watch.readings) }
+    private var shownBlocked: Bool { snap.blocked || providerLine != nil }
 
     var body: some View {
         KitCard {
@@ -61,9 +67,9 @@ struct AIPolicyPauseCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             } else {
-                Text(AIPolicyDisplay.headline(snap))
+                Text(shownHeadline)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(snap.blocked ? Brand.caution : Brand.Category.users)
+                    .foregroundStyle(shownBlocked ? Brand.caution : Brand.Category.users)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(AIPolicyDisplay.restrictionLines(snap).enumerated()), id: \.offset) { _, line in
                     Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -77,7 +83,7 @@ struct AIPolicyPauseCard: View {
         .padding(12)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(AIPolicyDisplay.headline(snap))
+        .accessibilityLabel(shownHeadline)
     }
 
     // MARK: Actions (collapsed)
