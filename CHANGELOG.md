@@ -2,6 +2,12 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.4 (build 174), 29 Nov 2026
+
+**Fixed**
+- **Disconnect now sticks (`DisconnectedConnections`, `AppModel.forget`, `SecretRebinder`):** On 29 Nov 2026 pressing Disconnect on Vercel was undone within a second. The key recovery (the launch pass, the background pass and the read-time rebind) re-imports every missing key that has a saved source, by design, so a rebuilt or re-signed copy keeps working, and `autoConfigureVercelIfNeeded` re-saved Vercel's token from local sources. Disconnect now marks the connection (`HMDisconnectedConnections`), deletes the typed-key file in `~/.config/hmunmawi/keys`, and the automatic recovery and the Vercel auto-setup skip a marked connection. Saving a key again (typed, or picked with Find my key then Save) clears the mark.
+- **Disconnect no longer logs a removal that did not happen (`AppModel.forget`):** A Keychain item made by a differently signed copy cannot be deleted without a prompt, and the delete is silent, yet the audit said `plugin.keys_removed`. Disconnect now checks that the keys are gone; if macOS kept any, it says so in plain words (remove them in Keychain Access), logs `plugin.keys_remove_failed`, and leaves the connection connected. Tests: `aDisconnectedConnectionIsNotRebuiltFromItsFile`, `removingATypedKeyFileDeletesIt`.
+
 ## 1.7.3 (build 173), 29 Nov 2026
 
 **Added**

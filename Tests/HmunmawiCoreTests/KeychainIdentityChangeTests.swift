@@ -103,4 +103,34 @@ private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
         #expect(note?.contains("Calendars") == true)
         #expect(note?.contains("Accessibility") == true)
     }
+
+    @Test func aDisconnectedConnectionIsNotRebuiltFromItsFile() throws {
+        // 29 Nov 2026: Disconnect was undone within a second because every missing key with a saved source is re-imported.
+        let dir = FileManager.default.temporaryDirectory.appending(path: "kic-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let env = dir.appending(path: "s.env")
+        try "TOK=fromfile\n".write(to: env, atomically: true, encoding: .utf8)
+        let catalog = SecretSourceCatalog(url: dir.appending(path: "sources.json"))
+        let plugin = "disconnecttest\(UUID().uuidString.prefix(6).lowercased())"
+        catalog.record(plugin: plugin, name: "authToken", ref: SecretSourceRef(path: env.path, kind: .envLine, field: "TOK"))
+        let s = store(FakeKeychain())
+        DisconnectedConnections.mark(plugin)
+        defer { DisconnectedConnections.clear(plugin) }
+        #expect(!SecretRebinder.rebind(store: s, catalog: catalog, plugin: plugin, name: "authToken"))
+        #expect(!s.secretItemExists(plugin: plugin, name: "authToken"))
+        // Saving a key again (the app clears the mark) lets the recovery work as before.
+        DisconnectedConnections.clear(plugin)
+        #expect(SecretRebinder.rebind(store: s, catalog: catalog, plugin: plugin, name: "authToken"))
+    }
+
+    @Test func removingATypedKeyFileDeletesIt() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "kic-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(SecretSourceDefaults.mirrorTypedKey("abc", plugin: "vercel", name: "apiToken", in: dir))
+        let url = try #require(SecretSourceDefaults.typedKeyURL(plugin: "vercel", name: "apiToken", in: dir))
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        SecretSourceDefaults.removeTypedKey(plugin: "vercel", name: "apiToken", in: dir)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
 }
