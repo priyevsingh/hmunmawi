@@ -55,6 +55,15 @@ public struct SecretSourceCatalog: Sendable {
         save(entry)
     }
 
+    /// Forgets where a key came from (Disconnect), so nothing can re-import it from that file later.
+    public func remove(plugin: String, name: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        var entry = load()
+        guard entry.sources.removeValue(forKey: Self.key(plugin: plugin, name: name)) != nil else { return }
+        save(entry)
+    }
+
     public func ref(plugin: String, name: String) -> SecretSourceRef? {
         lock.lock()
         defer { lock.unlock() }

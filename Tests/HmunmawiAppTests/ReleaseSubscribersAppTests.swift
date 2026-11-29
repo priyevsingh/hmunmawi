@@ -275,4 +275,16 @@ import Testing
         #expect(ZohoSafariReader.extractZohoBody(#"{"DATA":{"CONTENT":"older"}}"#) == "older")
         #expect(ZohoSafariReader.extractZohoBody("plain text") == "plain text")
     }
+
+    @Test func autoFillOnlyTakesKeysNamedForTheService() {
+        func ref(_ f: String) -> SecretSourceRef { SecretSourceRef(path: "/tmp/x.env", kind: .envLine, field: f) }
+        // 29 Nov 2026: ANTHROPIC_API_KEY was taken for a Vercel token and sent to api.vercel.com.
+        #expect(!KeyFinder.autoSafe(addOn: "vercel", field: "apiToken", ref: ref("ANTHROPIC_API_KEY")))
+        #expect(!KeyFinder.autoSafe(addOn: "vercel", field: "apiToken", ref: ref("SENTRY_AUTH_TOKEN")))
+        #expect(KeyFinder.autoSafe(addOn: "vercel", field: "apiToken", ref: ref("VERCEL_TOKEN")))
+        #expect(KeyFinder.autoSafe(addOn: "vercel", field: "githubToken", ref: ref("GITHUB_TOKEN")))
+        #expect(KeyFinder.autoSafe(addOn: "vercel", field: "githubToken", ref: ref("GH_TOKEN")))
+        #expect(!KeyFinder.autoSafe(addOn: "vercel", field: "githubToken", ref: ref("VERCEL_TOKEN")))
+        #expect(KeyFinder.autoSafe(addOn: "vercel", field: "apiToken", ref: nil))
+    }
 }

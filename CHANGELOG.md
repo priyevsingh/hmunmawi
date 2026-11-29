@@ -2,6 +2,12 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.5 (build 175), 29 Nov 2026
+
+**Fixed**
+- **A key is no longer taken for the wrong service (`KeyFinder.autoSafe`, `firstAutoValue`):** The Vercel auto-setup picked the first file key that matched Find my key's broad words (TOKEN, API_KEY) and, on 29 Nov 2026, took `ANTHROPIC_API_KEY` for a Vercel token and sent it to api.vercel.com (403) twice. An automatic pick now needs a key named for that service (`VERCEL_TOKEN`, `GITHUB_TOKEN`, `GH_TOKEN`); the broad words still fill the list you choose from by hand.
+- **Disconnect forgets where the key came from (`SecretSourceCatalog.remove`, `AppModel.forget`):** The recovery catalog kept the file a key was imported from after Disconnect. Tests: `autoFillOnlyTakesKeysNamedForTheService`, `catalogForgetsASourceOnDisconnect`.
+
 ## 1.7.4 (build 174), 29 Nov 2026
 
 **Fixed**

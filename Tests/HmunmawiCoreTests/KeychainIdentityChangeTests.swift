@@ -133,4 +133,15 @@ private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
         SecretSourceDefaults.removeTypedKey(plugin: "vercel", name: "apiToken", in: dir)
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
+
+    @Test func catalogForgetsASourceOnDisconnect() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "kic-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let catalog = SecretSourceCatalog(url: dir.appending(path: "sources.json"))
+        catalog.record(plugin: "x", name: "tok", ref: SecretSourceRef(path: "/tmp/a.env", kind: .envLine, field: "X_TOKEN"))
+        #expect(catalog.ref(plugin: "x", name: "tok") != nil)
+        catalog.remove(plugin: "x", name: "tok")
+        #expect(catalog.ref(plugin: "x", name: "tok") == nil)
+    }
 }
