@@ -181,7 +181,7 @@ struct Sales {
                 kind: "money.portal", app: "All apps",
                 payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom, unitProceeds: unitTable)),
                 occurredAt: Int64(now.timeIntervalSince1970 * 1000),
-                dedupeKey: "money-portal-\(AppStoreConnect.hour().replacingOccurrences(of: "T", with: "-"))"))
+                dedupeKey: "money-portal-\(AppStoreConnect.hour().replacingOccurrences(of: "T", with: "-"))-\(Int((total * 100).rounded()))-\(unitTable.count)"))
         }
         return events
     }

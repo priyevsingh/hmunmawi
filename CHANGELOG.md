@@ -2,6 +2,13 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.10 (build 180), 29 Nov 2026
+
+**Fixed**
+- **A declined refund was stored and counted as a refund (`PaymentMoment`, `Store`):** Apple's `REFUND_DECLINED` means the refund did not go through and the sale was kept, but older rows were saved as `revenue.refund`. Opening 1.7.10 reclassifies those rows (and any other payment row whose notification type or label now maps to a different kind). A free trial that arrives as a `SUBSCRIBED` or `ONE_TIME_CHARGE` notification is stored as `revenue.free`, like the labelled feed already did.
+- **The menu bar called a cancellation a refund (`MenuBarFacts`):** today's headline counted `revenue.cancelled` as a refund. It now counts only real refunds. A declined or reversed refund is no longer tinted as a loss; a declined refund is a good outcome in findings too.
+- **The App Store connection could drop the latest per-unit proceeds in the same hour (`Sales`):** `money.portal` was stored once an hour (`INSERT OR IGNORE`), so when Apple's report arrived later in that hour the new unit table and 7-day total were ignored. The key now also includes the total and the size of the unit table, so a mid-hour update is kept and the live MRR estimate can value purchases it already has a proceeds row for.
+
 ## 1.7.9 (build 179), 29 Nov 2026
 
 **Fixed**

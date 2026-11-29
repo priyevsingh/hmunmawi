@@ -121,7 +121,9 @@ public enum PaymentMoment: Sendable {
     public static func kind(appleType: String, subtype: String? = nil, price: Double? = nil,
                             offerType: Int? = nil, offerDiscountType: String? = nil) -> String? {
         switch appleType {
-        case "SUBSCRIBED", "ONE_TIME_CHARGE": return "revenue.purchase"
+        case "SUBSCRIBED", "ONE_TIME_CHARGE":
+            return isFreeOffer(price: price, offerType: offerType, offerDiscountType: offerDiscountType)
+                ? "revenue.free" : "revenue.purchase"
         case "DID_RENEW": return "revenue.renewal"
         case "DID_CHANGE_RENEWAL_STATUS" where subtype == "AUTO_RENEW_DISABLED": return "revenue.cancelled"
         case "DID_CHANGE_RENEWAL_STATUS": return "revenue.plan_change"
@@ -177,6 +179,25 @@ public enum PaymentMoment: Sendable {
         if d == "FREE_TRIAL" || d == "FREE" { return true }
         if let price, price == 0 { return true }
         return false
+    }
+
+    /// The kind a stored payment row should have now, from Apple's notification type (preferred) or its label.
+    /// `revenue.daily` and `revenue.family_shares` are not payment moments; those stay as they are (nil).
+    public static func kind(payload: JSONValue, storedKind: String) -> String? {
+        if storedKind == "revenue.daily" || storedKind == "revenue.family_shares" || !storedKind.hasPrefix("revenue.") {
+            return nil
+        }
+        if let apple = payload[path: "facts.notificationType"]?.string, !apple.isEmpty {
+            return kind(appleType: apple,
+                        subtype: payload[path: "facts.subtype"]?.string,
+                        price: payload[path: "facts.price"]?.number,
+                        offerType: payload[path: "facts.offerType"]?.number.map { Int(safe: $0) }
+                            ?? payload[path: "facts.offer"]?.number.map { Int(safe: $0) },
+                        offerDiscountType: payload[path: "facts.offerDiscountType"]?.string)
+        }
+        let label = payload[path: "label"]?.string ?? payload[path: "facts.label"]?.string ?? ""
+        let tags = payload[path: "tags"]?.string ?? ""
+        return kind(label: label, tags: tags)
     }
 
     // MARK: payload facts (live items store these under "facts")

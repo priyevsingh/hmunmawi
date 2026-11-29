@@ -26,6 +26,10 @@ import Testing
         #expect(PaymentMoment.kind(appleType: "SUBSCRIBED") == "revenue.purchase")
         #expect(PaymentMoment.kind(appleType: "SUBSCRIBED", subtype: "INITIAL_BUY") == "revenue.purchase")
         #expect(PaymentMoment.kind(appleType: "ONE_TIME_CHARGE") == "revenue.purchase")
+        #expect(PaymentMoment.kind(appleType: "SUBSCRIBED", subtype: "INITIAL_BUY", price: 0, offerType: 1, offerDiscountType: "FREE_TRIAL") == "revenue.free")
+        #expect(PaymentMoment.kind(appleType: "SUBSCRIBED", price: 0) == "revenue.free")
+        #expect(PaymentMoment.kind(appleType: "ONE_TIME_CHARGE", price: 0, offerDiscountType: "FREE") == "revenue.free")
+        #expect(PaymentMoment.kind(appleType: "SUBSCRIBED", subtype: "INITIAL_BUY", price: 2.99) == "revenue.purchase")
         #expect(PaymentMoment.kind(appleType: "DID_RENEW") == "revenue.renewal")
         #expect(PaymentMoment.kind(appleType: "DID_RENEW", subtype: "BILLING_RECOVERY") == "revenue.renewal")
         #expect(PaymentMoment.kind(appleType: "DID_CHANGE_RENEWAL_STATUS", subtype: "AUTO_RENEW_DISABLED") == "revenue.cancelled")
@@ -146,5 +150,33 @@ import Testing
         let e = ev("revenue.purchase", minutesAgo: 24 * 60)
         #expect(PaymentMoment.shouldPlay(event: e, replay: true, reduceMotion: false, now: now))
         #expect(PaymentMoment.shouldPlay(event: e, replay: true, reduceMotion: false, now: now))
+    }
+
+    @Test func storedPayloadMapsRefundDeclinedAndFreeSubscribed() {
+        let payload = JSONValue.object([
+            "label": .string("refund declined"),
+            "facts": .object(["notificationType": .string("REFUND_DECLINED"), "label": .string("Refund declined")])
+        ])
+        #expect(PaymentMoment.kind(payload: payload, storedKind: "revenue.refund") == "revenue.refund_declined")
+        #expect(PaymentMoment.kind(payload: payload, storedKind: "revenue.refund_declined") == "revenue.refund_declined")
+        #expect(PaymentMoment.kind(payload: payload, storedKind: "revenue.daily") == nil)
+
+        let free = JSONValue.object([
+            "label": .string("free trial started"),
+            "facts": .object([
+                "notificationType": .string("SUBSCRIBED"), "subtype": .string("INITIAL_BUY"),
+                "price": .number(0), "offerType": .number(1), "offerDiscountType": .string("FREE_TRIAL")
+            ])
+        ])
+        #expect(PaymentMoment.kind(payload: free, storedKind: "revenue.purchase") == "revenue.free")
+        #expect(PaymentMoment.kind(payload: free, storedKind: "revenue.free") == "revenue.free")
+
+        let paid = JSONValue.object([
+            "facts": .object(["notificationType": .string("SUBSCRIBED"), "subtype": .string("INITIAL_BUY"), "price": .number(2.99)])
+        ])
+        #expect(PaymentMoment.kind(payload: paid, storedKind: "revenue.purchase") == "revenue.purchase")
+
+        let refund = JSONValue.object(["facts": .object(["notificationType": .string("REFUND")])])
+        #expect(PaymentMoment.kind(payload: refund, storedKind: "revenue.refund") == "revenue.refund")
     }
 }

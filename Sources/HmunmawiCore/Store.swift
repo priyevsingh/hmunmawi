@@ -45,6 +45,7 @@ public actor Store {
         self.db = connection
         self.now = now
         self.path = path
+        try Self.reclassifyPaymentKinds(connection)
     }
 
     // MARK: Events and rules
@@ -54,6 +55,29 @@ public actor Store {
     static func hasDay(_ payload: JSONValue) -> Bool {
         guard case .object(let o) = payload else { return false }
         return o["days"] != nil || o["day"] != nil
+    }
+
+
+    /// Fixes stored payment kinds that no longer match the payload (for example a `REFUND_DECLINED` row
+    /// saved as `revenue.refund` before that kind existed). Idempotent: already-correct rows are left alone.
+    @discardableResult
+    public func reclassifyPaymentKinds() throws -> Int { try Self.reclassifyPaymentKinds(db) }
+
+    /// See `reclassifyPaymentKinds()`. Safe to call from `init` (not actor-isolated).
+    @discardableResult
+    static func reclassifyPaymentKinds(_ db: SQLiteConnection) throws -> Int {
+        let rows = try db.map(
+            "SELECT \(Self.eventColumns) FROM events WHERE kind LIKE 'revenue.%' AND kind NOT IN ('revenue.daily', 'revenue.family_shares')",
+            [], Self.readEvent)
+        var n = 0
+        try db.transaction {
+            for e in rows {
+                guard let want = PaymentMoment.kind(payload: e.payload, storedKind: e.kind), want != e.kind else { continue }
+                try db.execute("UPDATE events SET kind = ? WHERE id = ?", [.text(want), .integer(e.id)])
+                n += 1
+            }
+        }
+        return n
     }
 
     public func ingest(_ event: Event, rules: [Rule]) throws -> IngestResult {

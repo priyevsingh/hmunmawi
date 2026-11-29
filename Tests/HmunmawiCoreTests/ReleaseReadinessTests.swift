@@ -247,6 +247,24 @@ import Testing
         #expect(MenuBarFacts.feed([cancelled, renewal, intro, trial], limit: 4).map(\.id) == [1, 2, 3, 4])
         #expect(MenuBarFacts.feed([cancelled, renewal, intro, trial], limit: 2).map(\.app) == ["Presence", "RepSquad"])
     }
+
+    @Test func todayCountsOnlyRealRefundsNotCancellationsOrDeclined() {
+        let refund = Self.ev(1, "revenue.refund", hoursAgo: 1)
+        let cancelled = Self.ev(2, "revenue.cancelled", hoursAgo: 1)
+        let declined = Self.ev(3, "revenue.refund_declined", hoursAgo: 1)
+        let reversed = Self.ev(4, "revenue.refund_reversed", hoursAgo: 1)
+        let sale = Self.ev(5, "revenue.purchase", hoursAgo: 1, .object(["amount": .number(10)]))
+        let t = MenuBarFacts.today([refund, cancelled, declined, reversed, sale], now: Self.now, amount: { $0.payload[path: "amount"]?.number })
+        #expect(t.refunds == 1)
+        #expect(t.sales == 1)
+        #expect(MenuBarFacts.headline(t) { "₹\(Int($0))" } == "₹10 today · 1 sale · 1 refund")
+        #expect(MenuBarFacts.isAdverse(refund))
+        #expect(MenuBarFacts.isAdverse(cancelled))
+        #expect(!MenuBarFacts.isAdverse(declined))
+        #expect(!MenuBarFacts.isAdverse(reversed))
+        #expect(!MenuBarFacts.isAdverse(sale))
+    }
+
 }
 
 /// Owner extras (P S's hub paths, AI pause, Zoho, X file feed, watcher, fixed time zone) are off for everyone else.
