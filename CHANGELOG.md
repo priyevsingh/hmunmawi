@@ -2,7 +2,7 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.7.3 (build 173), unreleased
+## 1.7.3 (build 173), 29 Nov 2026
 
 **Added**
 - **Cloudflare deploy status (`AddOns/cloudflare`, `CloudflareDeploy`, `DeployWatch`):** Name your Worker (and optionally the GitHub repository and branch) in Settings → Connections → Cloudflare and Hmunmawi checks every 15 minutes whether production runs your branch's newest commit, using the same `deploy.snapshot` Vercel sends. It reads `GET /accounts/{account}/workers/scripts/{script}/deployments` (newest first) and GitHub's newest commit; the commit production runs comes from the deploy message when it holds one (`wrangler deploy --message "$GITHUB_SHA"`), otherwise a deploy made after the commit counts as running it. A commit that never got deployed raises one warning that points to the GitHub Actions run; Cloudflare's connection is read only, so no Redeploy is parked (`DeployWatch.Snapshot.canRedeploy`). Visitors still refresh every 3 hours, and the new settings are validated as typed. The Vercel connection is unchanged. Tests: `CloudflareDeployTests`.
