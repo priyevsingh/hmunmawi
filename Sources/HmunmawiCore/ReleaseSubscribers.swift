@@ -997,6 +997,12 @@ public enum ReleaseSubscriberMailMatch {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix(">") || trimmed == "---" { break }
             if trimmed.range(of: #"^On .+ wrote:$"#, options: .regularExpression) != nil { break }
+            // The same quote header in the other languages people reply in ("În vin., 27 nov. 2026 la 13:33, … a scris:",
+            // "Am 27.11.2026 um 13:33 schrieb …:", "Le 27 nov. 2026 à 13:33, … a écrit :", "El 27 nov 2026, … escribió:",
+            // "Il giorno 27 nov 2026 … ha scritto:"), plus Outlook-style headers.
+            if trimmed.range(of: #"(?i)(a scris|schrieb|a écrit|a ecrit|escribió|escribio|ha scritto|escreveu|schreef|napisał|書きました|작성)\s*:?$"#,
+                             options: .regularExpression) != nil, trimmed.count < 200 { break }
+            if trimmed.range(of: #"(?i)^(-{2,}\s*(original message|forwarded message)|(from|von|de|da)\s*:\s*.+@)"#, options: .regularExpression) != nil { break }
             if trimmed.localizedCaseInsensitiveContains("rather not receive update notes") { continue }
             kept.append(trimmed)
         }

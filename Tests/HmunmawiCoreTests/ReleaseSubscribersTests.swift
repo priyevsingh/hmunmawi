@@ -299,4 +299,23 @@ import Testing
         #expect(reapplied.isEmpty)
         #expect(book.mailActions?.count == 3)
     }
+
+    @Test func replyInAnotherLanguageWithQuotedOptOutLineIsJudgedOnItsOwnWords() {
+        // 28 Nov 2026: a subscriber replied just "unsubscribe" from a Romanian mail client; the quote header
+        // ("a scris:") is not English, so the quoted opt-out line used to count as the reply (or hide it).
+        let book = ReleaseSubscribersBook(subscribers: [
+            ReleaseSubscriber(email: "ion@example.com", name: "Ion", apps: ["RepSquad"], addedAt: "2026-11-01"),
+            ReleaseSubscriber(email: "mia@example.com", name: "Mia", apps: ["RepSquad"], addedAt: "2026-11-01"),
+        ])
+        let quoted = "În vin., 27 nov. 2026 la 13:33, escapethematrix.app <hello@example.org> a scris:\nHi, RepSquad 3.9.2 is out.\nIf you'd rather not receive update notes, just reply \"unsubscribe\" and I'll remove you right away."
+        let mail = [
+            ReplyMatch.Mail(id: "m-ro-unsub", from: "Ion <ion@example.com>", subject: "RepSquad 3.9.2 is now available",
+                            folder: "INBOX", day: "2026-11-29", text: "unsubscribe\n\n" + quoted),
+            ReplyMatch.Mail(id: "m-ro-thanks", from: "Mia <mia@example.com>", subject: "RepSquad 3.9.2 is now available",
+                            folder: "INBOX", day: "2026-11-29", text: "Mulțumesc!\n\n" + quoted),
+        ]
+        let found = ReleaseSubscriberMailMatch.detect(mail: mail, book: book)
+        #expect(found.map(\.email) == ["ion@example.com"])
+        #expect(found.first?.kind == .unsubscribe)
+    }
 }
