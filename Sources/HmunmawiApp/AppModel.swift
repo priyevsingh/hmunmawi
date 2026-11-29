@@ -1819,14 +1819,18 @@ final class AppModel {
         let names = row.manifest.settings.filter { $0.type.hasPrefix("secret") }.map(\.key)
         // Mark first: the key recovery runs in the background and would otherwise re-import a key from its file.
         DisconnectedConnections.mark(row.id)
-        for n in names {
-            secrets.deleteSecret(plugin: row.id, name: n)
-            SecretSourceDefaults.removeTypedKey(plugin: row.id, name: n)
-            secretCatalog.remove(plugin: row.id, name: n)
-        }
-        // A Keychain item made by a differently signed copy cannot be deleted without a prompt; the delete is silent,
-        // so check instead of logging a removal that did not happen (29 Nov 2026: App Store Connect said "removed").
-        let left = names.filter { secrets.secretItemExists(plugin: row.id, name: $0) }
+        // Keychain and file work off the main thread: on 29 Nov 2026 each Disconnect froze the window for 0.3-0.5 s.
+        let store = secrets, catalog = secretCatalog, id = row.id
+        let left: [String] = await Task.detached(priority: .userInitiated) {
+            for n in names {
+                store.deleteSecret(plugin: id, name: n)
+                SecretSourceDefaults.removeTypedKey(plugin: id, name: n)
+                catalog.remove(plugin: id, name: n)
+            }
+            // A Keychain item made by a differently signed copy cannot be deleted without a prompt; the delete is silent,
+            // so check instead of logging a removal that did not happen (29 Nov 2026: App Store Connect said "removed").
+            return names.filter { store.secretItemExists(plugin: id, name: $0) }
+        }.value
         if left.isEmpty {
             try? await liveStore?.appendAudit(actor: "app", action: "plugin.keys_removed", subject: "plugin:\(row.id)")
         } else {

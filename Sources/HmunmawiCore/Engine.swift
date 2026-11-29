@@ -252,6 +252,9 @@ public actor Engine {
             guard let schedule = plugin.manifest.poll else { continue }
             let id = plugin.manifest.id
             if covered.contains(id) { continue }
+            // Disconnected on purpose: no key, nothing to check. Without this the add-on woke every few minutes just to
+            // log "not set up" (29 Nov 2026, Vercel after the move to Cloudflare).
+            if DisconnectedConnections.contains(id) { continue }
             if let until = floodedUntil[id], now() < until { continue }
             let t = now()
             // Back off while an add-on keeps failing (e.g. an API out of credits): each failure in a row doubles

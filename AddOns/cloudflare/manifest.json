@@ -1,7 +1,7 @@
 {
   "id": "cloudflare",
   "name": "Cloudflare",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "protocol": 1,
   "executable": "cloudflare-addon",
   "emits": [
@@ -51,7 +51,7 @@
     },
     {
       "key": "apiToken",
-      "label": "API token (My Profile → API Tokens → Create Token, permissions: Zone → Analytics → Read and Zone → Zone → Read)",
+      "label": "API token (My Profile → API Tokens → Create Token, permissions: Zone → Analytics → Read, Zone → Zone → Read, Account → Account Analytics → Read and Account → Workers Scripts → Read)",
       "type": "secret",
       "required": true
     },

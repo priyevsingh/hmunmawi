@@ -286,5 +286,7 @@ import Testing
         #expect(KeyFinder.autoSafe(addOn: "vercel", field: "githubToken", ref: ref("GH_TOKEN")))
         #expect(!KeyFinder.autoSafe(addOn: "vercel", field: "githubToken", ref: ref("VERCEL_TOKEN")))
         #expect(KeyFinder.autoSafe(addOn: "vercel", field: "apiToken", ref: nil))
+        #expect(KeyFinder.autoSafe(addOn: "cloudflare", field: "githubToken", ref: ref("GITHUB_TOKEN")))
+        #expect(!KeyFinder.autoSafe(addOn: "cloudflare", field: "githubToken", ref: ref("CF_ANALYTICS_TOKEN")))
     }
 }
