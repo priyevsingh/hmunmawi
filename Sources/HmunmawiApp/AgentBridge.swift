@@ -864,9 +864,10 @@ final class AgentBridge {
                 if let w = q.window { r["window"] = w }
                 if let t = q.resetsAt { r["resets"] = iso.string(from: t) }
                 if let t = q.trouble() { r["trouble"] = t }
+                if let n = q.note { r["note"] = n }
                 return r
             }
-            return ["ok": true, "result": ["services": rows, "note": "Only services that report a limit in their answers (or said 'too many requests') are listed."]]
+            return ["ok": true, "result": ["services": rows, "note": "Services that report a limit in their answers (or said 'too many requests') are listed, plus Cloudflare Workers requests today when the Cloudflare connection reads them."]]
         case "review-list":
             // Reviews with no published reply (read only). Optional: max_stars=1..5, app=<name>.
             let maxStars = min(5, max(1, Int(args["max_stars"] ?? "") ?? 5)), only = InputRule.name.clean(args["app"] ?? "")

@@ -13,6 +13,11 @@
           "title": "Cloudflare deploy status",
           "detail": "Name your Cloudflare Worker in Settings → Connections and Hmunmawi warns you when your branch has a commit that never got deployed, like it already does for Vercel.",
           "action": "settings:connections"
+        },
+        {
+          "title": "Cloudflare's daily limit, in Usage",
+          "detail": "Usage now shows how many of your Workers' 100,000 free daily requests are used today, and warns at 80% before visitors could ever see an error.",
+          "action": "page:today"
         }
       ]
     },

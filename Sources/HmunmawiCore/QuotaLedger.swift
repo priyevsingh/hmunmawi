@@ -11,6 +11,8 @@ public struct QuotaReading: Sendable, Equatable {
     public var callsLastHour: Int
     public var lastTooMany: Date?       // last HTTP 429
     public var seen: Date
+    /// A plain line when the number could not be read (for example a key without the needed permission).
+    public var note: String? = nil
     public var usedPercent: Double? {
         guard let limit, let remaining, limit > 0 else { return nil }
         return min(100, max(0, Double(limit - remaining) / Double(limit) * 100))
@@ -86,6 +88,19 @@ public final class QuotaLedger: @unchecked Sendable {
         }
     }
 
+    /// A reading a connection works out itself (no response headers), such as Cloudflare Workers requests today.
+    /// `used` nil with a `note` records "can't read" in plain words, never a made-up zero.
+    public func set(host rawHost: String, used: Int?, limit: Int?, window: String?, resetsAt: Date?, note: String?, seen: Date = .now) {
+        let host = rawHost.lowercased()
+        guard !host.isEmpty else { return }
+        lock.withLock {
+            var r = latest[host] ?? QuotaReading(host: host, limit: nil, remaining: nil, window: nil, resetsAt: nil, callsLastHour: 0, lastTooMany: nil, seen: seen)
+            r.limit = limit; r.window = window; r.resetsAt = resetsAt; r.note = note; r.seen = seen
+            r.remaining = (used != nil && limit != nil) ? max(0, limit! - used!) : nil
+            latest[host] = r
+        }
+    }
+
     /// Hosts with a reported limit, or that said "too many" in the last day, newest first. Others are left out: a
     /// count of requests alone isn't a quota.
     public func readings(now: Date = .now) -> [QuotaReading] {
@@ -94,7 +109,7 @@ public final class QuotaLedger: @unchecked Sendable {
                 var r = r
                 r.callsLastHour = (calls[r.host] ?? []).filter { now.timeIntervalSince($0) < 3600 }.count
                 let recent429 = r.lastTooMany.map { now.timeIntervalSince($0) < 86_400 } ?? false
-                return r.limit != nil || r.remaining != nil || recent429 ? r : nil
+                return r.limit != nil || r.remaining != nil || r.note != nil || recent429 ? r : nil
             }.sorted { $0.seen > $1.seen }
         }
     }
@@ -104,12 +119,16 @@ public final class QuotaLedger: @unchecked Sendable {
 
 
 public extension QuotaReading {
+    /// The ledger key of the Cloudflare add-on's daily Workers requests reading.
+    static let cloudflareWorkersHost = "workers.cloudflare.com"
+
     /// A friendly name for well-known hosts, else the host itself.
     var service: String {
         switch host {
         case "api.appstoreconnect.apple.com": "App Store Connect API"
         case "api.x.com", "api.twitter.com": "X API"
         case "api.github.com": "GitHub API"
+        case QuotaReading.cloudflareWorkersHost: "Cloudflare Workers"
         default: host
         }
     }
@@ -117,14 +136,16 @@ public extension QuotaReading {
     /// "3,400 of 3,500 requests left this hour" (or just how many requests went out, when no limit is reported).
     func detail(now: Date = .now) -> String {
         if let limit, let remaining {
-            return "\(remaining.formatted()) of \(limit.formatted()) requests left" + (window.map { " this \($0)" } ?? "")
+            return "\(remaining.formatted()) of \(limit.formatted()) requests left" + (window.map { $0 == "day" ? " today" : " this \($0)" } ?? "")
         }
         if let remaining { return "\(remaining.formatted()) requests left" }
+        if note != nil { return "not read yet" }
         return "\(callsLastHour) request\(callsLastHour == 1 ? "" : "s") in the last hour"
     }
 
     /// Plain words when the service recently said "too many requests".
     func trouble(now: Date = .now) -> String? {
+        if let note { return note }
         guard let t = lastTooMany, now.timeIntervalSince(t) < 3600 else { return nil }
         let minutes = max(1, Int(now.timeIntervalSince(t) / 60))
         return "Said \u{201C}too many requests\u{201D} \(minutes) minute\(minutes == 1 ? "" : "s") ago. It slows down on its own."

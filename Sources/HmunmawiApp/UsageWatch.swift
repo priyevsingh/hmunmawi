@@ -76,7 +76,7 @@ final class UsageWatch {
         // Request limits any service reports in its answers (App Store Connect, X, ...): see QuotaLedger.
         for q in QuotaLedger.shared.readings() {
             out.append(Reading(service: q.service, detail: q.detail(), usedPercent: q.usedPercent, resets: q.resetsAt,
-                               source: "its response headers", read: q.seen, problem: q.trouble()))
+                               source: q.host == QuotaReading.cloudflareWorkersHost ? "Cloudflare analytics" : "its response headers", read: q.seen, problem: q.trouble()))
         }
         readings = out
     }

@@ -14,7 +14,7 @@ The full list of what Hmunmawi does is in [CAPABILITIES.md](CAPABILITIES.md). Hm
 | RevenueCat | Active subscriptions, trials, MRR and 28-day revenue |
 | PostHog | Daily active users |
 | Sentry | Sessions and crashes each day (crash-free rate) and, with the `event:read` scope, your open problems, every 30 minutes |
-| Cloudflare | Website visitors each day and, with a Worker name, every 15 minutes whether production runs your branch's newest commit (read only) |
+| Cloudflare | Website visitors each day, today's Workers requests against the free 100,000 a day (every 15 minutes), and, with a Worker name, whether production runs your branch's newest commit (read only) |
 | Vercel | Website visitors and page views (Web Analytics), multi-project deploy health (comma-separated project IDs); Redeploy only after your OK |
 | Google Search Console, Bing Webmaster Tools | Search clicks, impressions, top searches and pages (Search Console: 50 pages with their average position) |
 | YouTube | Subscribers, views and newest videos. A Google sign-in file from an OAuth app still in "Testing" stops working after 7 days (Google expires its refresh token); the Key watch routine tells you when that happens |
@@ -44,7 +44,7 @@ Hosts: `api.vercel.com` and `api.github.com`; each token may only go to its own 
   `gitSource`; refused if the branch moved since you approved), or rebuilds a given deployment (`deploymentId`). It
   runs only after the owner's OK in Log → Waiting (put there by Watch my services or `hm deploy-redeploy`).
 
-**Cloudflare** (`AddOns/cloudflare`, 0.2.0). Settings: Account ID, Zone ID and website name (visitors), and for deploy status the Worker
+**Cloudflare** (`AddOns/cloudflare`, 0.3.0). Also, with the Account ID set, every 15 minutes it counts today's Workers requests (all Workers of the account, UTC day) against the free plan's 100,000 a day and emits `quota.snapshot`; the app puts it in the request-limit list (key needs Account → Account Analytics → Read; without it the row says so). Settings: Account ID, Zone ID and website name (visitors), and for deploy status the Worker
 name (`name` in wrangler.jsonc; comma-separated for several sites), a GitHub repository (`owner/name`, optional), the production branch (optional, `main` when empty),
 the API token (Analytics Read, plus Account → Workers Scripts → Read for deploys) and an optional GitHub token (private repository only). Hosts:
 `api.cloudflare.com` and `api.github.com`; each token may only go to its own host (`secretHosts`). Read-only.
