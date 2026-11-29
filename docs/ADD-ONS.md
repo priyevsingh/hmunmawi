@@ -14,7 +14,7 @@ The full list of what Hmunmawi does is in [CAPABILITIES.md](CAPABILITIES.md). Hm
 | RevenueCat | Active subscriptions, trials, MRR and 28-day revenue |
 | PostHog | Daily active users |
 | Sentry | Sessions and crashes each day (crash-free rate) and, with the `event:read` scope, your open problems, every 30 minutes |
-| Cloudflare | Website visitors each day |
+| Cloudflare | Website visitors each day and, with a Worker name, every 15 minutes whether production runs your branch's newest commit (read only) |
 | Vercel | Website visitors and page views (Web Analytics), multi-project deploy health (comma-separated project IDs); Redeploy only after your OK |
 | Google Search Console, Bing Webmaster Tools | Search clicks, impressions, top searches and pages (Search Console: 50 pages with their average position) |
 | YouTube | Subscribers, views and newest videos. A Google sign-in file from an OAuth app still in "Testing" stops working after 7 days (Google expires its refresh token); the Key watch routine tells you when that happens |
@@ -43,6 +43,17 @@ Hosts: `api.vercel.com` and `api.github.com`; each token may only go to its own 
 - One action, `vercel.redeploy`: matches the target project and deploys the branch's newest commit to production (`POST /v13/deployments` with
   `gitSource`; refused if the branch moved since you approved), or rebuilds a given deployment (`deploymentId`). It
   runs only after the owner's OK in Log → Waiting (put there by Watch my services or `hm deploy-redeploy`).
+
+**Cloudflare** (`AddOns/cloudflare`, 0.2.0). Settings: Account ID, Zone ID and website name (visitors), and for deploy status the Worker
+name (`name` in wrangler.jsonc; comma-separated for several sites), a GitHub repository (`owner/name`, optional), the production branch (optional, `main` when empty),
+the API token (Analytics Read, plus Account → Workers Scripts → Read for deploys) and an optional GitHub token (private repository only). Hosts:
+`api.cloudflare.com` and `api.github.com`; each token may only go to its own host (`secretHosts`). Read-only.
+- Every 15 minutes, per Worker: the newest deployment (`GET /accounts/{account}/workers/scripts/{script}/deployments`, first item = the one serving traffic:
+  `id`, `created_on`, `annotations["workers/message"]`) and the branch's newest commit from GitHub, as a `deploy.snapshot` with `provider: "cloudflare"`.
+  Which commit production runs: a commit id in the deploy message when there is one (`wrangler deploy --message "$GITHUB_SHA"`), otherwise a deploy made after
+  the branch's newest commit counts as running it; an older deploy means "behind" after the grace period. A Worker deployment has no building or failed
+  state, so a build that failed in CI shows as "behind", and the warning points to the GitHub Actions run (no Redeploy: nothing to approve).
+- Every 3 hours: the visitors card (zone analytics) and the token expiry check, as before.
 
 **Sentry** (0.2.0). Every 30 minutes. Strictly **read-only**: besides sessions and crash-free rate, it reads your unresolved issues of the
 last 14 days (`GET /api/0/organizations/{org}/issues/?query=is:unresolved`, up to 50) as one `issues.snapshot`

@@ -115,10 +115,14 @@ public enum DeployWatch {
         public var productionURL: String?
         public var headDeployState: String? // the state of a deploy for the head commit, if one exists
         public var headDeployAt: Date?
+        /// Who reported it: nil for the Vercel connection (which can redeploy), "cloudflare" for the Cloudflare connection (read only).
+        public var provider: String?
         public init(project: String, branch: String? = nil, headSHA: String? = nil, headAt: Date? = nil, productionSHA: String? = nil,
-                    productionState: String? = nil, productionURL: String? = nil, headDeployState: String? = nil, headDeployAt: Date? = nil) {
+                    productionState: String? = nil, productionURL: String? = nil, headDeployState: String? = nil, headDeployAt: Date? = nil,
+                    provider: String? = nil) {
             self.project = project; self.branch = branch; self.headSHA = headSHA; self.headAt = headAt; self.productionSHA = productionSHA
             self.productionState = productionState; self.productionURL = productionURL; self.headDeployState = headDeployState; self.headDeployAt = headDeployAt
+            self.provider = provider
         }
 
         public init?(_ p: JSONValue) {
@@ -127,8 +131,11 @@ public enum DeployWatch {
             self.init(project: project, branch: p[path: "branch"]?.string, headSHA: p[path: "head_sha"]?.string, headAt: date("head_at"),
                       productionSHA: p[path: "production_sha"]?.string, productionState: p[path: "production_state"]?.string,
                       productionURL: p[path: "production_url"]?.string, headDeployState: p[path: "head_deploy_state"]?.string,
-                      headDeployAt: date("head_deploy_at"))
+                      headDeployAt: date("head_deploy_at"), provider: p[path: "provider"]?.string)
         }
+
+        /// True when an approved redeploy can fix it: only the Vercel connection has that action.
+        public var canRedeploy: Bool { provider == nil }
     }
 
     static let inProgress: Set<String> = ["BUILDING", "QUEUED", "INITIALIZING"]
@@ -156,6 +163,10 @@ public enum DeployWatch {
     public static func sentence(_ s: Snapshot, status: Status) -> String? {
         let short = s.headSHA.map { String($0.prefix(7)) } ?? "the newest commit"
         let branch = s.branch ?? "your branch"
+        if s.provider == "cloudflare" {
+            guard status == .behind else { return nil }
+            return "⚠️ \(s.project): \(branch) has \(short), but Cloudflare has not deployed it. Production still shows the older version. Open the site's \"Cloudflare deploy\" run in GitHub Actions and re-run it."
+        }
         switch status {
         case .behind: return "⚠️ \(s.project): \(branch) has \(short), but no deploy started for it. Production still shows the older version. Redeploy waits for your OK (Log → Waiting, or hm deploy-redeploy)."
         case .failed: return "⚠️ \(s.project): the production deploy of \(short) failed or got stuck (\(s.headDeployState ?? s.productionState ?? "error")). Check the build log; Redeploy waits for your OK."

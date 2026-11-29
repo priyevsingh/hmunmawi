@@ -1071,14 +1071,15 @@ final class AgentBridge {
             }
             let deploys: [[String: Any]] = model.snapshots("deploy.snapshot").compactMap { e in
                 guard let s = DeployWatch.Snapshot(e.payload) else { return nil }
-                return ["project": s.project, "status": DeployWatch.status(s).rawValue, "branch": s.branch ?? "", "head": s.headSHA ?? "",
+                return ["project": s.project, "provider": s.provider ?? "vercel", "can_redeploy": s.canRedeploy,
+                        "status": DeployWatch.status(s).rawValue, "branch": s.branch ?? "", "head": s.headSHA ?? "",
                         "production": s.productionSHA ?? "", "production_state": s.productionState ?? "", "url": s.productionURL ?? ""]
             }
             return ["ok": true, "result": ["sentry_open": Array(issues), "deploys": deploys,
                                            "note": "Watch my services tells the owner about new problems; redeploy with deploy-redeploy (always waits for the owner)."]]
         case "deploy-redeploy":
             let name = InputRule.name.clean(args["project"] ?? "")
-            let snaps = model.snapshots("deploy.snapshot").compactMap { e in DeployWatch.Snapshot(e.payload).map { (e, $0) } }
+            let snaps = model.snapshots("deploy.snapshot").compactMap { e in DeployWatch.Snapshot(e.payload).map { (e, $0) } }.filter { $0.1.canRedeploy }
             guard let (e, s) = snaps.first(where: { name.isEmpty || $0.1.project.caseInsensitiveCompare(name) == .orderedSame }) ?? (snaps.count == 1 ? snaps.first : nil) else {
                 return ["ok": false, "error": snaps.isEmpty ? "No Vercel connection has reported a deploy yet." : "Name the project: " + snaps.map(\.1.project).joined(separator: ", ")]
             }

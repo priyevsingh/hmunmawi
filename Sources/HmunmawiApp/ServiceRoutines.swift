@@ -46,6 +46,7 @@ extension Routines {
                     guard told[s.project] != mark, let text = DeployWatch.sentence(s, status: status) else { continue }
                     told[s.project] = mark
                     lines.append(text)
+                    guard s.canRedeploy else { continue }   // Cloudflare's connection is read only: told once, nothing to park
                     let args = s.headSHA.map { ["project": s.project, "sha": $0] } ?? ["project": s.project, "deployment": e.payload[path: "production_id"]?.string ?? ""]
                     redeploys.append((args, text, "\(r.title): redeploy \(s.project) (\(String((s.headSHA ?? "").prefix(7))))"))
                 } else if status == .ok, told[s.project] != nil {
@@ -59,7 +60,7 @@ extension Routines {
 
         guard !lines.isEmpty else {
             d.set(st, forKey: stateKey)
-            return (true, notes.isEmpty ? "Nothing to watch yet: connect Sentry (with event:read) or Vercel in Settings → Connections." : notes.joined(separator: "; ") + ".")
+            return (true, notes.isEmpty ? "Nothing to watch yet: connect Sentry (with event:read), Vercel or Cloudflare (with a Worker name) in Settings → Connections." : notes.joined(separator: "; ") + ".")
         }
         let sent = await tell(r, text: lines.joined(separator: "\n"), key: key, urgent: lines.contains { $0.hasPrefix("⚠️") })
         if sent.ok {   // remembered (and the Redeploy parked) only once told, so a failed send tries again without duplicates
