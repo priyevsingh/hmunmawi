@@ -457,26 +457,40 @@ extension Store {
 }
 
 /// Daily figures can arrive from two senders for the same day (the App Store Connect add-on and a feed); keep
-/// one per kind, app and day (the newest), so sums and averages never count a day twice.
+/// one per kind, app and day, so sums and averages never count a day twice.
+///
+/// ONE rule for money (revenue.daily): Apple's own rows (source `appstoreconnect`) win over any other sender, whatever
+/// order they arrived in, so a later partial script-feed row can never replace Apple's number; among rows of the same
+/// kind of source the newest. The app is keyed on its normalised short
+/// name ("X: Pro", "X" and the slug "x" are one app), the same name the monthly chart groups by. The other daily kinds
+/// (crash.daily, analytics.daily_users) keep the old rule: the newest, by exact app name.
 public enum DailyEvents {
+    public static let appleSource = "appstoreconnect"
+
     public static func oneSourcePerDay(_ events: [StoredEvent]) -> [StoredEvent] {
         let daily: Set<String> = ["revenue.daily", "crash.daily", "analytics.daily_users"]
         func key(_ e: StoredEvent) -> String {
             // The sender's day, else the UTC day it was stamped with (both senders stamp the end of that day).
             let day = e.payload[path: "day"]?.string
                 ?? Date(timeIntervalSince1970: Double(e.occurredAt) / 1000).formatted(Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day())
-            return e.kind + "|" + (e.app ?? "") + "|" + day
+            let app = e.kind == "revenue.daily" ? AppNameKey.key(e.app) : (e.app ?? "")
+            return e.kind + "|" + app + "|" + day
         }
-        // Newest by the day it describes, then by arrival (a later re-count of the same day, e.g. sessions that
-        // reached the analytics late, replaces the early one).
-        var best: [String: (Millis, Int64)] = [:]
+        // Money: Apple's rows, then newest by the day it describes and arrival (a later re-read of the same day replaces
+        // the early one: a partial day is re-read complete, and rows cached by the old sales code are re-read too).
+        // Other kinds: newest only.
+        func rank(_ e: StoredEvent) -> (Int, Int, Millis, Int64) {
+            guard e.kind == "revenue.daily" else { return (0, 0, e.occurredAt, e.id) }
+            return (e.source == appleSource ? 1 : 0, 0, e.occurredAt, e.id)
+        }
+        var best: [String: (Int, Int, Millis, Int64)] = [:]
         for e in events where daily.contains(e.kind) {
-            let k = key(e), rank = (e.occurredAt, e.id)
-            if best[k].map({ $0 < rank }) ?? true { best[k] = rank }
+            let k = key(e), r = rank(e)
+            if best[k].map({ $0 < r }) ?? true { best[k] = r }
         }
         return events.filter { e in
             guard daily.contains(e.kind) else { return true }
-            return best[key(e)].map { $0 == (e.occurredAt, e.id) } ?? false
+            return best[key(e)].map { $0 == rank(e) } ?? false
         }
     }
 }

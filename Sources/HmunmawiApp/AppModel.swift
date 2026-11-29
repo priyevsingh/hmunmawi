@@ -175,7 +175,7 @@ final class AppModel {
         let state = supportDirectory.appending(path: "AddOnState/appstoreconnect")
         for dir in [state, FileManager.default.temporaryDirectory] {
             for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-            where ["hm-sales-", "hm-watch-", "hm-mrr-", "cadence-", "sales-day-"].contains(where: f.hasPrefix) {
+            where ["hm-sales-", "hm-watch-", "hm-mrr-", "cadence-", "sales-day-"].contains(where: f.hasPrefix) && f != "hm-sales-schema" {
                 try? FileManager.default.removeItem(at: dir.appending(path: f))
             }
         }
@@ -366,6 +366,7 @@ final class AppModel {
             }
             AgentBridge.shared.start(model: self)
             OfferCodes.shared.importPendingPortalFile()
+            Money.shared.loadCache()                       // so the saved currency has its rate before anything is drawn
             Money.shared.setTarget(config.displayCurrency)
             Task { await Money.shared.load() }
 
@@ -607,6 +608,8 @@ final class AppModel {
                 || actions.map(\.job.payload) != waiting.map(\.job.payload) {
                 waiting = actions
             }
+            // Exchange rates older than a day are fetched again here (a failed fetch no longer keeps them silently).
+            Task { await Money.shared.refreshIfStale() }
             if !isDemo {
                 Task { await DealListings.shared.pollOpenPRsIfDue() }
             }
@@ -625,18 +628,22 @@ final class AppModel {
             if let store = liveStore {
                 let since = Millis(Date.now.addingTimeInterval(-400 * 86_400).timeIntervalSince1970 * 1000)
                 let rows = (try? await store.events(kind: "revenue.daily", since: since)) ?? []
-                var best: [String: StoredEvent] = [:]
-                for e in rows {
-                    guard let day = e.payload[path: "day"]?.string else { continue }
-                    let k = day + "|" + APPName.pretty(e.app ?? "App")
-                    if let old = best[k], old.source == "appstoreconnect", e.source != "appstoreconnect" { continue }
-                    best[k] = e
-                }
+                // The one dedupe rule (DailyEvents.oneSourcePerDay): Apple's rows first, complete over partial, newest;
+                // apps keyed on their normalised short name, then shown by their pretty name.
                 var byMonth: [String: [String: Double]] = [:]
-                for (_, e) in best {
+                for e in Self.oneSourcePerDay(rows) {
                     guard let day = e.payload[path: "day"]?.string, day.count >= 7, let v = e.payload[path: "proceeds_usd"]?.number else { continue }
                     byMonth[String(day.prefix(7)), default: [:]][APPName.pretty(e.app ?? "App"), default: 0] += v
                 }
+                // Months built from daily reports that are not whole yet (older days still being read, or a day with an
+                // amount in a currency without a rate) are flagged, never shown as complete.
+                let history = snapshots("money.portal").first?.payload[path: "history_from"]?.string
+                let partial = MonthCoverage.partialMonths(
+                    knownDays: rows.compactMap { $0.payload[path: "day"]?.string },
+                    partialDays: rows.filter { $0.payload[path: "partial"] == .bool(true) }.compactMap { $0.payload[path: "day"]?.string },
+                    historyFrom: history)
+                if partial != partialMonths { partialMonths = partial }
+                if historyFrom != history { historyFrom = history }
                 if byMonth != dailyProceeds { dailyProceeds = byMonth }
             }
             // Fatal freezes for the Stability card: read-only, every 3 hours, tracked only (no events, no alerts).
@@ -1187,6 +1194,10 @@ final class AppModel {
 
     // MARK: Weekly digest
 
+    /// Apple's daily proceeds rows, one per app and day, from the 60-day window (the 9-day `events` list can't hold the 14
+    /// report days the Money card adds up).
+    func revenueDailyRows() -> [StoredEvent] { Self.oneSourcePerDay(insightWindow.rows.filter { $0.kind == "revenue.daily" }) }
+
     /// When the weekly digest goes out (Settings > General): weekday 1 = Sunday … 7 = Saturday, and the hour.
     static var digestWeekday: Int { (UserDefaults.standard.object(forKey: "HMDigestWeekday") as? Int) ?? 2 }
     static var digestHour: Int { (UserDefaults.standard.object(forKey: "HMDigestHour") as? Int) ?? 9 }
@@ -1217,6 +1228,10 @@ final class AppModel {
             .map { $0.formatted(.dateTime.day().month(.abbreviated)) }.joined(separator: "–")
         var lines = ["Your week (\(span))"]
         lines.append("Earned \(money(w.earnedUSD))\(change(w.earnedUSD, w.earnedBeforeUSD))")
+        if w.partial {
+            let left = w.notConverted.sorted { $0.key < $1.key }.map { Money.text($0.value, $0.key, decimals: 0) }.joined(separator: ", ")
+            lines.append("Partial: " + (left.isEmpty ? "some days were not fully read." : "\(left) paid in currencies with no exchange rate is not counted."))
+        }
         if let mrr = w.mrrUSD {
             let d = w.mrrWeekAgoUSD.map { mrr - $0 }
             lines.append("MRR \(money(mrr)) a month, \(w.paying ?? 0) paying" + (d.map { abs($0) < 0.5 ? ", steady" : ", \($0 > 0 ? "+" : "−")\(Money.text(abs($0), "USD", decimals: 0)) in 7 days" } ?? ""))
@@ -1482,6 +1497,9 @@ final class AppModel {
     var crashTrend: [(Date, Double)] = []
     /// "2026-11" -> app -> US dollars of proceeds from Apple's daily sales reports (see refresh).
     private(set) var dailyProceeds: [String: [String: Double]] = [:]
+    /// Months ("2026-11") whose daily-report total is not complete yet, and how far back every daily report was read.
+    private(set) var partialMonths: Set<String> = []
+    private(set) var historyFrom: String?
 
     /// Approved connections that changed and wait for your OK again (shown as a banner, never a silent switch
     /// to sample data).

@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.8 (build 178), 29 Nov 2026
+
+**Fixed**
+- **The Money card always said "14-day earnings", whatever its number covered (`MoneyWindow`):** it could show a sender's 7-day or whole-history snapshot under that label, and it never added up the real 14 days because it read the 9-day event list. It now adds up the 14 calendar days ending at the newest report day, from Apple's daily rows, and states the window it really used and an "as of" date; a snapshot is used only when the rows can't cover the window, and then with the days its own label states. The "since last look" change disappears when the window or source changes, so a change of window can no longer look like money.
+- **A payment in a currency without an exchange rate is never silently dropped or frozen:** currencies the European Central Bank doesn't publish (for example RUB) are converted from a second free source at today's rate and marked as an estimate; if that fails the day is flagged partial and read again an hour later instead of being cached as complete. Unconverted amounts are counted in "+ N payments not converted", the digest and the Money plan.
+- **One-time repair:** days cached by earlier versions with an amount left out are read again once (sales-day files and backfill marks are cleared on first start); older months show "partial" until the re-read finishes.
+- **One rule for two senders:** for a day reported by both the App Store connection and a script feed, Apple's row wins, then the newest.
+- **Exchange rates refresh every day while the app stays open** and say "rates of <date>" when they are more than 3 days old; a display currency without a rate is refused.
+- **Display:** zero-decimal currencies never show ".00", a non-zero amount never shows as 0, and the headline says gross (refunds taken off) versus net after Apple's cut.
+
 ## 1.7.7 (build 177), 29 Nov 2026
 
 **Fixed**

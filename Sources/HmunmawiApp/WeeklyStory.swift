@@ -12,8 +12,8 @@ import SwiftUI
         let week = model.events.filter { $0.occurredAt > weekAgo }
         var out: [String] = []
         let sales = week.filter { ["revenue.purchase", "revenue.renewal"].contains($0.kind) }
-        let earned = sales.compactMap { money.amount($0) }.reduce(0, +)
-        if !sales.isEmpty { out.append("\(sales.count) sale\(sales.count == 1 ? "" : "s") and renewals, about \(money.format(earned, from: money.target, decimals: 0)) in prices paid, before Apple's cut") }
+        let paid = money.total(sales)
+        if !sales.isEmpty { out.append("\(sales.count) sale\(sales.count == 1 ? "" : "s") and renewals, about \(money.format(paid.sum, from: money.target, decimals: 0)) in prices paid, before Apple's cut\(Money.notConvertedNote(paid.notConverted))") }
         let cancels = week.filter { $0.kind == "revenue.cancelled" }.count
         if cancels > 0 { out.append("\(cancels) cancellation\(cancels == 1 ? "" : "s")") }
         let reviews = week.filter { $0.kind == "review.new" }

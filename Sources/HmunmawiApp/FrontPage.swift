@@ -18,10 +18,16 @@ struct FrontPage: View {
         let since = LastSeen.since
         let cutoff = Millis(since.timeIntervalSince1970 * 1000)
         let sales = model.events.filter { $0.occurredAt > cutoff && ["revenue.purchase", "revenue.renewal"].contains($0.kind) }
-        let earned = sales.compactMap { Money.shared.amount($0) }.reduce(0, +)
+        // What customers paid, gross (before Apple's cut), refunds taken off. A payment in a currency with no rate is
+        // never counted as 0: it is counted in `missing` and the line says so.
+        let paidEvents = model.events.filter { $0.occurredAt > cutoff && LastSeen.paymentKinds.contains($0.kind) }
+        let paid = Money.shared.total(paidEvents)
+        let earned = paid.sum
+        // Currencies the ECB lacks are converted at today's rate from a second source: said, never silent.
+        let estimate = Money.shared.estimatedNote(among: Money.currencies(of: paidEvents))
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                headline(facts: facts, earned: earned, sales: sales, since: since)
+                headline(facts: facts, earned: earned, missing: paid.notConverted, estimate: estimate, sales: sales, since: since)
                 WhatsNewCard()
                 SetupChecklist(model: model, permissions: Permissions.shared) { step in
                     UserDefaults.standard.set(step, forKey: "HMSetupStep")
@@ -35,7 +41,7 @@ struct FrontPage: View {
                     if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected) }
                 } else {
                     EqualRowsGrid(minWidth: 300) {
-                        MoneyStory(model: model, facts: facts, earned: earned, since: since)
+                        MoneyStory(model: model, facts: facts, earned: earned, missing: paid.notConverted, estimate: estimate, since: since)
                         ReachStory(model: model)
                         HealthStory(model: model)
                     }
@@ -87,7 +93,7 @@ struct FrontPage: View {
     }
 
     /// The day's headline: what changed since you last looked, then the one thing worth knowing.
-    private func headline(facts: OverviewFacts, earned: Double, sales: [StoredEvent], since: Date) -> some View {
+    private func headline(facts: OverviewFacts, earned: Double, missing: Int, estimate: String?, sales: [StoredEvent], since: Date) -> some View {
         let when = Ago.text(since)
         let span = LastSeen.spanText
         let first: String = {
@@ -113,8 +119,10 @@ struct FrontPage: View {
             var byApp: [String: Double] = [:]
             for e in sales { if let a = e.app { byApp[a, default: 0] += Money.shared.amount(e) ?? 0 } }
             let top = byApp.count > 1 ? byApp.max { $0.value < $1.value }?.key : nil
-            return "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) \(span)"
-                + LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model), span: span)
+            let today = LastSeen.earnedToday(model)
+            return "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(span)"
+                + LastSeen.todayNote(earned: earned, today: today.sum, span: span)
+                + Money.notConvertedNote(max(missing, today.notConverted)) + (estimate.map { " (\($0))" } ?? "")
                 + (top.map { ", mostly \($0)." } ?? ".") + " " + Quips.pick(["Ramen upgraded.", "Treat yourself (modestly).", "Your future self approves."])
         }()
         // The day's one thing worth knowing, with a wink up front (the fact itself stays exact).
@@ -181,12 +189,14 @@ struct FrontPage: View {
     /// Shown now; becomes "last seen" when you leave.
     static func showing(_ key: String, _ v: Double) { pending[key] = v }
 
-    /// What customers paid since midnight (purchases and renewals, before Apple's cut), in the display currency.
-    static func earnedToday(_ model: AppModel) -> Double {
+    /// What customers paid since midnight (purchases and renewals less refunds, before Apple's cut), in the display currency.
+    static func earnedToday(_ model: AppModel) -> (sum: Double, notConverted: Int) {
         let start = Millis(Calendar.current.startOfDay(for: .now).timeIntervalSince1970 * 1000)
-        return model.events.filter { $0.occurredAt >= start && ["revenue.purchase", "revenue.renewal"].contains($0.kind) }
-            .compactMap { Money.shared.amount($0) }.reduce(0, +)
+        return Money.shared.total(model.events.filter { $0.occurredAt >= start && paymentKinds.contains($0.kind) })
     }
+
+    /// Payments counted in "Customers paid": sales and renewals add, refunds take off (Money.total).
+    static let paymentKinds: Set<String> = ["revenue.purchase", "revenue.renewal", "revenue.refund", "revenue.refund_reversed"]
 
     /// " (₹566 today in all)" when today's payments are more than the part since you last looked, so the line never leaves
     /// the impression that the day's money is only what came in since the last look. Empty otherwise. Pure.
@@ -353,26 +363,33 @@ private struct MoneyStory: View {
     let model: AppModel
     let facts: OverviewFacts
     let earned: Double
+    let missing: Int
+    let estimate: String?
     let since: Date
 
     var body: some View {
         // Two senders can report this (the script feed's 14 days, the App Store connection's 7): the longer window wins.
         let portals = model.snapshots("money.portal").map(\.payload)
+        // The snapshot that states a window of 14 days wins; else the first one, and the days its own label states are shown.
         let portal = portals.first { $0[path: "window"]?.string?.contains("14") == true } ?? portals.first
-        let days = portal?[path: "window"]?.string?.contains("7 days") == true && model.events.filter({ $0.kind == "revenue.daily" }).isEmpty ? 7 : 14
         // A picked project counts only its own apps (the per-app shares), not every app's total.
         let shares = portal?[path: "shares"]?.array ?? []
-        // Worked out from Apple's daily sales (one row per app and day): the 14 report days up to the newest one.
-        // A sender's ready-made total is only the fallback, so a script that stops can't freeze this number.
-        let dailyRows = AppModel.oneSourcePerDay(model.events.filter { $0.kind == "revenue.daily" })
+        // Worked out from Apple's daily sales (one row per app and day, from the 60-day window: the 9-day event list can't
+        // hold 14 report days): the 14 report days up to the newest one. A sender's ready-made total is only the fallback.
+        let dailyRows = model.revenueDailyRows()
             .filter { ProjectStore.shared.selectedID == nil || ProjectStore.shared.shows($0.app) }
-        let reportDays = Set(dailyRows.compactMap { $0.payload[path: "day"]?.string }).sorted().suffix(14)
-        let fromDaily = reportDays.count >= 14
-            ? dailyRows.filter { reportDays.contains($0.payload[path: "day"]?.string ?? "") }.compactMap { $0.payload[path: "proceeds_usd"]?.number }.reduce(0, +)
-            : nil
-        let usd = fromDaily ?? (ProjectStore.shared.selectedID != nil && !shares.isEmpty
+        let sharedUSD = ProjectStore.shared.selectedID != nil && !shares.isEmpty
             ? shares.filter { ProjectStore.shared.shows($0[path: "name"]?.string) }.compactMap { $0[path: "usd"]?.number }.reduce(0, +)
-            : portal?[path: "proceeds_usd"]?.number ?? 0)
+            : portal?[path: "proceeds_usd"]?.number
+        let won = MoneyWindow.earnings(dailyRows: dailyRows, portalWindow: portal?[path: "window"]?.string, portalUSD: sharedUSD)
+        let usd = won.usd
+        let days = won.days
+        let windowName = days.map { "\($0)-day earnings" } ?? "earnings in the sales window"
+        let windowPhrase = days.map { "in the last \($0) days" } ?? "in the sales window"
+        // The newest report day inside the number; older than 2 days it says so (Apple publishes nothing for a day without sales).
+        let asOf = won.endDay.flatMap(MoneyWindow.asOfText)
+        let stale = won.endDay.map { MoneyWindow.isStale(endDay: $0, today: Money.localDay(.now)) } ?? false
+        let notConverted = won.notConverted.sorted { $0.key < $1.key }.map { Money.text($0.value, $0.key, decimals: 0) }.joined(separator: ", ")
         // Without exchange rates (first launch offline) the figure stays in dollars rather than showing 0.
         let converted = Money.shared.convert(usd, from: "USD")
         let code = converted == nil ? "USD" : Money.shared.target
@@ -380,16 +397,21 @@ private struct MoneyStory: View {
         // The newest count: Apple's subscription report (MRR's) when it's there, so this matches the MRR line below.
         let subs = model.mrr?.total.latest.map { Double($0.active) } ?? facts.subscribers.last?.1 ?? 0
         StoryColumn(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money,
-                    sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model), span: LastSeen.spanText, joined: true)) (before Apple's cut)."
+                    sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true)) (before Apple's cut, refunds taken off)\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
                                          : (subs == 1 ? "1 person pays for your apps right now." : subs > 0 ? "\(Int(safe: subs)) people pay for your apps right now." : "No paying subscribers yet."),
                     // Nothing earned and no report yet: no giant 0, the sentence says it.
                     number: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
-                        ? RollingNumber(key: "money.\(days)d.\(code)", value: proceeds.rounded(),
+                        ? RollingNumber(key: MoneyWindow.rollingKey(won, code: code), value: proceeds.rounded(),
                                         format: { Money.text($0, code, decimals: 0) }, tint: Brand.Category.money,
-                                        deltaLabel: "\(days)-day earnings") : nil,
+                                        deltaLabel: windowName) : nil,
                     trend: facts.subscribers, trendLabel: "Bars: people paying each day (4 weeks)",
                     footer: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
-                        ? "Big number: earned in the last \(days) days, after Apple's cut." + MRRSummary.footer(model.mrr)
+                        ? (stale ? "Not up to date: Apple's newest daily report is \(asOf ?? "old"). " : "")
+                            + "Big number: your earnings \(windowPhrase)\(asOf.map { ", \($0)" } ?? ""), net after Apple's cut (proceeds)."
+                            + (won.partial ? " Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted and not in this number.") : "")
+                            + (MoneyWindow.estimateNote(won.estimated, when: "the latest rate when it was read").map { " \($0)." } ?? "")
+                            + (converted != nil ? Money.shared.ratesAgeNote.map { " Converted with \($0)." } ?? "" : "")
+                            + MRRSummary.footer(model.mrr)
                         : "Your earnings show here once App Store Connect is connected.") {
             CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money)
             MoneySummary(model: model)
