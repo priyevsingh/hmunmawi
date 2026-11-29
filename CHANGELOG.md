@@ -2,12 +2,7 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.7.3 (build 173), 29 Nov 2026
-
-**Fixed**
-- **Unsubscribe replies were never seen (`MailWatch`, `ReleaseSubscriberMailMatch`):** Zoho changed its message-read call, so the old `md.do?msgId=…&mode=view` answered 404 and no reply body was ever read; a subscriber who replied just "unsubscribe" stayed on the list. The reader now uses the account id from the page and the numeric message id (a collapsed conversation is "t" plus the latest message id), still read-only, with the old call as fallback, and `extractZohoBody` understands the new `[1, {"mdata": {"CONTENT": …}}]` shape. The quote cut-off now also recognises "a scris", "schrieb", "a écrit", "escribió", "ha scritto" and Outlook-style headers, so the quoted opt-out line in a non-English reply no longer counts as the reply. Tests: `replyInAnotherLanguageWithQuotedOptOutLineIsJudgedOnItsOwnWords`, `zohoBodyReadsTheCurrentAndOlderResponseShapes`.
-
-## 1.7.2 (build 172), 28 Nov 2026
+## 1.7.2 (build 172), 29 Nov 2026
 
 **Fixed**
 - **Hover numbers on the Today cards (`TrendChart`, `FrontPage`):** The small charts on Money, Reach and Health had hit testing switched off so a click opened the card, which also removed hover. A new `hoverOnly` mode tracks the pointer with `onContinuousHover` (no gesture), so each bar shows its value and date while clicks still reach the card. Labels stay inside the chart (`overflowResolution` fit) on a small backing; Health shows `%` and starts its scale just under the lowest day (`zoomFlat`, bars drawn from that floor) so small dips are visible.
@@ -25,6 +20,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - **Journey (`FlowMap`):** "Saw an app" reads "% of visitors, via your site", since most downloads come straight from App Store search.
 
 Hmunmawi still does everything it did in 1.7.1. Full list: [docs/CAPABILITIES.md](docs/CAPABILITIES.md).
+- **Unsubscribe replies were never seen (`MailWatch`, `ReleaseSubscriberMailMatch`):** Zoho changed its message-read call, so the old `md.do?msgId=…&mode=view` answered 404 and no reply body was ever read; a subscriber who replied just "unsubscribe" stayed on the list. The reader now uses the account id from the page and the numeric message id (a collapsed conversation is "t" plus the latest message id), still read-only, with the old call as fallback, and `extractZohoBody` understands the new `[1, {"mdata": {"CONTENT": …}}]` shape. The quote cut-off now also recognises "a scris", "schrieb", "a écrit", "escribió", "ha scritto" and Outlook-style headers, so the quoted opt-out line in a non-English reply no longer counts as the reply. Tests: `replyInAnotherLanguageWithQuotedOptOutLineIsJudgedOnItsOwnWords`, `zohoBodyReadsTheCurrentAndOlderResponseShapes`.
 
 ## 1.7.1 (build 171), 28 Nov 2026
 
