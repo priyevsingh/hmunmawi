@@ -26,13 +26,19 @@ import Testing
         let vercel = try row(id: "vercel", missing: ["apiToken"])
         let ok = try row(id: "sentry", missing: [])
         let entries = [audit("plugin.keys_removed", subject: "plugin:vercel", actor: "app", at: now - 1000)]
-        let s = SystemStatus.make(audit: entries, addOns: [vercel, ok], backups: URL(filePath: "/tmp"), launchedAt: 0)
+        let s = SystemStatus.make(audit: entries, addOns: [vercel, ok], backups: URL(filePath: "/tmp"), launchedAt: 0, disconnected: [])
         #expect(s.connections.map(\.name) == ["Sentry"])
     }
 
     @Test func aConnectionWhoseKeyVanishedWithoutDisconnectStillShowsAsBroken() throws {
         let vercel = try row(id: "vercel", missing: ["apiToken"])
-        let s = SystemStatus.make(audit: [], addOns: [vercel], backups: URL(filePath: "/tmp"), launchedAt: 0)
+        let s = SystemStatus.make(audit: [], addOns: [vercel], backups: URL(filePath: "/tmp"), launchedAt: 0, disconnected: [])
         #expect(s.connections.count == 1 && s.connections[0].healthy == false)
+    }
+
+    @Test func theSavedMarkKeepsItQuietAfterTheLogEntryScrollsOut() throws {
+        let vercel = try row(id: "vercel", missing: ["apiToken"])
+        let s = SystemStatus.make(audit: [], addOns: [vercel], backups: URL(filePath: "/tmp"), launchedAt: 0, disconnected: ["vercel"])
+        #expect(s.connections.isEmpty)
     }
 }

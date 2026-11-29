@@ -2,6 +2,16 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.7",
+      "items": [
+        {
+          "title": "Disconnected stays disconnected on the status pill",
+          "detail": "A service you disconnected no longer turns the health pill back to \"needs attention\" a few hours later.",
+          "action": "page:today"
+        }
+      ]
+    },
+    {
       "version": "1.7.6",
       "items": [
         {
