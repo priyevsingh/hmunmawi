@@ -10,9 +10,14 @@
           "action": "page:today"
         },
         {
-          "title": "Live earnings can use the latest unit prices",
-          "detail": "When Apple's sales report updates later in the same hour, the per-unit proceeds used to value new purchases are kept, instead of being ignored until the next hour.",
+          "title": "Next payday is the month still unpaid",
+          "detail": "When a new Apple fiscal month has started but the previous payout has not landed yet, Next Apple payday stays on that unpaid month, and Last payout is the latest one already paid.",
           "action": "page:today"
+        },
+        {
+          "title": "Disconnected services leave the page",
+          "detail": "A service you disconnected no longer leaves a leftover card on an app page or on Today.",
+          "action": "page:apps"
         }
       ]
     },

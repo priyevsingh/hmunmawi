@@ -99,7 +99,7 @@ enum Format {
 
 extension AppModel {
     /// The newest snapshot of a portal section, one per app.
-    func snapshots(_ kind: String) -> [StoredEvent] { snapshotCache[kind] ?? [] }
+    func snapshots(_ kind: String) -> [StoredEvent] { visibleSnapshots([kind: snapshotCache[kind] ?? []])[kind] ?? [] }
 
     func snapshot(_ kind: String, app: String?) -> StoredEvent? {
         snapshots(kind).first { $0.app == app }

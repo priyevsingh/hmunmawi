@@ -143,6 +143,47 @@ private final class Calls: @unchecked Sendable {
         #expect(flagged.missingDays + flagged.unknownDays == plain.missingDays)
     }
 
+    @Test func paydayPicksTheEarliestUnpaidFiscalMonthWhenANewMonthHasStarted() {
+        // 29 Nov 2026 is day 1 of fiscal December, but October (ends 31 Oct, paid ≈ 3 Dec) is still unpaid.
+        let daily = ["2026-09-20": 26189.0 / 93.0, "2026-10-15": 24770.0 / 93.0, "2026-11-10": 7382.0 / 93.0]
+        let overlap = MoneyPlan.plan(daily, now: date("2026-11-29"))
+        #expect(overlap.nextPaydayName == "2026-10")
+        #expect(overlap.paidMonthName == "2026-09")
+        #expect(overlap.lastMonthName == "2026-11")
+        #expect(!overlap.payIsThisMonth)
+        let pay = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: overlap.payDate)
+        #expect(pay.year == 2026 && pay.month == 12 && pay.day == 3)
+        #expect(abs(overlap.nextPaydayUSD - 24770.0 / 93.0) < 0.0001)
+
+        // The day after October's payday, November becomes the next unpaid month (paid ≈ 31 Dec).
+        let after = MoneyPlan.plan(daily, now: date("2026-12-04"))
+        #expect(after.nextPaydayName == "2026-11")
+        #expect(after.paidMonthName == "2026-10")
+        #expect(after.lastMonthName == "2026-11")
+        let novPay = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: after.payDate)
+        #expect(novPay.year == 2026 && novPay.month == 12 && novPay.day == 31)
+    }
+
+    @Test func nextPaymentBannerPicksTheEarliestUnpaidMonthNotTheNewestDueRow() {
+        let cal = Calendar(identifier: .gregorian)
+        func row(_ label: String, day: String, state: String) -> NextPayment.Row {
+            let p = day.split(separator: "-").compactMap { Int($0) }
+            let due = cal.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+            return NextPayment.Row(label: label, usd: 1, state: state, bankINR: nil, due: due)
+        }
+        let rows = [
+            row("September", day: "2026-10-29", state: "paid"),
+            row("October", day: "2026-12-03", state: "due"),
+            row("November", day: "2026-12-31", state: "due"),
+        ]
+        #expect(NextPayment.nextUnpaid(rows)?.label == "October")
+        let afterOct = [
+            row("October", day: "2026-12-03", state: "paid"),
+            row("November", day: "2026-12-31", state: "due"),
+        ]
+        #expect(NextPayment.nextUnpaid(afterOct)?.label == "November")
+    }
+
     // MARK: secondary source
 
     private func moneyWith(secondary: @escaping @Sendable () async -> [String: Double]?, calls: Calls? = nil,
