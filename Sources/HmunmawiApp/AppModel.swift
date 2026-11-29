@@ -903,7 +903,7 @@ final class AppModel {
     /// Automatically fills missing Vercel configuration (project IDs, team ID, site names, GitHub repos, and CLI/Keychain
     /// tokens) when Vercel is already approved and missing required fields, so the user doesn't have to fill them by hand.
     func autoConfigureVercelIfNeeded() async {
-        guard TestProfile.name == nil, !Fixtures.noHub, !vercelAutoConfigured,
+        guard TestProfile.name == nil, !Fixtures.noHub, !vercelAutoConfigured, !DisconnectedConnections.contains("vercel"),
               let row = addOns.first(where: { $0.id == "vercel" }),
               row.approved, !row.missing.isEmpty else { return }
         vercelAutoConfigured = true
@@ -1328,6 +1328,7 @@ final class AppModel {
                 }
             }
             config.plugins[row.id] = plain
+            if !savedNonEmpty.isEmpty { DisconnectedConnections.clear(row.id) }   // you saved something again: connected
             try config.save(to: configURL)
             await host.setSettings(config.settingsJSON(for: row.id), for: row.id)
             await host.restart(row.id)
@@ -1815,8 +1816,24 @@ final class AppModel {
 
     /// Forgets a connection's saved keys (the add-on stays installed, asking for keys again).
     func forget(_ row: AddOnRow) async {
-        for s in row.manifest.settings where s.type.hasPrefix("secret") { secrets.deleteSecret(plugin: row.id, name: s.key) }
-        try? await liveStore?.appendAudit(actor: "app", action: "plugin.keys_removed", subject: "plugin:\(row.id)")
+        let names = row.manifest.settings.filter { $0.type.hasPrefix("secret") }.map(\.key)
+        // Mark first: the key recovery runs in the background and would otherwise re-import a key from its file.
+        DisconnectedConnections.mark(row.id)
+        for n in names {
+            secrets.deleteSecret(plugin: row.id, name: n)
+            SecretSourceDefaults.removeTypedKey(plugin: row.id, name: n)
+        }
+        // A Keychain item made by a differently signed copy cannot be deleted without a prompt; the delete is silent,
+        // so check instead of logging a removal that did not happen (29 Nov 2026: App Store Connect said "removed").
+        let left = names.filter { secrets.secretItemExists(plugin: row.id, name: $0) }
+        if left.isEmpty {
+            try? await liveStore?.appendAudit(actor: "app", action: "plugin.keys_removed", subject: "plugin:\(row.id)")
+        } else {
+            DisconnectedConnections.clear(row.id)   // still connected: do not pretend otherwise
+            errorText = "Couldn't remove all of \(row.manifest.name)'s keys: macOS kept \(left.count) that another copy of the app saved. Remove them in Keychain Access (search Hmunmawi), then press Disconnect again."
+            try? await liveStore?.appendAudit(actor: "app", action: "plugin.keys_remove_failed", subject: "plugin:\(row.id)",
+                                              detail: .object(["kept": .number(Double(left.count))]))
+        }
         await refreshAddOns()
     }
     func skip(_ job: Job) async {

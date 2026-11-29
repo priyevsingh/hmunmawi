@@ -249,6 +249,12 @@ public enum SecretSourceDefaults {
         } catch { return false }
     }
 
+    /// Deletes a key's typed-key file (Disconnect), so Find my key and the automatic recovery cannot bring it back.
+    public static func removeTypedKey(plugin: String, name: String, in folder: URL? = typedKeyFolder()) {
+        guard let url = typedKeyURL(plugin: plugin, name: name, in: folder) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
     /// Every `<add-on>.<key>` pair that has a typed-key file.
     public static func typedKeyPairs() -> [(String, String)] {
         guard let dir = typedKeyFolder(),
@@ -293,11 +299,31 @@ public struct SecretRebindReport: Sendable, Equatable {
     public var addOnIDs: [String] { Set(needsAttention.compactMap { $0.split(separator: "/").first.map(String.init) }).sorted() }
 }
 
+/// Connections you switched off with Disconnect. The automatic key recovery (`SecretRebinder`, the launch pass and the
+/// read-time rebind) must not bring their keys back from the files they were first found in: on 29 Nov 2026
+/// Disconnect on Vercel and App Store Connect was undone within a second, because every missing key with a saved
+/// source is re-imported by design (so a rebuilt or re-signed copy keeps working). A key you save yourself again
+/// (typed, or picked with Find my key) clears the mark.
+public enum DisconnectedConnections {
+    static let defaultsKey = "HMDisconnectedConnections"
+    public static func all(defaults: UserDefaults = .standard) -> Set<String> { Set(defaults.stringArray(forKey: defaultsKey) ?? []) }
+    public static func contains(_ plugin: String, defaults: UserDefaults = .standard) -> Bool { all(defaults: defaults).contains(plugin) }
+    public static func mark(_ plugin: String, defaults: UserDefaults = .standard) {
+        defaults.set(Array(all(defaults: defaults).union([plugin])).sorted(), forKey: defaultsKey)
+    }
+    public static func clear(_ plugin: String, defaults: UserDefaults = .standard) {
+        var s = all(defaults: defaults); guard s.remove(plugin) != nil else { return }
+        defaults.set(Array(s).sorted(), forKey: defaultsKey)
+    }
+}
+
 public enum SecretRebinder {
     /// Tries to read from the catalog or defaults and write into the Keychain with the current app signature.
     public static func rebind(store: KeychainSecretStore, catalog: SecretSourceCatalog, plugin: String, name: String,
                               pass: SecretReadPass? = nil) -> Bool {
         if (try? store.peekSecret(plugin: plugin, name: name))?.isEmpty == false { return true }
+        // Disconnected on purpose: never re-import from a file (see DisconnectedConnections).
+        if DisconnectedConnections.contains(plugin) { return false }
         guard let value = readValue(catalog: catalog, plugin: plugin, name: name, pass: pass), !value.isEmpty else { return false }
         do {
             try store.replaceSecret(value, plugin: plugin, name: name)
@@ -325,6 +351,7 @@ public enum SecretRebinder {
         for (plugin, name) in pairs {
             let k = "\(plugin)/\(name)"
             guard seen.insert(k).inserted else { continue }
+            if DisconnectedConnections.contains(plugin) { continue }
             if rebind(store: store, catalog: catalog, plugin: plugin, name: name, pass: pass) {
                 report.rebound += 1
             } else if hasSavedSource(catalog: catalog, plugin: plugin, name: name) {
