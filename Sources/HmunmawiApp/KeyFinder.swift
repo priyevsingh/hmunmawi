@@ -56,12 +56,25 @@ enum KeyFinder {
     /// Returns the best non-prompting secret value for automatic configuration (canonical key folder, env files, CLI configs).
     static func firstAutoValue(addOn: String, field: String, wantsFile: Bool = false) async -> (value: String, sourceRef: SecretSourceRef?)? {
         let matches = await find(addOn: addOn, field: field, wantsFile: wantsFile)
-        for m in matches where m.rank <= 1 {
+        for m in matches where m.rank <= 1 && autoSafe(addOn: addOn, field: field, ref: m.sourceRef) {
             if let v = m.fetch()?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
                 return (v, m.sourceRef)
             }
         }
         return nil
+    }
+
+    /// A key found in a file may be filled in and sent to a service on its own only when its name says it belongs to that
+    /// service (VERCEL_TOKEN for Vercel, GITHUB_TOKEN for GitHub). The broad words Find my key also suggests (TOKEN,
+    /// API_KEY) are fine for a list you choose from, never for an automatic pick: on 29 Nov 2026 the Vercel auto-setup
+    /// took ANTHROPIC_API_KEY for a Vercel token and sent it to api.vercel.com (403, twice).
+    nonisolated static func autoSafe(addOn: String, field: String, ref: SecretSourceRef?) -> Bool {
+        guard let ref else { return true }   // Keychain and CLI matches are looked up by name already
+        let key = ref.field.uppercased()
+        guard !key.isEmpty else { return false }
+        let generic: Set<String> = ["TOKEN", "BEARER", "API_KEY", "APIKEY", "KEY_ID", "KEYID", "ISSUER", "ISSUER_ID"]
+        let words = hints(addOn: addOn, field: field).filter { !generic.contains($0) }
+        return words.contains { $0.count <= 3 ? key.hasPrefix($0) : key.contains($0) }
     }
 
     /// Reads the Vercel CLI's local `auth.json` token when `vercel login` has already been run on this Mac.

@@ -1822,6 +1822,7 @@ final class AppModel {
         for n in names {
             secrets.deleteSecret(plugin: row.id, name: n)
             SecretSourceDefaults.removeTypedKey(plugin: row.id, name: n)
+            secretCatalog.remove(plugin: row.id, name: n)
         }
         // A Keychain item made by a differently signed copy cannot be deleted without a prompt; the delete is silent,
         // so check instead of logging a removal that did not happen (29 Nov 2026: App Store Connect said "removed").
