@@ -2,6 +2,18 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.9 (build 179), 29 Nov 2026
+
+**Fixed**
+- **The App Store connection could not reach the second exchange-rate source (`manifest.json` hosts):** 1.7.8 made the add-on ask `open.er-api.com` for currencies the European Central Bank lacks (RUB, CLP, KZT, NGN, PEN, PKR, VND), but its manifest only allowed Apple and Frankfurter, so those days stayed partial. The host is now allowed (add-on 0.3.1; macOS asks for one OK because its permissions changed) and a test fails if the add-on ever calls a host its manifest does not list.
+
+**New**
+- **The Money card includes the latest purchases, not only Apple's report (`LiveEarnings`):** Apple's daily report lags about two days (reports are in Pacific Time and ready by 8 a.m. PT the next day). The card now shows 14 days to today: Apple's reported net through the report's newest day plus a live estimate for the days after it, built from the live purchase notifications (Production only, each notification once, refunds taken off). A notification carries the customer's price, so it is valued only with what Apple actually paid per unit for that product and currency (learned from Apple's own sales rows); a product or currency not seen yet is shown as "waiting for Apple's report", never guessed, and gross is never mixed into the net. The footer shows the reported part, the live part, an as-of time and the known limits (commission 70 to 85 percent after a year of paid service, tax per country, trials turning paid are not signalled by Apple).
+- **MRR now (`MRRLive`, `SubscriptionMath`):** between Apple's reports the paying-subscriber count and MRR follow the live notifications (a paid subscription adds one, an expiry removes one) and say they are a live estimate; anything that can't be valued is counted as "+ N not valued". The footer also says how many subscriptions have auto-renew switched off but are still active until they expire, and notes when weekly plans are more than half of MRR.
+
+**Changed**
+- The gross figure is labelled "customer price incl. tax" (Apple's Customer Price includes tax), the 90-day range is labelled "trend, not a forecast", and a subscription whose currency has no rate or whose duration is unknown is no longer silently counted as zero.
+
 ## 1.7.8 (build 178), 29 Nov 2026
 
 **Fixed**

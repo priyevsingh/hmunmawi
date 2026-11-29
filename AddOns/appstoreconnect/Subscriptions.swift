@@ -6,53 +6,13 @@ import HmunmawiPluginKit
 /// (App Store Connect Analytics) can't be downloaded; this is the same idea from the report that can.
 /// Net = your proceeds after Apple's cut; gross = customer prices. Free trials and intro offers aren't counted.
 enum Subscriptions {
-    /// One app on one report day.
-    struct Day: Sendable {
-        var name: String
-        var activePaid = 0
-        var mrrUSD = 0.0          // proceeds, per month
-        var mrrGrossUSD = 0.0     // customer prices, per month
-        var countries: [String: Country] = [:]   // where the paying subscribers are, and what each pays
-    }
-    struct Country: Sendable { var active = 0; var mrrUSD = 0.0 }
+    typealias Day = SubscriptionMath.Day
 
     /// Months in one billing period ("7 Days", "1 Month", "3 Months", "1 Year" …); nil when unknown.
-    static func months(_ duration: String) -> Double? {
-        let parts = duration.lowercased().split(separator: " ")
-        guard parts.count == 2, let n = Double(parts[0]), n > 0 else { return nil }
-        switch parts[1] {
-        case "day", "days": return n / 30.4375
-        case "week", "weeks": return n * 7 / 30.4375
-        case "month", "months": return n
-        case "year", "years": return n * 12
-        default: return nil
-        }
-    }
+    static func months(_ duration: String) -> Double? { SalesMath.periodMonths(duration) }
 
     static func summarize(_ rows: [[String: String]], names: [String: String], rates: [String: Double]) -> [String: Day] {
-        func usd(_ amount: Double, _ currency: String?) -> Double? {
-            let c = (currency ?? "").trimmingCharacters(in: .whitespaces).uppercased()
-            if c.isEmpty || c == "USD" { return amount }
-            guard let r = rates[c], r > 0 else { return nil }
-            return amount / r
-        }
-        var out: [String: Day] = [:]
-        for row in rows {
-            guard let appID = row["App Apple ID"], !appID.isEmpty else { continue }
-            var d = out[appID] ?? Day(name: names[appID] ?? Sales.shortName(row["App Name"] ?? appID))
-            let active = Int(row["Active Standard Price Subscriptions"] ?? "") ?? 0
-            d.activePaid += active
-            if active > 0, let m = months(row["Standard Subscription Duration"] ?? "") {
-                if let p = Double(row["Developer Proceeds"] ?? ""), let v = usd(p, row["Proceeds Currency"]) {
-                    d.mrrUSD += Double(active) * v / m
-                    let c = (row["Country"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
-                    if c.count == 2 { d.countries[c, default: Country()].active += active; d.countries[c, default: Country()].mrrUSD += Double(active) * v / m }
-                }
-                if let p = Double(row["Customer Price"] ?? ""), let v = usd(p, row["Customer Currency"]) { d.mrrGrossUSD += Double(active) * v / m }
-            }
-            out[appID] = d
-        }
-        return out
+        SubscriptionMath.summarize(rows, names: names, rates: rates)
     }
 
     /// The newest published day (Apple is usually a day or two behind) plus a 60-day backfill, 12 days a round.
@@ -110,6 +70,8 @@ enum Subscriptions {
                 out.append(PluginEvent(kind: "subscription.mrr", app: d.name, payload: .object([
                     "day": .string(day), "active_paid": .number(Double(d.activePaid)),
                     "mrr_usd": .number(Sales.round2(d.mrrUSD)), "mrr_gross_usd": .number(Sales.round2(d.mrrGrossUSD)),
+                    "weekly_mrr_usd": .number(Sales.round2(d.weeklyMRRUSD)),
+                    "unpriced": .number(Double(d.unpriced)), "unpriced_active": .number(Double(d.unpricedActive)),
                     "countries": .object(d.countries.mapValues { .object(["active": .number(Double($0.active)), "mrr_usd": .number(Sales.round2($0.mrrUSD))]) }),
                 ]), occurredAt: stamp, dedupeKey: "mrr-\(id)-\(day)"))
             }

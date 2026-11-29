@@ -1196,6 +1196,9 @@ final class AppModel {
 
     /// Apple's daily proceeds rows, one per app and day, from the 60-day window (the 9-day `events` list can't hold the 14
     /// report days the Money card adds up).
+    /// The daily subscription (MRR) rows of the 60-day window, with every field the MRR notes read.
+    func mrrRows() -> [StoredEvent] { insightWindow.rows.filter { $0.kind == "subscription.mrr" } }
+
     func revenueDailyRows() -> [StoredEvent] { Self.oneSourcePerDay(insightWindow.rows.filter { $0.kind == "revenue.daily" }) }
 
     /// When the weekly digest goes out (Settings > General): weekday 1 = Sunday … 7 = Saturday, and the hour.

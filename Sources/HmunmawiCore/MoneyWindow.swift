@@ -25,17 +25,64 @@ public enum MoneyWindow {
         public let notConverted: [String: Double]
         /// Currencies in the window converted at a current rate from the secondary source (an estimate, in `usd`).
         public let estimated: [String]
+        /// `usd` = `reportedUSD` (Apple's net for the window's days up to `endDay`) + `liveUSD` (an ESTIMATE of Apple's net
+        /// for the days after it, from live purchases). Without live purchases `liveUSD` is 0 and `reportedUSD` = `usd`.
+        public let reportedUSD: Double
+        public let liveUSD: Double
+        /// True when the window runs to today and `liveUSD` is part of the number.
+        public let liveApplied: Bool
+        /// The window's last day (today's Apple sales day) when live is applied, else the report's `endDay`.
+        public let windowEndDay: String?
+        /// Live purchases/refunds since the report whose product and currency Apple's table doesn't know yet: NOT in `usd`.
+        public let pendingCount: Int
+        public let pendingGross: [String: Double]
+        /// Live events turned into money.
+        public let liveCounted: Int
         public init(usd: Double, days: Int?, endDay: String? = nil, source: Source = .snapshot, partial: Bool = false,
-                    notConverted: [String: Double] = [:], estimated: [String] = []) {
+                    notConverted: [String: Double] = [:], estimated: [String] = [], reportedUSD: Double? = nil, liveUSD: Double = 0,
+                    liveApplied: Bool = false, windowEndDay: String? = nil, pendingCount: Int = 0, pendingGross: [String: Double] = [:],
+                    liveCounted: Int = 0) {
             self.usd = usd; self.days = days; self.endDay = endDay; self.source = source
             self.partial = partial; self.notConverted = notConverted; self.estimated = estimated
+            self.reportedUSD = reportedUSD ?? usd - liveUSD; self.liveUSD = liveUSD; self.liveApplied = liveApplied
+            self.windowEndDay = windowEndDay ?? endDay; self.pendingCount = pendingCount; self.pendingGross = pendingGross
+            self.liveCounted = liveCounted
+        }
+        /// Days after the report's newest day up to the window's end (0 without live).
+        public var liveDays: Int { liveApplied ? (DayMath.between(endDay ?? "", windowEndDay ?? "") ?? 0) : 0 }
+    }
+
+    /// The live purchase notifications and what Apple pays per unit (see LiveEarnings).
+    public struct LiveInput: Sendable {
+        public let events: [StoredEvent]
+        public let unitProceeds: [String: Double]
+        public let now: Date
+        public init(events: [StoredEvent], unitProceeds: [String: Double], now: Date) {
+            self.events = events; self.unitProceeds = unitProceeds; self.now = now
         }
     }
 
+    /// Live events are kept for about 9 days; a report older than this many days can't be completed from them.
+    public static let maxLiveGapDays = 8
+
     /// `dailyRows`: revenue.daily events, one per app and day (see `DailyEvents.oneSourcePerDay`).
-    public static func earnings(dailyRows: [StoredEvent], portalWindow: String?, portalUSD: Double?, reportDays: Int = 14) -> Result {
+    ///
+    /// With `live` and a unit table, the window runs to TODAY (Apple's sales day): days up to the report's newest day come
+    /// from the rows, later days from the live estimate (LiveEarnings). Without a table (no sale read yet) the number is the
+    /// report alone and the live purchases are only counted as pending.
+    public static func earnings(dailyRows: [StoredEvent], portalWindow: String?, portalUSD: Double?, reportDays: Int = 14,
+                                live: LiveInput? = nil) -> Result {
         let dated = dailyRows.compactMap { e in e.payload[path: "day"]?.string.flatMap { DayMath.serial($0) != nil ? $0 : nil }.map { (e, $0) } }
-        if let end = dated.map(\.1).max(), let earliest = dated.map(\.1).min(), let start = DayMath.shift(end, by: -(reportDays - 1)), earliest <= start {
+        if let end = dated.map(\.1).max(), let earliest = dated.map(\.1).min() {
+            let today = live.map { LiveEarnings.salesDay($0.now) }
+            let gap = today.flatMap { DayMath.between(end, $0) } ?? 0
+            let useLive = live != nil && !(live!.unitProceeds.isEmpty) && gap > 0 && gap <= maxLiveGapDays
+            let windowEnd = useLive ? today! : end
+            guard let start = DayMath.shift(windowEnd, by: -(reportDays - 1)), earliest <= start else {
+                return Result(usd: portalUSD ?? 0, days: days(in: portalWindow), source: .snapshot)
+            }
+            let estimate = live.map { LiveEarnings.estimate(events: $0.events, unitProceeds: gap <= maxLiveGapDays ? $0.unitProceeds : [:],
+                                                            afterDay: end, fromDay: start, now: $0.now) }
             var usd = 0.0, partial = false
             var notConverted: [String: Double] = [:]
             var estimated: Set<String> = []
@@ -47,8 +94,13 @@ public enum MoneyWindow {
                     for (code, v) in o { if let n = v.number { notConverted[code, default: 0] += n } }
                 }
             }
-            return Result(usd: usd, days: reportDays, endDay: end, source: .dailyReports, partial: partial || !notConverted.isEmpty, notConverted: notConverted,
-                          estimated: estimated.sorted())
+            let liveUSD = useLive ? (estimate?.netUSD ?? 0) : 0
+            // Without a table (or a report too old to complete), live purchases are shown separately, as pending.
+            let pending = useLive ? estimate : live.map { l in LiveEarnings.estimate(events: l.events, unitProceeds: [:], afterDay: end, fromDay: start, now: l.now) }
+            return Result(usd: usd + liveUSD, days: reportDays, endDay: end, source: .dailyReports, partial: partial || !notConverted.isEmpty,
+                          notConverted: notConverted, estimated: estimated.sorted(), reportedUSD: usd, liveUSD: liveUSD, liveApplied: useLive,
+                          windowEndDay: windowEnd, pendingCount: pending?.pendingCount ?? 0, pendingGross: pending?.pendingGross ?? [:],
+                          liveCounted: useLive ? (estimate?.counted ?? 0) : 0)
         }
         return Result(usd: portalUSD ?? 0, days: days(in: portalWindow), source: .snapshot)
     }
@@ -64,10 +116,29 @@ public enum MoneyWindow {
         (DayMath.between(endDay, today) ?? 0) > maxAgeDays
     }
 
+    /// The sentence that says what the big number is made of, both parts visible (nil without live purchases to report).
+    /// `money` formats US dollars in the person's currency; `asOfTime` is when the live part was last refreshed ("14:05").
+    public static func liveLabel(_ r: Result, money: (Double) -> String, asOfTime: String) -> String? {
+        func purchases(_ n: Int) -> String { n == 1 ? "1 purchase" : "\(n) purchases" }
+        if r.liveApplied, let end = r.endDay.flatMap(DayMath.short) {
+            let n = r.liveDays
+            var out = "14 days to today: reported by Apple to \(end) \(money(r.reportedUSD)) + live estimate for the last \(n) day\(n == 1 ? "" : "s") \(money(r.liveUSD)) (an estimate from live purchases, as of \(asOfTime))."
+            if r.pendingCount > 0 { out += " \(purchases(r.pendingCount)) waiting for Apple's report, not included." }
+            out += " The estimate uses what Apple paid per unit for the same product and currency before (after tax and commission); it can be off when Apple's commission changes after a year of paid service, and a free trial turning paid is only counted once Apple reports it."
+            return out
+        }
+        if r.pendingCount > 0 {
+            return "\(purchases(r.pendingCount)) since Apple's last report \(r.pendingCount == 1 ? "is" : "are") shown separately, as pending: not in this number until Apple's report includes them."
+        }
+        return nil
+    }
+
     /// The key a rolling money number remembers its "since last look" value under: window length, end day, source and
     /// currency, so a different window or source never reads as a change in money.
     public static func rollingKey(_ r: Result, code: String) -> String {
-        "money.\(r.days ?? 0)d.\(r.endDay ?? "snapshot").\(r.source.rawValue).\(code)"
+        // The live part's end day is in the key: a new purchase moves the number (that IS a money change), but a window that
+        // starts running to a new day, or a switch between report-only and live, is never read as one.
+        "money.\(r.days ?? 0)d.\(r.endDay ?? "snapshot").\(r.liveApplied ? "live-" + (r.windowEndDay ?? "") : "report").\(r.source.rawValue).\(code)"
     }
 
     /// "RUB converted at today's rate (estimate)": what the secondary source's currencies are labelled with. `when` is

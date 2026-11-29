@@ -360,6 +360,19 @@ struct StoryColumn<Detail: View>: View {
 }
 
 private struct MoneyStory: View {
+    static func monthsTable(_ portals: [JSONValue]) -> [String: Double] {
+        var table: [String: Double] = [:]
+        for p in portals.reversed() { if case .object(let o)? = p[path: "unit_months"] { for (k, v) in o { if let n = v.number { table[k] = n } } } }
+        return table
+    }
+
+    /// What Apple paid per unit ("<product id>|<CUR>" -> US dollars) from the money snapshots, newest answer winning.
+    static func unitTable(_ portals: [JSONValue]) -> [String: Double] {
+        var table: [String: Double] = [:]
+        for p in portals.reversed() { if case .object(let o)? = p[path: "unit_proceeds"] { for (k, v) in o { if let n = v.number { table[k] = n } } } }
+        return table
+    }
+
     let model: AppModel
     let facts: OverviewFacts
     let earned: Double
@@ -381,14 +394,26 @@ private struct MoneyStory: View {
         let sharedUSD = ProjectStore.shared.selectedID != nil && !shares.isEmpty
             ? shares.filter { ProjectStore.shared.shows($0[path: "name"]?.string) }.compactMap { $0[path: "usd"]?.number }.reduce(0, +)
             : portal?[path: "proceeds_usd"]?.number
-        let won = MoneyWindow.earnings(dailyRows: dailyRows, portalWindow: portal?[path: "window"]?.string, portalUSD: sharedUSD)
+        // Live purchases (customer prices) are turned into Apple's net only through what Apple paid per unit before.
+        let unitTable = Self.unitTable(portals)
+        let liveEvents = model.events.filter { LiveEarnings.kinds.contains($0.kind) && ProjectStore.shared.shows($0.app) }
+        let won = MoneyWindow.earnings(dailyRows: dailyRows, portalWindow: portal?[path: "window"]?.string, portalUSD: sharedUSD,
+                                       live: MoneyWindow.LiveInput(events: liveEvents, unitProceeds: unitTable, now: .now))
         let usd = won.usd
         let days = won.days
-        let windowName = days.map { "\($0)-day earnings" } ?? "earnings in the sales window"
-        let windowPhrase = days.map { "in the last \($0) days" } ?? "in the sales window"
+        let windowName = won.liveApplied ? "14 days to today" : (days.map { "\($0)-day earnings" } ?? "earnings in the sales window")
+        let windowPhrase = won.liveApplied ? "in the 14 days to today" : (days.map { "in the last \($0) days" } ?? "in the sales window")
         // The newest report day inside the number; older than 2 days it says so (Apple publishes nothing for a day without sales).
         let asOf = won.endDay.flatMap(MoneyWindow.asOfText)
-        let stale = won.endDay.map { MoneyWindow.isStale(endDay: $0, today: Money.localDay(.now)) } ?? false
+        // With live purchases filling the days since the report, the report's age is no longer the number's age.
+        let stale = !won.liveApplied && (won.endDay.map { MoneyWindow.isStale(endDay: $0, today: Money.localDay(.now)) } ?? false)
+        let mrrNotes = model.mrr.map { m in
+            MRRNotes.make(mrrRows: model.mrrRows().filter { ProjectStore.shared.shows($0.app) },
+                          latest: m.total.latest, liveEvents: model.events.filter { ProjectStore.shared.shows($0.app) },
+                          unitProceeds: unitTable, unitMonths: Self.monthsTable(portals), now: .now)
+        }
+        let liveLabel = MoneyWindow.liveLabel(won, money: { v in Money.shared.convert(v, from: "USD").map { Money.shared.format($0, from: Money.shared.target, decimals: 0) } ?? Money.text(v, "USD", decimals: 0) },
+                                              asOfTime: Date.now.formatted(date: .omitted, time: .shortened))
         let notConverted = won.notConverted.sorted { $0.key < $1.key }.map { Money.text($0.value, $0.key, decimals: 0) }.joined(separator: ", ")
         // Without exchange rates (first launch offline) the figure stays in dollars rather than showing 0.
         let converted = Money.shared.convert(usd, from: "USD")
@@ -407,11 +432,12 @@ private struct MoneyStory: View {
                     trend: facts.subscribers, trendLabel: "Bars: people paying each day (4 weeks)",
                     footer: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
                         ? (stale ? "Not up to date: Apple's newest daily report is \(asOf ?? "old"). " : "")
-                            + "Big number: your earnings \(windowPhrase)\(asOf.map { ", \($0)" } ?? ""), net after Apple's cut (proceeds)."
+                            + "Big number: your earnings \(windowPhrase)\(won.liveApplied ? "" : (asOf.map { ", \($0)" } ?? "")), net after Apple's cut (proceeds)."
+                            + (liveLabel.map { " " + $0 } ?? "")
                             + (won.partial ? " Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted and not in this number.") : "")
                             + (MoneyWindow.estimateNote(won.estimated, when: "the latest rate when it was read").map { " \($0)." } ?? "")
                             + (converted != nil ? Money.shared.ratesAgeNote.map { " Converted with \($0)." } ?? "" : "")
-                            + MRRSummary.footer(model.mrr)
+                            + MRRSummary.footer(model.mrr, notes: mrrNotes)
                         : "Your earnings show here once App Store Connect is connected.") {
             CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money)
             MoneySummary(model: model)

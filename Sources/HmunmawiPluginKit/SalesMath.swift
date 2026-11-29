@@ -15,10 +15,17 @@ public enum SalesMath {
         /// Amounts converted with the secondary source's rate (today's rate when the day was read, an estimate), per
         /// currency in that currency. They ARE in `proceedsUSD`; the day says so.
         public var estimated: [String: Double]?
+        /// What Apple pays per unit, in US dollars, for each "<product SKU>|<customer currency>" sold that day (units > 0,
+        /// proceeds > 0): the net of one live purchase notification is looked up here. nil in days cached before this existed.
+        public var unitProceeds: [String: Double]?
+        /// Months in one billing period of each of those products ("7 Days" = 0.23, "1 Year" = 12), same keys; nil when
+        /// the row names no period (a one-time purchase).
+        public var unitMonths: [String: Double]?
         public init(name: String, units: Double = 0, proceedsUSD: Double = 0, countries: [String: Double]? = nil,
-                    notConverted: [String: Double]? = nil, estimated: [String: Double]? = nil) {
+                    notConverted: [String: Double]? = nil, estimated: [String: Double]? = nil, unitProceeds: [String: Double]? = nil,
+                    unitMonths: [String: Double]? = nil) {
             self.name = name; self.units = units; self.proceedsUSD = proceedsUSD; self.countries = countries
-            self.notConverted = notConverted; self.estimated = estimated
+            self.notConverted = notConverted; self.estimated = estimated; self.unitProceeds = unitProceeds; self.unitMonths = unitMonths
         }
         public var isPartial: Bool { !(notConverted ?? [:]).isEmpty }
     }
@@ -28,6 +35,8 @@ public enum SalesMath {
     public static func summarize(_ rows: [[String: String]], names: [String: String], bySKU: [String: String],
                                  rates: [String: Double]?, estimated: Set<String> = []) -> [String: Totals] {
         var out: [String: Totals] = [:]
+        var perUnit: [String: [String: (usd: Double, units: Double)]] = [:]     // app → "sku|CUR" → sums
+        var perMonths: [String: [String: Double]] = [:]
         for row in rows {
             let type = row["Product Type Identifier"] ?? ""
             let appleID = row["Apple Identifier"] ?? ""
@@ -68,10 +77,68 @@ public enum SalesMath {
                     t.notConverted = n
                 }
             }
+            // Per-unit net for the live estimate: only real sales (units and proceeds above 0), converted like the day.
+            let sku = (row["SKU"] ?? "").trimmingCharacters(in: .whitespaces)
+            let customer = (row["Customer Currency"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
+            let perUnitProceeds = Double(row["Developer Proceeds"] ?? "") ?? 0
+            let proceedsCurrency = (row["Currency of Proceeds"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
+            if let rates, units > 0, perUnitProceeds > 0, !sku.isEmpty, customer.count == 3 {
+                let rate: Double? = (proceedsCurrency.isEmpty || proceedsCurrency == "USD") ? 1 : rates[proceedsCurrency].flatMap { $0 > 0 ? $0 : nil }
+                if let rate {
+                    var m = perUnit[key] ?? [:]
+                    let k = sku + "|" + customer
+                    let old = m[k] ?? (0, 0)
+                    m[k] = (old.usd + units * perUnitProceeds / rate, old.units + units)
+                    perUnit[key] = m
+                    if let months = periodMonths(row["Period"] ?? "") { perMonths[key, default: [:]][k] = months }
+                }
+            }
             out[key] = t
+        }
+        if rates != nil {
+            for key in out.keys {
+                out[key]?.unitProceeds = (perUnit[key] ?? [:]).mapValues { $0.usd / $0.units }
+                out[key]?.unitMonths = perMonths[key] ?? [:]
+            }
         }
         return out
     }
+
+    /// One observation of a product's net per unit: the newest day wins.
+    public struct UnitObservation: Codable, Sendable, Equatable {
+        public var usd: Double; public var day: String
+        /// Months in the product's billing period; nil for a product without one (or read before this was kept).
+        public var months: Double?
+        public init(usd: Double, day: String, months: Double? = nil) { self.usd = usd; self.day = day; self.months = months }
+    }
+
+    /// Months in one billing period ("7 Days", "1 Month", "3 Months", "1 Year" …); nil when unknown. A month is
+    /// 30.4375 days, the same factor the MRR uses.
+    public static func periodMonths(_ duration: String) -> Double? {
+        let parts = duration.lowercased().split(separator: " ")
+        guard parts.count == 2, let n = Double(parts[0]), n > 0 else { return nil }
+        switch parts[1] {
+        case "day", "days": return n / 30.4375
+        case "week", "weeks": return n * 7 / 30.4375
+        case "month", "months": return n
+        case "year", "years": return n * 12
+        default: return nil
+        }
+    }
+
+    /// Keeps the latest observation per "<sku>|<CUR>" (an observation of an older day never replaces a newer one).
+    public static func mergeUnitProceeds(_ old: [String: UnitObservation], days: [(day: String, totals: [String: Totals])]) -> [String: UnitObservation] {
+        var out = old
+        for (day, totals) in days.sorted(by: { $0.day < $1.day }) {
+            for t in totals.values { for (k, v) in t.unitProceeds ?? [:] where v > 0 {
+                if let have = out[k], have.day > day { continue }
+                out[k] = UnitObservation(usd: v, day: day, months: t.unitMonths?[k] ?? have(out, k)?.months)
+            } }
+        }
+        return out
+    }
+
+    private static func have(_ table: [String: UnitObservation], _ k: String) -> UnitObservation? { table[k] }
 
     /// Rows with an amount in a currency that had no rate, over all apps of the day.
     public static func notConverted(in totals: [String: Totals]) -> [String: Double] {

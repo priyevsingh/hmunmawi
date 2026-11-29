@@ -29,8 +29,10 @@ struct Sales {
         func totals(for day: String, today: String) -> [String: Totals]? {
             if let hit = reports[day] { return hit }
             if let p = freshPartial(for: day) { return p }
+            // Days cached before the per-unit net was kept are read again (the live estimate needs it).
+            func current(_ t: [String: Totals]) -> Bool { t.values.allSatisfy { $0.unitProceeds != nil } }
             guard let data = try? Data(contentsOf: State.file("sales-day-\(day).json")),
-                  let saved = try? JSONDecoder().decode([String: Totals].self, from: data) else { return nil }
+                  let saved = try? JSONDecoder().decode([String: Totals].self, from: data), current(saved) else { return nil }
             reports[day] = saved
             return saved
         }
@@ -122,6 +124,12 @@ struct Sales {
             }
         }
 
+        // Per-unit net per product, kept across polls (a product not sold in this window keeps its last observation).
+        let unitFile = State.file("unit-proceeds.json")
+        let known = (try? JSONDecoder().decode([String: SalesMath.UnitObservation].self, from: Data(contentsOf: unitFile))) ?? [:]
+        let unitTable = SalesMath.mergeUnitProceeds(known, days: byDay)
+        if unitTable != known, let data = try? JSONEncoder().encode(unitTable) { StateFile.write(data, to: unitFile) }
+
         // How far back every report has been read completely (the marks, plus this round's): older months are partial.
         var historyFrom: String?
         for back in (days + 1)...365 {
@@ -171,7 +179,7 @@ struct Sales {
                 .map { JSONValue.object(["name": .string($0.key), "usd": .number(round2($0.value))]) }
             events.append(PluginEvent(
                 kind: "money.portal", app: "All apps",
-                payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom)),
+                payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom, unitProceeds: unitTable)),
                 occurredAt: Int64(now.timeIntervalSince1970 * 1000),
                 dedupeKey: "money-portal-\(AppStoreConnect.hour().replacingOccurrences(of: "T", with: "-"))"))
         }
@@ -254,7 +262,8 @@ struct Sales {
     }
 
     /// The 7-day money summary's payload (the 7-day window is the sender's own; the Money card works out 14 days from the daily rows).
-    static func portalFields(total: Double, list: [JSONValue], notConverted: [String: Double], historyFrom: String?) -> [String: JSONValue] {
+    static func portalFields(total: Double, list: [JSONValue], notConverted: [String: Double], historyFrom: String?,
+                             unitProceeds: [String: SalesMath.UnitObservation] = [:]) -> [String: JSONValue] {
         var f: [String: JSONValue] = ["proceeds_usd": .number(round2(total)), "window": .string("USD · 7 days"),
                                       "meaning": .string("Money Apple estimates you keep over the last 7 days, in US dollars."),
                                       "shares": .array(list)]
@@ -263,6 +272,11 @@ struct Sales {
             f["not_converted"] = .object(notConverted.mapValues { .number(round2($0)) })
         }
         if let historyFrom { f["history_from"] = .string(historyFrom) }
+        // What Apple pays per unit of each product and customer currency, in US dollars (the latest observation), so the
+        // app can turn a live purchase's price into Apple's net.
+        if !unitProceeds.isEmpty { f["unit_proceeds"] = .object(unitProceeds.mapValues { .number(($0.usd * 1_000_000).rounded() / 1_000_000) }) }
+        let months = unitProceeds.compactMapValues { $0.months }
+        if !months.isEmpty { f["unit_months"] = .object(months.mapValues { .number(($0 * 10_000).rounded() / 10_000) }) }
         return f
     }
 
