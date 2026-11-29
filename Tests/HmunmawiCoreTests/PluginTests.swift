@@ -417,6 +417,15 @@ import CryptoKit
 }
 
 @Suite struct RestartPollingTests {
+    @Test func aDisconnectedConnectionIsNeverChecked() async throws {
+        let rig = try await Rig()
+        DisconnectedConnections.mark("test")
+        defer { DisconnectedConnections.clear("test") }
+        await Engine(store: rig.store, host: rig.host, rules: [], stamps: PollStamps.memory()).pollDuePlugins()
+        #expect(try await rig.store.events(since: 0).isEmpty)
+        await rig.host.stopAll()
+    }
+
     @Test func aRestartDoesNotAskEveryServiceAgainAtOnce() async throws {
         // Checked 5 seconds before the restart (the test add-on checks every 60): not due again yet.
         let rig = try await Rig()

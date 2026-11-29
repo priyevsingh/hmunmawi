@@ -2,6 +2,13 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.6 (build 176), 29 Nov 2026
+
+**Fixed**
+- **A disconnected connection stops waking up (`Engine.pollDuePlugins`):** Vercel, disconnected after the move to Cloudflare, still started every few minutes only to log "not set up". A connection you disconnected is now skipped until you save a key again.
+- **Cloudflare card: GitHub token search and permission text (`KeyFinder`, `AddOns/cloudflare` 0.3.1):** Find my key on the Cloudflare card's GitHub token field searched Cloudflare words; it now looks for GitHub keys (`GITHUB_TOKEN`, `GH_TOKEN`). The API token hint now lists all four permissions the card uses (Zone Analytics and Zone read, Account Analytics read, Workers Scripts read).
+- **Disconnect no longer freezes the window for a moment (`AppModel.forget`):** the Keychain and file clean-up ran on the main thread (0.3 to 0.5 s each time). It now runs in the background. A stack sample of the app during the 11:30 burst of routines showed the main thread idle (99.7 %), so the half-hour start is not the cause and nothing was changed there.
+
 ## 1.7.5 (build 175), 29 Nov 2026
 
 **Fixed**

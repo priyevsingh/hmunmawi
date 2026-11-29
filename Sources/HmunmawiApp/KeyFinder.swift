@@ -231,7 +231,7 @@ enum KeyFinder {
             "usage": ["ANTHROPIC_ADMIN"],
         ]
         // For vercel/githubToken, search for GitHub hints, not Vercel ones.
-        if addOn == "vercel" && field == "githubToken" {
+        if (addOn == "vercel" || addOn == "cloudflare") && field == "githubToken" {
             return ["GITHUB", "GH_TOKEN"]
         }
         var words = base[addOn] ?? [addOn.uppercased()]
@@ -254,7 +254,7 @@ enum KeyFinder {
         case ("appstoreconnect", "issuerID"): return ["ASC_ISSUER_ID", "ISSUER_ID"]
         case ("appstoreconnect", "keyID"): return ["ASC_KEY_ID", "KEY_ID"]
         case ("vercel", "apiToken"): return ["VERCEL_TOKEN"]
-        case ("vercel", "githubToken"): return ["GITHUB_TOKEN", "GH_TOKEN"]
+        case ("vercel", "githubToken"), ("cloudflare", "githubToken"): return ["GITHUB_TOKEN", "GH_TOKEN"]
         case ("ai", "claude"): return ["ANTHROPIC_API_KEY"]
         case ("ai", "openai"): return ["OPENAI_API_KEY"]
         case ("ai", "gemini"): return ["GEMINI_API_KEY"]
