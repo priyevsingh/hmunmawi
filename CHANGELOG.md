@@ -2,10 +2,15 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.13 (build 183), 30 Nov 2026
+
+**Fixed**
+- **Daily sales report date headers now follow your Mac's local time zone (`OfficialSalesReport`):** Replaced the hardcoded time zone in `OfficialSalesReport` and `revenue.daily` alerts with `TimeZone.current`, so every user sees Apple's Pacific report day in their own local time zone.
+
 ## 1.7.12 (build 182), 30 Nov 2026
 
 **Added**
-- **Official daily Units, Sales, Proceeds, and country alerts (`OfficialSalesReport`, `Sales`, `Rules`):** Parses gross Sales (`Customer Price × Units`) alongside Units, Proceeds, and per-app country counts from Apple's official daily App Store Connect reports using the same FX rules, adds a default iMessage and push rule with IST date headers and lock-screen-safe formatting, and coordinates a shared claim file so Hmunmawi and external scripts never double-alert the same day.
+- **Official daily Units, Sales, Proceeds, and country alerts (`OfficialSalesReport`, `Sales`, `Rules`):** Parses gross Sales (`Customer Price × Units`) alongside Units, Proceeds, and per-app country counts from Apple's official daily App Store Connect reports using the same FX rules, adds a default iMessage and push rule with local time-zone date headers and lock-screen-safe formatting, and coordinates a shared claim file so Hmunmawi and external scripts never double-alert the same day.
 
 ## 1.7.11 (build 181), 29 Nov 2026
 
