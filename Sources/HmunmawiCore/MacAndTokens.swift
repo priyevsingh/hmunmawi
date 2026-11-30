@@ -151,7 +151,7 @@ public enum EventText {
             return "\(stars)review for \(app)\(title)"
         case "revenue.daily":
             let units = event.payload[path: "units"]?.number.map { String(Int(safe: $0)) } ?? "?"
-            let day = event.payload[path: "day"]?.string.map { OfficialSalesReport.istDayLabel($0) } ?? "the day"
+            let day = event.payload[path: "day"]?.string.map { OfficialSalesReport.localDayLabel($0) } ?? "the day"
             var parts = ["\(app): \(units) dl (\(day))"]
             if let sales = event.payload[path: "sales_usd"]?.number { parts.append("Sales \(OfficialSalesReport.money(sales))") }
             if let proceeds = event.payload[path: "proceeds_usd"]?.number { parts.append("Proceeds \(OfficialSalesReport.money(proceeds))") }

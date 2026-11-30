@@ -61,11 +61,11 @@ public enum OfficialSalesReport {
 
     public static func dedupeKey(day: String) -> String { "official-sales-report-\(day)" }
 
-    public static func message(day: String, apps: [AppLine], estimated: [String] = [], partial: Bool = false) -> String {
+    public static func message(day: String, apps: [AppLine], estimated: [String] = [], partial: Bool = false, timeZone: TimeZone = .current) -> String {
         let units = apps.reduce(0) { $0 + $1.units }
         let proceeds = apps.reduce(0) { $0 + $1.proceedsUSD }
         let sales: Double? = apps.allSatisfy({ $0.salesUSD != nil }) ? apps.reduce(0) { $0 + ($1.salesUSD ?? 0) } : nil
-        var lines = ["ASC - \(istDayLabel(day))"]
+        var lines = ["ASC - \(localDayLabel(day, in: timeZone))"]
         lines.append(totalsLine(units: units, salesUSD: sales, proceedsUSD: proceeds, prefix: "All"))
         for a in apps where a.units != 0 || a.proceedsUSD != 0 || (a.salesUSD ?? 0) != 0 {
             lines.append(totalsLine(units: a.units, salesUSD: a.salesUSD, proceedsUSD: a.proceedsUSD, prefix: a.name, countries: a.countries))
@@ -112,30 +112,41 @@ public enum OfficialSalesReport {
         return outF.string(from: d)
     }
 
-    public static func istDayLabel(_ day: String) -> String {
+    public static func localDayLabel(_ day: String, in timeZone: TimeZone = .current) -> String {
         let inF = DateFormatter()
         inF.calendar = Calendar(identifier: .gregorian)
         inF.locale = Locale(identifier: "en_US_POSIX")
         let pt = TimeZone(identifier: "America/Los_Angeles")!
-        let ist = TimeZone(identifier: "Asia/Kolkata")!
         inF.timeZone = pt
         inF.dateFormat = "yyyy-MM-dd"
         guard let startPT = inF.date(from: day) else { return day }
         let endPT = startPT.addingTimeInterval(23 * 3600 + 59 * 60)
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = ist
+        cal.timeZone = timeZone
         let s = cal.dateComponents([.day, .month], from: startPT)
         let e = cal.dateComponents([.day, .month], from: endPT)
         let monF = DateFormatter()
         monF.calendar = cal
         monF.locale = Locale(identifier: "en_US_POSIX")
-        monF.timeZone = ist
+        monF.timeZone = timeZone
         monF.dateFormat = "MMM"
         let sm = monF.string(from: startPT)
         let em = monF.string(from: endPT)
-        if s.day == e.day && s.month == e.month { return "\(s.day!) \(sm) IST" }
-        if s.month == e.month { return "\(s.day!)-\(e.day!) \(em) IST" }
-        return "\(s.day!) \(sm)-\(e.day!) \(em) IST"
+        let rawAbbr: String = {
+            if let a = timeZone.abbreviation(for: endPT), !a.isEmpty, !a.hasPrefix("GMT") || timeZone.secondsFromGMT(for: endPT) == 0 {
+                return a
+            }
+            let tzF = DateFormatter()
+            tzF.calendar = cal
+            tzF.locale = Locale(identifier: "en_US_POSIX")
+            tzF.timeZone = timeZone
+            tzF.dateFormat = "zzz"
+            return tzF.string(from: endPT)
+        }()
+        let abbr = rawAbbr.allSatisfy(\.isASCII) && !rawAbbr.isEmpty ? " " + rawAbbr : ""
+        if s.day == e.day && s.month == e.month { return "\(s.day!) \(sm)\(abbr)" }
+        if s.month == e.month { return "\(s.day!)-\(e.day!) \(em)\(abbr)" }
+        return "\(s.day!) \(sm)-\(e.day!) \(em)\(abbr)"
     }
 
     static func formatCountries(_ countries: [String: Double], limit: Int = 3) -> String {
