@@ -30,7 +30,7 @@ struct Sales {
             if let hit = reports[day] { return hit }
             if let p = freshPartial(for: day) { return p }
             // Days cached before the per-unit net was kept are read again (the live estimate needs it).
-            func current(_ t: [String: Totals]) -> Bool { t.values.allSatisfy { $0.unitProceeds != nil } }
+            func current(_ t: [String: Totals]) -> Bool { t.values.allSatisfy { $0.unitProceeds != nil && $0.salesUSD != nil } }
             guard let data = try? Data(contentsOf: State.file("sales-day-\(day).json")),
                   let saved = try? JSONDecoder().decode([String: Totals].self, from: data), current(saved) else { return nil }
             reports[day] = saved
@@ -77,6 +77,7 @@ struct Sales {
         let today = format.string(from: now)
 
         var byDay: [(day: String, totals: [String: Totals])] = []
+        var freshlyFetched: Set<String> = []
         for back in 1...days where Budget.left {
             guard let date = pacific.date(byAdding: .day, value: -back, to: now) else { continue }
             let day = format.string(from: date)
@@ -87,6 +88,7 @@ struct Sales {
             do {
                 guard let rows = try await report(vendor: vendor, day: day, core: core) else { continue }
                 let totals = SalesMath.summarize(rows, names: names, bySKU: bySKU, rates: rates, estimated: estimatedCodes)
+                freshlyFetched.insert(day)
                 let left = SalesMath.notConverted(in: totals)
                 if !left.isEmpty { core.log("sales \(day): amounts in \(left.keys.sorted().joined(separator: ", ")) have no exchange rate: not converted, day marked partial and read again later") }
                 // Without rates, or with an amount left out, the day is incomplete: never keep it for good.
@@ -144,6 +146,10 @@ struct Sales {
         var events: [PluginEvent] = []
         var shares: [String: Double] = [:]
         var total = 0.0
+        var salesShares: [String: Double] = [:]
+        var salesTotal = 0.0
+        var salesKnown = 0
+        var salesMissing = 0
         var recentNotConverted: [String: Double] = [:]
         let utcDay = DateFormatter()
         utcDay.locale = Locale(identifier: "en_US_POSIX")
@@ -158,9 +164,12 @@ struct Sales {
                 if let c = t.countries, !c.isEmpty { payload["units_by_country"] = .object(c.mapValues { .number($0) }) }
                 if rates != nil {
                     payload["proceeds_usd"] = .number(round4(t.proceedsUSD))   // not 2 places: rows are added up, and rounded figures must not be summed
+                    if let sales = t.salesUSD { payload["sales_usd"] = .number(round4(sales)) }
                     // The 7-day money summary counts only the recent window, never backfilled days.
                     if recentDays.contains(day) {
                         shares[t.name, default: 0] += t.proceedsUSD; total += t.proceedsUSD
+                        if let sales = t.salesUSD { salesShares[t.name, default: 0] += sales; salesTotal += sales; salesKnown += 1 }
+                        else { salesMissing += 1 }
                         for (c, v) in t.notConverted ?? [:] { recentNotConverted[c, default: 0] += v }
                     }
                     // Amounts in a currency with no rate are not in `proceeds_usd`: the day says so, with the amounts.
@@ -177,13 +186,31 @@ struct Sales {
         if rates != nil, !byDay.isEmpty {
             let list = shares.sorted { $0.value > $1.value }
                 .map { JSONValue.object(["name": .string($0.key), "usd": .number(round2($0.value))]) }
+            let salesUSD: Double? = salesMissing == 0 && salesKnown > 0 ? salesTotal : nil
             events.append(PluginEvent(
                 kind: "money.portal", app: "All apps",
-                payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom, unitProceeds: unitTable)),
+                payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom, unitProceeds: unitTable, salesUSD: salesUSD)),
                 occurredAt: Int64(now.timeIntervalSince1970 * 1000),
                 dedupeKey: "money-portal-\(AppStoreConnect.hour().replacingOccurrences(of: "T", with: "-"))-\(Int((total * 100).rounded()))-\(unitTable.count)"))
         }
+        if let landed = reportLandedEvent(today: today, byDay: byDay, freshlyFetched: freshlyFetched, ratesAvailable: rates != nil, now: now) {
+            events.append(landed)
+        }
         return events
+    }
+
+    /// One combined event when a brand-new official daily report (within two Pacific days) is first read completely.
+    static func reportLandedEvent(today: String, byDay: [(day: String, totals: [String: Totals])], freshlyFetched: Set<String>,
+                                  ratesAvailable: Bool, now: Date) -> PluginEvent? {
+        guard ratesAvailable else { return nil }
+        let complete: (String) -> Bool = { day in
+            guard let totals = byDay.first(where: { $0.day == day })?.totals else { return false }
+            return SalesMath.notConverted(in: totals).isEmpty && SalesMath.notConvertedSales(in: totals).isEmpty
+        }
+        guard let newest = OfficialSalesReport.announceableDay(today: today, days: byDay.map(\.day),
+                                                               freshlyFetched: freshlyFetched, complete: complete),
+              let totals = byDay.first(where: { $0.day == newest })?.totals else { return nil }
+        return OfficialSalesReport.pluginEvent(day: newest, totals: totals, at: Int64(now.timeIntervalSince1970 * 1000))
     }
 
     /// The day's report rows, or nil when Apple has not published it yet.
@@ -263,10 +290,11 @@ struct Sales {
 
     /// The 7-day money summary's payload (the 7-day window is the sender's own; the Money card works out 14 days from the daily rows).
     static func portalFields(total: Double, list: [JSONValue], notConverted: [String: Double], historyFrom: String?,
-                             unitProceeds: [String: SalesMath.UnitObservation] = [:]) -> [String: JSONValue] {
+                             unitProceeds: [String: SalesMath.UnitObservation] = [:], salesUSD: Double? = nil) -> [String: JSONValue] {
         var f: [String: JSONValue] = ["proceeds_usd": .number(round2(total)), "window": .string("USD · 7 days"),
-                                      "meaning": .string("Money Apple estimates you keep over the last 7 days, in US dollars."),
+                                      "meaning": .string("Money Apple estimates you keep over the last 7 days, in US dollars. Sales are what customers were billed (gross); proceeds are your cut."),
                                       "shares": .array(list)]
+        if let salesUSD { f["sales_usd"] = .number(round2(salesUSD)) }
         if !notConverted.isEmpty {
             f["partial"] = .bool(true)
             f["not_converted"] = .object(notConverted.mapValues { .number(round2($0)) })

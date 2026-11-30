@@ -42,9 +42,9 @@ public enum MetricExtractor {
         "revenue.refund": .down, "revenue.cancelled": .down, "revenue.expired": .down, "revenue.billing_issue": .down,
         "revenue.revoked": .down, "revenue.price_increase": .down,
         "review.new": .up, "crash.daily|crashed": .down, "crash.daily|crash_free_rate": .up,
-        "revenue.daily|units": .up, "revenue.daily|proceeds_usd": .up,
+        "revenue.daily|units": .up, "revenue.daily|proceeds_usd": .up, "revenue.daily|sales_usd": .up,
     ]
-    static let moneyFields: Set<String> = ["proceeds_usd", "usd", "revenue", "proceeds", "earned"]
+    static let moneyFields: Set<String> = ["proceeds_usd", "sales_usd", "usd", "revenue", "proceeds", "earned", "sales"]
     /// Money is shown with "$": the known names, and any field that says it's in dollars ("mrr_usd").
     static func isMoney(_ field: String) -> Bool { moneyFields.contains(field) || field.hasSuffix("_usd") }
     /// Fields that only repeat another one (MRR at the customer price, tax included, moves with MRR): never a finding of their own.
@@ -248,7 +248,7 @@ public enum MetricExtractor {
 
     static func readable(_ field: String) -> String {
         let known = ["mrr_usd": "MRR", "mrr_gross_usd": "MRR, customer price incl. tax", "active_paid": "Paying subscribers",
-                     "proceeds_usd": "Earnings", "units": "Downloads", "crashed": "Crashes"]
+                     "proceeds_usd": "Earnings", "sales_usd": "Sales (customer billed)", "units": "Downloads", "crashed": "Crashes"]
         if let k = known[field] { return k }
         let s = field.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: " usd", with: "")
         return s.prefix(1).uppercased() + s.dropFirst()

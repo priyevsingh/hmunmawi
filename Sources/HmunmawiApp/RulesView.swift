@@ -191,7 +191,9 @@ enum RuleText {
     static let triggers: [Trigger] = [
         .init(kind: "revenue.purchase", name: "A new subscriber"), .init(kind: "revenue.renewal", name: "A renewal"),
         .init(kind: "revenue.refund", name: "A refund"), .init(kind: "revenue.cancelled", name: "A cancellation"),
-        .init(kind: "revenue.billing_issue", name: "A billing problem"), .init(kind: "review.new", name: "A new review"),
+        .init(kind: "revenue.billing_issue", name: "A billing problem"),
+        .init(kind: OfficialSalesReport.kind, name: "An official daily sales report"),
+        .init(kind: "review.new", name: "A new review"),
         .init(kind: "story.win", name: "A win in today's story"), .init(kind: "story.worry", name: "A worry in today's story"),
         .init(kind: "story.digest", name: "The morning story"), .init(kind: "story.weekly", name: "The weekly digest"), .init(kind: "job.failed", name: "A Mac job fails"),
         .init(kind: "job.finished", name: "A Mac job finishes"),
@@ -253,6 +255,7 @@ enum RuleText {
     static func symbol(_ kind: String) -> String {
         switch kind {
         case "revenue.purchase": "bag.fill"
+        case OfficialSalesReport.kind: "chart.bar.doc.horizontal"
         case "revenue.renewal": "arrow.triangle.2.circlepath"
         case "revenue.refund", "revenue.cancelled": "arrow.uturn.backward"
         case "revenue.billing_issue": "creditcard.trianglebadge.exclamationmark"
@@ -295,6 +298,7 @@ enum RuleTemplates {
             notify("tpl-new-subscriber", "revenue.purchase", "imessage"),
             notify("refund-alert", "revenue.refund", "imessage"),
             notify("tpl-billing", "revenue.billing_issue", "imessage"),
+            notify("tpl-official-sales-day", OfficialSalesReport.kind, "imessage", cooldown: 20 * 3600),
         ]),
         // Worries the insight engine finds in the trends (each at most once a day).
         Group(title: "Trends", symbol: "chart.line.downtrend.xyaxis", tint: Brand.Category.money, rules: [

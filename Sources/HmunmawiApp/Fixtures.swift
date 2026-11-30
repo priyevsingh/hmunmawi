@@ -36,13 +36,13 @@ enum Fixtures {
                 .object(["id": .string("n1"), "version": .string("1.0"), "state": .string("PREPARE_FOR_SUBMISSION"), "created": .string(ISO8601DateFormatter().string(from: now.addingTimeInterval(-2 * 86_400)))])])], 0.1, "notes-vers"),
         ]
         events.append(event("money.portal", fit, ["meaning": .string("Money Apple estimates you keep over the last 7 days, in US dollars."), "window": .string("USD · 7 days"),
-                                                  "proceeds_usd": .number(7 * 4.2), "shares": .array([.object(["name": .string("Fixture Fit"), "usd": .number(7 * 4.2)])])], 0.05, "fit-money"))
+                                                  "proceeds_usd": .number(7 * 4.2), "sales_usd": .number(7 * 6.0), "shares": .array([.object(["name": .string("Fixture Fit"), "usd": .number(7 * 4.2)])])], 0.05, "fit-money"))
         // Twenty days of sales: a little growth after 2.1 went live.
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         for d in 1...20 {
             let day = f.string(from: now.addingTimeInterval(-Double(d) * 86_400))
             let units = d <= 4 ? 7.0 : 4.0
-            events.append(event("revenue.daily", fit, ["day": .string(day), "units": .number(units), "proceeds_usd": .number(units * 0.6)], Double(d) - 0.01, "fit-day-\(day)"))
+            events.append(event("revenue.daily", fit, ["day": .string(day), "units": .number(units), "sales_usd": .number(units * 0.85), "proceeds_usd": .number(units * 0.6)], Double(d) - 0.01, "fit-day-\(day)"))
         }
         for e in events { _ = try? await store.ingest(e, rules: []) }
     }

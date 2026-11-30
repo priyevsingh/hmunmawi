@@ -6,7 +6,7 @@ public enum DataExport {
     public enum Dataset: String, CaseIterable, Sendable {
         case reviews, daily, everything
         public var title: String {
-            switch self { case .reviews: "Reviews"; case .daily: "Daily downloads and proceeds"; case .everything: "Everything (every event)" }
+            switch self { case .reviews: "Reviews"; case .daily: "Daily downloads, sales and proceeds"; case .everything: "Everything (every event)" }
         }
         /// The event kinds to read; nil = all of them.
         public var kinds: Set<String>? {
@@ -42,9 +42,10 @@ public enum DataExport {
             let rows = latest.values.sorted { ($0.payload[path: "day"]?.string ?? "", $0.app ?? "") < ($1.payload[path: "day"]?.string ?? "", $1.app ?? "") }.map { e in
                 [e.payload[path: "day"]?.string ?? iso(e.occurredAt), e.app ?? "",
                  e.payload[path: "units"]?.number.map { String(Int(safe: $0)) } ?? "",
+                 e.payload[path: "sales_usd"]?.number.map { String(format: "%.2f", $0) } ?? "",
                  e.payload[path: "proceeds_usd"]?.number.map { String(format: "%.2f", $0) } ?? ""]
             }
-            return Table(header: ["day", "app", "downloads", "proceeds_usd"], rows: rows, numeric: [2, 3])
+            return Table(header: ["day", "app", "downloads", "sales_usd", "proceeds_usd"], rows: rows, numeric: [2, 3, 4])
         case .everything:
             let rows = sorted.map { e -> [String] in
                 let raw = (try? JSONEncoder().encode(e.payload)).flatMap { String(data: $0, encoding: .utf8) } ?? ""

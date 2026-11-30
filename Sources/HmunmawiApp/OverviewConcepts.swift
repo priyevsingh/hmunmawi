@@ -183,7 +183,8 @@ struct HeroSection: View {
 
     private var proceedsCard: InfoModel {
         var c = InfoModel(icon: .symbol("banknote.fill"), tint: Brand.Category.money, title: "Proceeds, last 14 days", subtitle: "What Apple estimates you keep")
-        var f = [c.fact("banknote", "Proceeds", m(portal?[path: "proceeds_usd"]?.number, "USD", nil)),
+        var f = [c.fact("cart", "Sales (customer billed)", m(portal?[path: "sales_usd"]?.number, "USD", nil)),
+                 c.fact("banknote", "Proceeds", m(portal?[path: "proceeds_usd"]?.number, "USD", nil)),
                  c.fact("arrow.left.arrow.right", "Against the prior 14 days", portal?[path: "change_usd"]?.number.map { ($0 >= 0 ? "+" : "−") + (m(abs($0), "USD") ?? "") }),
                  c.fact("calendar", "Against last week", portal?[path: "week_delta_usd"]?.number.map { ($0 >= 0 ? "+" : "−") + (m(abs($0), "USD", nil) ?? "") }),
                  c.fact("arrow.triangle.2.circlepath", "Renewed", portal?[path: "renewals"]?.number.map { "\(Int(safe: $0))" }),

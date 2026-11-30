@@ -40,7 +40,7 @@ let package = Package(
         ),
         .executableTarget(name: "hmunmawi-cli"),
         .executableTarget(name: "hm-test-plugin", dependencies: ["HmunmawiPluginKit"], path: "Tests/TestPlugin"),
-        .testTarget(name: "HmunmawiCoreTests", dependencies: ["HmunmawiCore", "HmunmawiPluginKit", "hm-test-plugin"]),
+        .testTarget(name: "HmunmawiCoreTests", dependencies: ["HmunmawiCore", "HmunmawiPluginKit", "HmunmawiProtocol", "hm-test-plugin"]),
         .testTarget(name: "HmunmawiAppTests", dependencies: ["HmunmawiApp", "HmunmawiCore"]),
     ] + addOns.map {
         .executableTarget(name: $0.0, dependencies: ["HmunmawiPluginKit"], path: $0.1, exclude: ["manifest.json"])
