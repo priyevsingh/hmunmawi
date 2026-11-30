@@ -93,7 +93,7 @@ struct OfficialSalesReportTests {
             OfficialSalesReport.AppLine(name: "Beta", units: 2, proceedsUSD: 1.5, salesUSD: 2.2),
         ]
         let text = OfficialSalesReport.message(day: "2026-11-29", apps: apps)
-        #expect(text.contains("ASC Daily · 29 Nov 2026 (PT)"))
+        #expect(text.contains("ASC - 29 Nov"))
         #expect(!text.lowercased().contains("last 24 hours"))
         #expect(!text.lowercased().contains("live 24"))
         #expect(text.contains("All: 7 dl"))
@@ -103,7 +103,7 @@ struct OfficialSalesReportTests {
         let ev = OfficialSalesReport.pluginEvent(day: "2026-11-29", apps: apps, at: 1)
         #expect(ev.kind == OfficialSalesReport.kind)
         #expect(ev.dedupeKey == OfficialSalesReport.dedupeKey(day: "2026-11-29"))
-        #expect(OfficialSalesReport.message(from: ev.payload ?? .null)?.contains("29 Nov 2026") == true)
+        #expect(OfficialSalesReport.message(from: ev.payload ?? .null)?.contains("29 Nov") == true)
     }
 
     @Test func aMissingSalesFieldIsOmittedRatherThanShownAsABlank() {

@@ -11,8 +11,9 @@ public enum OfficialSalesReport {
         public var units: Double
         public var proceedsUSD: Double
         public var salesUSD: Double?
-        public init(name: String, units: Double, proceedsUSD: Double, salesUSD: Double? = nil) {
-            self.name = name; self.units = units; self.proceedsUSD = proceedsUSD; self.salesUSD = salesUSD
+        public var countries: [String: Double]
+        public init(name: String, units: Double, proceedsUSD: Double, salesUSD: Double? = nil, countries: [String: Double] = [:]) {
+            self.name = name; self.units = units; self.proceedsUSD = proceedsUSD; self.salesUSD = salesUSD; self.countries = countries
         }
     }
 
@@ -48,6 +49,7 @@ public enum OfficialSalesReport {
                 var o: [String: JSONValue] = ["name": .string(line.name), "units": .number(line.units),
                                               "proceeds_usd": .number(round4(line.proceedsUSD))]
                 if let sales = line.salesUSD { o["sales_usd"] = .number(round4(sales)) }
+                if !line.countries.isEmpty { o["countries"] = .object(line.countries.mapValues { .number($0) }) }
                 return .object(o)
             })
         ]
@@ -63,10 +65,10 @@ public enum OfficialSalesReport {
         let units = apps.reduce(0) { $0 + $1.units }
         let proceeds = apps.reduce(0) { $0 + $1.proceedsUSD }
         let sales: Double? = apps.allSatisfy({ $0.salesUSD != nil }) ? apps.reduce(0) { $0 + ($1.salesUSD ?? 0) } : nil
-        var lines = ["ASC Daily · \(prettyDay(day)) (PT)"]
+        var lines = ["ASC - \(shortDay(day))"]
         lines.append(totalsLine(units: units, salesUSD: sales, proceedsUSD: proceeds, prefix: "All"))
         for a in apps where a.units != 0 || a.proceedsUSD != 0 || (a.salesUSD ?? 0) != 0 {
-            lines.append(totalsLine(units: a.units, salesUSD: a.salesUSD, proceedsUSD: a.proceedsUSD, prefix: a.name))
+            lines.append(totalsLine(units: a.units, salesUSD: a.salesUSD, proceedsUSD: a.proceedsUSD, prefix: a.name, countries: a.countries))
         }
         if partial { lines.append("Partial: missing FX left out.") }
         if !estimated.isEmpty { lines.append("\(estimated.sorted().joined(separator: ", ")) est. FX") }
@@ -77,11 +79,14 @@ public enum OfficialSalesReport {
         guard let day = payload[path: "day"]?.string else { return nil }
         let apps: [AppLine]
         if case .array(let rows)? = payload[path: "apps"] {
-            apps = rows.map {
-                AppLine(name: $0[path: "name"]?.string ?? "App",
-                        units: $0[path: "units"]?.number ?? 0,
-                        proceedsUSD: $0[path: "proceeds_usd"]?.number ?? 0,
-                        salesUSD: $0[path: "sales_usd"]?.number)
+            apps = rows.map { row in
+                var cc: [String: Double] = [:]
+                if case .object(let d)? = row[path: "countries"] { cc = d.compactMapValues(\.number) }
+                return AppLine(name: row[path: "name"]?.string ?? "App",
+                               units: row[path: "units"]?.number ?? 0,
+                               proceedsUSD: row[path: "proceeds_usd"]?.number ?? 0,
+                               salesUSD: row[path: "sales_usd"]?.number,
+                               countries: cc)
             }
         } else {
             apps = [AppLine(name: "All apps", units: payload[path: "units"]?.number ?? 0,
@@ -107,8 +112,40 @@ public enum OfficialSalesReport {
         return outF.string(from: d)
     }
 
-    static func totalsLine(units: Double, salesUSD: Double?, proceedsUSD: Double, prefix: String) -> String {
-        var parts = ["\(prefix): \(Int(units.rounded())) dl"]
+    public static func shortDay(_ day: String) -> String {
+        let inF = DateFormatter()
+        inF.calendar = Calendar(identifier: .gregorian)
+        inF.locale = Locale(identifier: "en_US_POSIX")
+        inF.timeZone = TimeZone(identifier: "America/Los_Angeles")
+        inF.dateFormat = "yyyy-MM-dd"
+        let outF = DateFormatter()
+        outF.calendar = inF.calendar
+        outF.locale = inF.locale
+        outF.timeZone = inF.timeZone
+        outF.dateFormat = "d MMM"
+        guard let d = inF.date(from: day) else { return day }
+        return outF.string(from: d)
+    }
+
+    static func formatCountries(_ countries: [String: Double], limit: Int = 3) -> String {
+        let items = countries.compactMap { k, v -> (String, Int)? in
+            let n = Int(v.rounded())
+            return n > 0 ? (k.uppercased(), n) : nil
+        }.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
+        guard !items.isEmpty else { return "" }
+        var shown = items.prefix(limit).map { "\($0.0) \($0.1)" }
+        if items.count > limit {
+            let rest = items.dropFirst(limit).reduce(0) { $0 + $1.1 }
+            shown.append("+\(rest)")
+        }
+        return shown.joined(separator: ", ")
+    }
+
+    static func totalsLine(units: Double, salesUSD: Double?, proceedsUSD: Double, prefix: String, countries: [String: Double] = [:]) -> String {
+        let n = Int(units.rounded())
+        let cc = formatCountries(countries)
+        let dl = cc.isEmpty ? "\(n) dl" : "\(n) dl (\(cc))"
+        var parts = ["\(prefix): \(dl)"]
         if let salesUSD { parts.append("Sales \(money(salesUSD))") }
         parts.append("Proceeds \(money(proceedsUSD))")
         return parts.joined(separator: " · ")
