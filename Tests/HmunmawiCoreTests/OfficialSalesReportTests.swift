@@ -100,8 +100,8 @@ struct OfficialSalesReportTests {
         #expect(text.lowercased().contains("not live 24 hours"))
         #expect(!text.lowercased().contains("live 24h"))
         #expect(text.contains("All apps: 7 downloads"))
-        #expect(text.contains("Sales $12.20 (customer billed)"))
-        #expect(text.contains("Proceeds $8.50 (your cut)"))
+        #expect(text.contains("Sales $12.20"))
+        #expect(text.contains("Proceeds $8.50"))
         #expect(text.contains("Alpha: 5 downloads"))
         let ev = OfficialSalesReport.pluginEvent(day: "2026-11-29", apps: apps, at: 1)
         #expect(ev.kind == OfficialSalesReport.kind)
@@ -113,7 +113,7 @@ struct OfficialSalesReportTests {
         let text = OfficialSalesReport.message(day: "2026-11-29",
                                                apps: [OfficialSalesReport.AppLine(name: "Alpha", units: 3, proceedsUSD: 4, salesUSD: nil)])
         #expect(!text.contains("Sales"))
-        #expect(text.contains("Proceeds $4 (your cut)"))
+        #expect(text.contains("Proceeds $4"))
         #expect(text.contains("3 downloads"))
     }
 

@@ -109,8 +109,8 @@ public enum OfficialSalesReport {
 
     static func totalsLine(units: Double, salesUSD: Double?, proceedsUSD: Double, prefix: String) -> String {
         var parts = ["\(prefix): \(Int(units.rounded())) download\(Int(units.rounded()) == 1 ? "" : "s")"]
-        if let salesUSD { parts.append("Sales \(money(salesUSD)) (customer billed)") }
-        parts.append("Proceeds \(money(proceedsUSD)) (your cut)")
+        if let salesUSD { parts.append("Sales \(money(salesUSD))") }
+        parts.append("Proceeds \(money(proceedsUSD))")
         return parts.joined(separator: " · ")
     }
 
