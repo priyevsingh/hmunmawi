@@ -382,7 +382,7 @@ private func refundRule(approval: Approval = .auto, dryRun: Bool = false, cooldo
         #expect(EventText.describe(ev("expiry.status", ["kind": .string("Certificate"), "name": .string("Dist"), "days_left": .number(0)])) == "Certificate Dist has expired")
         #expect(EventText.describe(ev("offercodes.status", ["offer": .string("OFF60"), "left": .number(10), "total": .number(10000), "days_to_expiry": .number(3)], app: "My App"))
                 == "My App: Offer code OFF60 10 of 10,000 left, expires in 3 days")
-        #expect(EventText.describe(ev("revenue.daily", ["units": .number(5), "day": .string("2026-11-01")], app: "A")) == "A: 5 downloads on 2026-11-01 (official report date)")
+        #expect(EventText.describe(ev("revenue.daily", ["units": .number(5), "day": .string("2026-11-01")], app: "A")) == "A: 5 dl (1-2 Nov IST)")
     }
 
     @Test func differentServicesNeverMuteEachOther() async throws {
