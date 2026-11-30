@@ -63,13 +63,13 @@ public enum OfficialSalesReport {
         let units = apps.reduce(0) { $0 + $1.units }
         let proceeds = apps.reduce(0) { $0 + $1.proceedsUSD }
         let sales: Double? = apps.allSatisfy({ $0.salesUSD != nil }) ? apps.reduce(0) { $0 + ($1.salesUSD ?? 0) } : nil
-        var lines = [dateLabel, "Report date \(prettyDay(day)) (Pacific)"]
-        lines.append(totalsLine(units: units, salesUSD: sales, proceedsUSD: proceeds, prefix: "All apps"))
+        var lines = ["ASC Daily · \(prettyDay(day)) (PT)"]
+        lines.append(totalsLine(units: units, salesUSD: sales, proceedsUSD: proceeds, prefix: "All"))
         for a in apps where a.units != 0 || a.proceedsUSD != 0 || (a.salesUSD ?? 0) != 0 {
             lines.append(totalsLine(units: a.units, salesUSD: a.salesUSD, proceedsUSD: a.proceedsUSD, prefix: a.name))
         }
-        if partial { lines.append("Partial: some amounts had no exchange rate and were left out.") }
-        if !estimated.isEmpty { lines.append("\(estimated.sorted().joined(separator: ", ")) converted at today's rate (estimate)") }
+        if partial { lines.append("Partial: missing FX left out.") }
+        if !estimated.isEmpty { lines.append("\(estimated.sorted().joined(separator: ", ")) est. FX") }
         return lines.joined(separator: "\n")
     }
 
@@ -108,7 +108,7 @@ public enum OfficialSalesReport {
     }
 
     static func totalsLine(units: Double, salesUSD: Double?, proceedsUSD: Double, prefix: String) -> String {
-        var parts = ["\(prefix): \(Int(units.rounded())) download\(Int(units.rounded()) == 1 ? "" : "s")"]
+        var parts = ["\(prefix): \(Int(units.rounded())) dl"]
         if let salesUSD { parts.append("Sales \(money(salesUSD))") }
         parts.append("Proceeds \(money(proceedsUSD))")
         return parts.joined(separator: " · ")

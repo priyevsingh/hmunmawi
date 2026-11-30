@@ -93,16 +93,13 @@ struct OfficialSalesReportTests {
             OfficialSalesReport.AppLine(name: "Beta", units: 2, proceedsUSD: 1.5, salesUSD: 2.2),
         ]
         let text = OfficialSalesReport.message(day: "2026-11-29", apps: apps)
-        #expect(text.contains("Official App Store Connect daily report"))
-        #expect(text.contains("Pacific"))
-        #expect(text.contains("29 Nov 2026"))
+        #expect(text.contains("ASC Daily · 29 Nov 2026 (PT)"))
         #expect(!text.lowercased().contains("last 24 hours"))
-        #expect(text.lowercased().contains("not live 24 hours"))
-        #expect(!text.lowercased().contains("live 24h"))
-        #expect(text.contains("All apps: 7 downloads"))
+        #expect(!text.lowercased().contains("live 24"))
+        #expect(text.contains("All: 7 dl"))
         #expect(text.contains("Sales $12.20"))
         #expect(text.contains("Proceeds $8.50"))
-        #expect(text.contains("Alpha: 5 downloads"))
+        #expect(text.contains("Alpha: 5 dl"))
         let ev = OfficialSalesReport.pluginEvent(day: "2026-11-29", apps: apps, at: 1)
         #expect(ev.kind == OfficialSalesReport.kind)
         #expect(ev.dedupeKey == OfficialSalesReport.dedupeKey(day: "2026-11-29"))
@@ -114,7 +111,7 @@ struct OfficialSalesReportTests {
                                                apps: [OfficialSalesReport.AppLine(name: "Alpha", units: 3, proceedsUSD: 4, salesUSD: nil)])
         #expect(!text.contains("Sales"))
         #expect(text.contains("Proceeds $4"))
-        #expect(text.contains("3 downloads"))
+        #expect(text.contains("3 dl"))
     }
 
     @Test func claimIsExclusiveForAReportDay() throws {
