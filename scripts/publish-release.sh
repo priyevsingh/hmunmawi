@@ -1,11 +1,41 @@
 #!/bin/bash
-# publish-release.sh <version> — wait for CI on main, then tag and publish.
+# publish-release.sh <version> [--announce|--no-announce] — wait for CI on main, then tag and publish.
 # Order: merge the release change with scripts/merge-pr.sh (sign-off + required checks green),
 # then scripts/release.sh, then this script. This script does not add commits to main
 # (main only moves through squash-merged pull requests).
 # Nothing is tagged or published unless the CI workflow on origin/main succeeds.
+# After CI is green, a GitHub Release is created from the matching CHANGELOG.md section.
+# A linked Announcements discussion is opened for a minor or major release (patch 0) and
+# for a feature patch (**Added**) when no Announcement was posted in the last 48 hours.
+# --announce / --no-announce override that. A failed Discussions check never blocks the release.
 set -euo pipefail
-VERSION="${1:?usage: scripts/publish-release.sh <version>}"
+
+usage() { echo "usage: scripts/publish-release.sh <version> [--announce|--no-announce]" >&2; exit 2; }
+VERSION=""
+ANNOUNCE_FLAG=""
+for arg in "$@"; do
+  case "$arg" in
+    --announce)
+      if [ -n "$ANNOUNCE_FLAG" ] && [ "$ANNOUNCE_FLAG" != --announce ]; then usage; fi
+      ANNOUNCE_FLAG="--announce"
+      ;;
+    --no-announce)
+      if [ -n "$ANNOUNCE_FLAG" ] && [ "$ANNOUNCE_FLAG" != --no-announce ]; then usage; fi
+      ANNOUNCE_FLAG="--no-announce"
+      ;;
+    --help|-h) usage ;;
+    -*)
+      echo "publish-release: unknown option: $arg" >&2
+      usage
+      ;;
+    *)
+      [ -z "$VERSION" ] || usage
+      VERSION="$arg"
+      ;;
+  esac
+done
+[ -n "$VERSION" ] || usage
+
 cd "$(dirname "$0")/.."
 ZIP="build/Hmunmawi-$VERSION.zip"
 [[ -f "$ZIP" ]] || { echo "Missing $ZIP: run scripts/release.sh first" >&2; exit 2; }
@@ -42,5 +72,31 @@ git tag -a "v$VERSION" -m "Hmunmawi $VERSION" "$SHA"
 git push origin "v$VERSION"
 ASSETS=("$ZIP")
 [[ -f build/feed/appcast.xml ]] && ASSETS+=(build/feed/appcast.xml)
-gh release create "v$VERSION" "${ASSETS[@]}" --title "Hmunmawi $VERSION" --notes "$NOTES" --verify-tag
+
+NOTES_FILE="$(mktemp)"
+trap 'rm -f "$NOTES_FILE"' EXIT
+printf '%s\n' "$NOTES" > "$NOTES_FILE"
+DECIDE_ARGS=(python3 scripts/release-announce.py decide "$VERSION" --notes-file "$NOTES_FILE")
+[[ -n "$ANNOUNCE_FLAG" ]] && DECIDE_ARGS+=("$ANNOUNCE_FLAG")
+set +e
+DECISION="$("${DECIDE_ARGS[@]}")"
+decide_status=$?
+set -e
+if [ "$decide_status" -ne 0 ] || [[ "$DECISION" != $'announce	'* && "$DECISION" != $'skip	'* ]]; then
+  echo "publish-release: announcement helper returned unexpected output; skipping Announcement so the release can proceed." >&2
+  DECISION=$'skip	skipped: cooldown check unavailable'
+fi
+ACTION="${DECISION%%$'\t'*}"
+REASON="${DECISION#*$'\t'}"
+if [ "$ACTION" = announce ]; then
+  echo "publish-release: will create an Announcement ($REASON)."
+else
+  echo "publish-release: will not create an Announcement ($REASON)."
+fi
+
+CREATE=(gh release create "v$VERSION" "${ASSETS[@]}" --title "Hmunmawi $VERSION" --notes "$NOTES" --verify-tag)
+if [ "$ACTION" = announce ]; then
+  CREATE+=(--discussion-category "Announcements")
+fi
+"${CREATE[@]}"
 echo "Published v$VERSION. CodeQL runs separately; check: gh run list --workflow codeql"
