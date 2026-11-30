@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.12 (build 182), 30 Nov 2026
+
+**Added**
+- **Official daily Units, Sales, Proceeds, and country alerts (`OfficialSalesReport`, `Sales`, `Rules`):** Parses gross Sales (`Customer Price × Units`) alongside Units, Proceeds, and per-app country counts from Apple's official daily App Store Connect reports using the same FX rules, adds a default iMessage and push rule with IST date headers and lock-screen-safe formatting, and coordinates a shared claim file so Hmunmawi and external scripts never double-alert the same day.
+
 ## 1.7.11 (build 181), 29 Nov 2026
 
 **Fixed**
