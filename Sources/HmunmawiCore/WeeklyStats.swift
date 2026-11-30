@@ -10,6 +10,8 @@ public struct WeeklyStats: Sendable, Equatable {
     }
     public let days: [String]                 // the 7 calendar days up to the newest report day, oldest first (fewer when the history is shorter) ("2026-10-27"…)
     public let earnedUSD: Double, earnedBeforeUSD: Double
+    /// Gross customer-billed sales for the week; nil when any day in the window has no sales_usd (older cached events).
+    public let salesUSD: Double?, salesBeforeUSD: Double?
     public let downloads: Double, downloadsBefore: Double
     public let dailyEarnedUSD: [Double]       // per day, same order as `days`
     public let dailyDownloads: [Double]
@@ -46,6 +48,11 @@ public struct WeeklyStats: Sendable, Equatable {
         func sum(_ set: Set<String>, _ field: String) -> Double {
             rows.filter { set.contains($0.payload[path: "day"]?.string ?? "") }.compactMap { $0.payload[path: field]?.number }.reduce(0, +)
         }
+        func optionalSum(_ set: Set<String>, _ field: String) -> Double? {
+            let subset = rows.filter { set.contains($0.payload[path: "day"]?.string ?? "") }
+            guard !set.isEmpty, !subset.isEmpty, subset.allSatisfy({ $0.payload[path: field]?.number != nil }) else { return nil }
+            return subset.compactMap { $0.payload[path: field]?.number }.reduce(0, +)
+        }
         func perDay(_ field: String) -> [Double] {
             days.map { d in rows.filter { $0.payload[path: "day"]?.string == d }.compactMap { $0.payload[path: field]?.number }.reduce(0, +) }
         }
@@ -74,6 +81,7 @@ public struct WeeklyStats: Sendable, Equatable {
         }()
         let atEnd = mrr.last { $0.day <= lastDay }, atStart = mrr.last { $0.day <= weekAgoDay }
         return WeeklyStats(days: days, earnedUSD: sum(week, "proceeds_usd"), earnedBeforeUSD: sum(before, "proceeds_usd"),
+                           salesUSD: optionalSum(week, "sales_usd"), salesBeforeUSD: before.isEmpty ? nil : optionalSum(before, "sales_usd"),
                            downloads: sum(week, "units"), downloadsBefore: sum(before, "units"),
                            dailyEarnedUSD: perDay("proceeds_usd"), dailyDownloads: perDay("units"), apps: apps,
                            mrrUSD: atEnd?.mrr, mrrWeekAgoUSD: atStart?.mrr, paying: atEnd?.active, payingWeekAgo: atStart?.active,

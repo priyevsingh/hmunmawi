@@ -282,6 +282,19 @@ final class AppModel {
             KeepAwake.shared.start()
             // The weekly digest rule is switched on once for you (Monday 9 am by iMessage); deleting it is respected.
             // Only once iMessage is set up (a new install without it adds the digest later from Automations; no text is sent before then).
+            if !UserDefaults.standard.bool(forKey: "HMOfficialSalesAlertAdded"), !freshInstall || config.plugins["imessage"]?.isEmpty == false || config.plugins["ntfy"]?.isEmpty == false {
+                if !config.rules.contains(where: { $0.id == "tpl-official-sales-day" }) {
+                    var actions = [RuleAction]()
+                    if config.plugins["imessage"]?.isEmpty == false { actions.append(RuleAction(action: "notify", resource: "imessage")) }
+                    if config.plugins["ntfy"]?.isEmpty == false { actions.append(RuleAction(action: "notify", resource: "ntfy")) }
+                    if actions.isEmpty { actions = [RuleAction(action: "notify", resource: "imessage")] }
+                    let r = Rule(id: "tpl-official-sales-day", name: "Official daily sales report", when: OfficialSalesReport.kind,
+                                 actions: actions, priority: 2, cooldownSeconds: 20 * 3600, approval: .auto, dryRun: false, enabled: true)
+                    config.rules.append(r)
+                    try? config.save(to: configURL)
+                }
+                UserDefaults.standard.set(true, forKey: "HMOfficialSalesAlertAdded")
+            }
             if !UserDefaults.standard.bool(forKey: "HMWeeklyDigestAdded"), !freshInstall || config.plugins["imessage"]?.isEmpty == false {
                 if !config.rules.contains(where: { $0.id == "tpl-weekly-digest" }) {
                     var r = RuleTemplates.notify("tpl-weekly-digest", "story.weekly", "imessage")
@@ -1240,6 +1253,7 @@ final class AppModel {
             .map { $0.formatted(.dateTime.day().month(.abbreviated)) }.joined(separator: "–")
         var lines = ["Your week (\(span))"]
         lines.append("Earned \(money(w.earnedUSD))\(change(w.earnedUSD, w.earnedBeforeUSD))")
+        if let sales = w.salesUSD { lines.append("Sales \(money(sales)) billed by customers\(w.salesBeforeUSD.map { change(sales, $0) } ?? "")") }
         if w.partial {
             let left = w.notConverted.sorted { $0.key < $1.key }.map { Money.text($0.value, $0.key, decimals: 0) }.joined(separator: ", ")
             lines.append("Partial: " + (left.isEmpty ? "some days were not fully read." : "\(left) paid in currencies with no exchange rate is not counted."))

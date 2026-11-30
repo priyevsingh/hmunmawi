@@ -151,7 +151,7 @@ final class ScriptedIMAP: IMAPTransport, @unchecked Sendable {
             StoredEvent(id: id, source: "x", kind: "revenue.daily", app: "Pocket Garden", payload: .object(["day": .string("2026-11-04"), "units": .number(units), "proceeds_usd": .number(usd)]), occurredAt: 1_793_900_000_000 + id)
         }
         let t = DataExport.table(.daily, events: [day(1, 3, 1.5), day(2, 4, 5.2)])
-        #expect(t.rows == [["2026-11-04", "Pocket Garden", "4", "5.20"]])
+        #expect(t.rows == [["2026-11-04", "Pocket Garden", "4", "", "5.20"]])
         #expect(DataExport.json(t).contains("\"downloads\" : 4") && DataExport.json(t).contains("\"proceeds_usd\" : 5.2"))
     }
 

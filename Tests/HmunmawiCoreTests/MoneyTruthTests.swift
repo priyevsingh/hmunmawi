@@ -196,7 +196,7 @@ import HmunmawiPluginKit
         #expect(SalesMath.migrateSchema(in: dir))
         #expect(!has("sales-day-2026-11-01.json") && !has("hm-sales-V1-2026-05-01") && !has("hm-sales-V2-2026-05-02"))
         #expect(has("cadence-other"))                                                    // nothing else is touched
-        #expect(try String(contentsOf: dir.appending(path: SalesMath.schemaFile), encoding: .utf8) == "2")
+        #expect(try String(contentsOf: dir.appending(path: SalesMath.schemaFile), encoding: .utf8) == "3")
         // New files written after the repair survive the next run.
         touch("sales-day-2026-11-02.json"); touch("hm-sales-V1-2026-05-03")
         #expect(!SalesMath.migrateSchema(in: dir))

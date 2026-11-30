@@ -60,6 +60,7 @@ public enum DemoData {
                 let units = Double(Int(base / 6) + (i * 5) % 7)
                 add("revenue.daily", app, hoursAgo: Double(days.count - i) * 24, .object([
                     "day": .string(d.formatted(dayFormat)), "units": .number(units),
+                    "sales_usd": .number((units * (app == "Pocket Garden" ? 2.0 : 1.3) * 100).rounded() / 100),
                     "proceeds_usd": .number((units * (app == "Pocket Garden" ? 1.4 : 0.9) * 100).rounded() / 100)]))
             }
             add("subscription.mrr", app, hoursAgo: 2, .object([

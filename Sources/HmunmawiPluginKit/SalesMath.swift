@@ -8,12 +8,17 @@ public enum SalesMath {
         public var name: String
         public var units: Double = 0
         public var proceedsUSD: Double = 0
+        /// Gross customer-billed sales in US dollars (`Customer Price × Units`, converted like proceeds). nil on days
+        /// cached before this was kept, or when the day was read without exchange rates.
+        public var salesUSD: Double? = nil
         /// First downloads per country ("US"); nil in days read before this was kept.
         public var countries: [String: Double]?
         /// Amounts in currencies with no exchange rate, per currency, in that currency (never guessed, never in `proceedsUSD`).
         public var notConverted: [String: Double]?
+        /// Gross customer-billed amounts in currencies with no exchange rate (never guessed, never in `salesUSD`).
+        public var notConvertedSales: [String: Double]?
         /// Amounts converted with the secondary source's rate (today's rate when the day was read, an estimate), per
-        /// currency in that currency. They ARE in `proceedsUSD`; the day says so.
+        /// currency in that currency. They ARE in `proceedsUSD` / `salesUSD`; the day says so.
         public var estimated: [String: Double]?
         /// What Apple pays per unit, in US dollars, for each "<product SKU>|<customer currency>" sold that day (units > 0,
         /// proceeds > 0): the net of one live purchase notification is looked up here. nil in days cached before this existed.
@@ -21,13 +26,15 @@ public enum SalesMath {
         /// Months in one billing period of each of those products ("7 Days" = 0.23, "1 Year" = 12), same keys; nil when
         /// the row names no period (a one-time purchase).
         public var unitMonths: [String: Double]?
-        public init(name: String, units: Double = 0, proceedsUSD: Double = 0, countries: [String: Double]? = nil,
-                    notConverted: [String: Double]? = nil, estimated: [String: Double]? = nil, unitProceeds: [String: Double]? = nil,
-                    unitMonths: [String: Double]? = nil) {
-            self.name = name; self.units = units; self.proceedsUSD = proceedsUSD; self.countries = countries
-            self.notConverted = notConverted; self.estimated = estimated; self.unitProceeds = unitProceeds; self.unitMonths = unitMonths
+        public init(name: String, units: Double = 0, proceedsUSD: Double = 0, salesUSD: Double? = nil,
+                    countries: [String: Double]? = nil, notConverted: [String: Double]? = nil,
+                    notConvertedSales: [String: Double]? = nil, estimated: [String: Double]? = nil,
+                    unitProceeds: [String: Double]? = nil, unitMonths: [String: Double]? = nil) {
+            self.name = name; self.units = units; self.proceedsUSD = proceedsUSD; self.salesUSD = salesUSD
+            self.countries = countries; self.notConverted = notConverted; self.notConvertedSales = notConvertedSales
+            self.estimated = estimated; self.unitProceeds = unitProceeds; self.unitMonths = unitMonths
         }
-        public var isPartial: Bool { !(notConverted ?? [:]).isEmpty }
+        public var isPartial: Bool { !(notConverted ?? [:]).isEmpty || !(notConvertedSales ?? [:]).isEmpty }
     }
 
     /// Totals per app ID for one day's rows. An amount in a currency with no rate is added to `notConverted`
@@ -53,6 +60,7 @@ public enum SalesMath {
             guard !key.isEmpty else { continue }
             let name = names[key] ?? shortName(isApp ? (row["Title"] ?? key) : key)
             var t = out[key] ?? Totals(name: name, countries: [:])
+            if rates != nil, t.salesUSD == nil { t.salesUSD = 0 }
             let units = Double(row["Units"] ?? "") ?? 0
             if type == "1" || type == "1F" || type == "1T" || type == "F1" {
                 t.units += units
@@ -60,21 +68,15 @@ public enum SalesMath {
                 if c.count == 2 { t.countries?[c, default: 0] += units }
             }
             if let rates {
-                let amount = units * (Double(row["Developer Proceeds"] ?? "") ?? 0)
-                let currency = (row["Currency of Proceeds"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
-                if currency.isEmpty || currency == "USD" {
-                    t.proceedsUSD += amount
-                } else if let rate = rates[currency], rate > 0 {
-                    t.proceedsUSD += amount / rate
-                    if estimated.contains(currency), amount != 0 {
-                        var e = t.estimated ?? [:]
-                        e[currency, default: 0] += amount
-                        t.estimated = e
-                    }
-                } else if amount != 0 {
-                    var n = t.notConverted ?? [:]
-                    n[currency, default: 0] += amount
-                    t.notConverted = n
+                applyConversion(units * (Double(row["Developer Proceeds"] ?? "") ?? 0),
+                                currency: row["Currency of Proceeds"] ?? "", rates: rates, estimated: estimated,
+                                intoUSD: &t.proceedsUSD, notConverted: &t.notConverted, estimatedAmounts: &t.estimated)
+                // Gross customer sales: Customer Price is in Customer Currency (not Currency of Proceeds).
+                if let price = Double(row["Customer Price"] ?? "") {
+                    var sales = t.salesUSD ?? 0
+                    applyConversion(units * price, currency: row["Customer Currency"] ?? "", rates: rates, estimated: estimated,
+                                    intoUSD: &sales, notConverted: &t.notConvertedSales, estimatedAmounts: &t.estimated)
+                    t.salesUSD = sales
                 }
             }
             // Per-unit net for the live estimate: only real sales (units and proceeds above 0), converted like the day.
@@ -147,10 +149,17 @@ public enum SalesMath {
         return out
     }
 
+    /// Gross customer-billed amounts left unconverted, over all apps of the day.
+    public static func notConvertedSales(in totals: [String: Totals]) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for t in totals.values { for (c, v) in t.notConvertedSales ?? [:] { out[c, default: 0] += v } }
+        return out
+    }
+
     /// A day is kept for good (cached on disk, backfill marked done) only when it was read WITH exchange rates and
-    /// every amount in it was converted. Anything else is read again next pass, never frozen as an undercount.
+    /// every amount in it was converted (proceeds and gross sales). Anything else is read again next pass, never frozen as an undercount.
     public static func mayKeep(rates: [String: Double]?, totals: [String: Totals]) -> Bool {
-        rates != nil && notConverted(in: totals).isEmpty
+        rates != nil && notConverted(in: totals).isEmpty && notConvertedSales(in: totals).isEmpty
     }
 
     /// Dedupe key of a day's event: a partial day gets its own key, so the complete re-read can still be stored later
@@ -168,6 +177,11 @@ public enum SalesMath {
             out["unconverted"] = .number(Double(n.count))
             out["not_converted"] = .object(n.mapValues { .number(($0 * 100).rounded() / 100) })
         }
+        if let n = t.notConvertedSales, !n.isEmpty {
+            out["partial"] = .bool(true)
+            out["unconverted_sales"] = .number(Double(n.count))
+            out["not_converted_sales"] = .object(n.mapValues { .number(($0 * 100).rounded() / 100) })
+        }
         // Converted, but at a current rate rather than the sale day's: said, never silent.
         if let e = t.estimated, !e.isEmpty { out["estimated_currencies"] = .array(e.keys.sorted().map { .string($0) }) }
         return out
@@ -175,7 +189,7 @@ public enum SalesMath {
 
     // MARK: one-time repair of days cached by the first schema
 
-    public static let schemaVersion = 2
+    public static let schemaVersion = 3
     public static let schemaFile = "hm-sales-schema"
 
     /// Days cached (and backfill days marked done) by schema 1 may hold a currency that had no rate as a permanent
@@ -202,4 +216,24 @@ public enum SalesMath {
 
     /// Exchange rates per US dollar with the dollar pegs added (never guessing a currency that has neither).
     public static func withPegs(_ rates: [String: Double]) -> [String: Double] { RateBook.perUSD(primary: rates, secondary: nil).rates }
+
+    /// Convert an amount in `currency` (units per 1 USD) into US dollars. A currency with no rate is never guessed.
+    static func applyConversion(_ amount: Double, currency: String, rates: [String: Double], estimated: Set<String>,
+                                intoUSD: inout Double, notConverted: inout [String: Double]?, estimatedAmounts: inout [String: Double]?) {
+        let code = currency.trimmingCharacters(in: .whitespaces).uppercased()
+        if code.isEmpty || code == "USD" {
+            intoUSD += amount
+        } else if let rate = rates[code], rate > 0 {
+            intoUSD += amount / rate
+            if estimated.contains(code), amount != 0 {
+                var e = estimatedAmounts ?? [:]
+                e[code, default: 0] += amount
+                estimatedAmounts = e
+            }
+        } else if amount != 0 {
+            var n = notConverted ?? [:]
+            n[code, default: 0] += amount
+            notConverted = n
+        }
+    }
 }

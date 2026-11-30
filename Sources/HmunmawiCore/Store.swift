@@ -129,7 +129,15 @@ public actor Store {
                 // Alerts are about now: an event that happened over 2 days ago (a backfill, a first connection,
                 // history fetched again) is stored and counted, but texts nobody. Other actions still queue.
                 let tooOld = event.occurredAt < t - Self.alertMaxAgeMillis
-                let actions = tooOld ? rule.actions.filter { $0.action != "notify" } : rule.actions
+                var actions = tooOld ? rule.actions.filter { $0.action != "notify" } : rule.actions
+                // Official daily report: one ntfy/iMessage per Pacific day, shared with the workspace poller.
+                if event.kind == OfficialSalesAlertClaim.kind, actions.contains(where: { $0.action == "notify" }),
+                   let day = event.payload[path: "day"]?.string,
+                   !OfficialSalesAlertClaim.claim(day: day, source: "hmunmawi") {
+                    try audit(actor: "rules", action: "rule.claimed_elsewhere", subject: "rule:\(rule.id)",
+                              detail: .object(["day": .string(day), "event": .number(Double(eventID))]))
+                    actions = actions.filter { $0.action != "notify" }
+                }
                 if actions.isEmpty {
                     try audit(actor: "rules", action: "rule.too_old", subject: "rule:\(rule.id)",
                               detail: .object(["event": .number(Double(eventID))]))
