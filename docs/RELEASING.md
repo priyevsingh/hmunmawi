@@ -55,6 +55,12 @@ and only then tags `v<version>` and publishes the GitHub release with the zip an
 matching CHANGELOG.md section). If CI fails or never starts, nothing is tagged or published. Never tag or run
 `gh release create` by hand before CI is green. CodeQL runs separately and slowly; check its alerts after.
 
+A linked GitHub Discussion in **Announcements** is opened automatically for a minor or major release (`x.y.0`)
+and for a patch whose CHANGELOG section has an `**Added**` heading, but only when no Announcement was posted in
+the last 48 hours. Fix-only patches stay on the Releases tab and the Sparkle feed. Pass `--announce` or
+`--no-announce` to override. If the Discussions lookup fails, the release is still published and the Announcement
+is skipped. The decision is made by `scripts/release-announce.py` (see `Tests/test_release_announce.py`).
+
 **Release notes, one source.** `Resources/WhatsNew.json` holds the user-facing notes, newest first (1-3 short items
 per version, each with an optional button: `settings:<pane>` or `page:<today|apps|log|automations>`). `release.sh`
 stops before building when the version has none; after notarizing it writes them with `scripts/release-notes.py html`
