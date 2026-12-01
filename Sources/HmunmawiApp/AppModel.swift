@@ -56,10 +56,10 @@ final class AppModel {
         let kinds = Set(events.map(\.kind)).filter { kind in
             kind.hasSuffix(".snapshot") || kind.hasPrefix("growth.") || kind.hasPrefix("money.")
                 || kind.hasSuffix(".series") || kind.hasSuffix(".changes") || kind.hasSuffix(".items")
-                || kind.hasSuffix(".months") || kind.hasPrefix("automation.") || kind.hasPrefix("store.") || kind == "outreach.due" || kind == "plan.step" || kind == "asc.access" || kind == "release.check" || kind == "asc.watch"
+                || kind.hasSuffix(".months") || kind.hasPrefix("automation.") || kind.hasPrefix("store.") || kind == "outreach.due" || kind == "outreach.listing" || kind == "outreach.listings" || kind == "plan.step" || kind == "asc.access" || kind == "release.check" || kind == "asc.watch"
         }
         // Lists (many items per app per day) keep the whole day; sections keep only the newest snapshot per app.
-        let lists: Set<String> = ["outreach.due", "plan.step"]
+        let lists: Set<String> = ["outreach.due", "outreach.listing", "plan.step"]
         var cache: [String: [StoredEvent]] = [:]
         for kind in kinds {
             // Lists keep the newest day as a whole; everything else keeps the newest per app (an app whose

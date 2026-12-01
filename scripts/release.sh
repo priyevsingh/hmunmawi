@@ -3,6 +3,10 @@
 # runtime, Apple's notary check, stapled ticket and a Gatekeeper (spctl) assessment. See docs/RELEASING.md.
 #   NOTARY_PROFILE=hmunmawi-notary scripts/release.sh
 #   NOTARY_ASC_CONFIG=~/path/config.toml scripts/release.sh
+# After this script succeeds, install the exact zip/app on the coordinating Mac and test it thoroughly
+# (changed screens, layout, wording, values vs source data, What's New, logs, connections, swift test).
+# Write build/mac-test-<version>.record. Do not run publish-release.sh until that record exists;
+# publish-release.sh will refuse without it. There is no override.
 set -euo pipefail
 root=${0:A:h:h}
 # Every release has its user-facing notes (Today's What's new card and the update window) before anything is built.

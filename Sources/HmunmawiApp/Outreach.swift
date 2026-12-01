@@ -116,6 +116,21 @@ enum Outreach {
         }
     }
 
+    /// Refreshes GitHub list PR rows in the connected outreach log (merged or closed). Runs inside the existing
+    /// Outreach replies job; no new LaunchAgent or model. Silent when the log or script is not configured.
+    static func refreshListingPRStatus() async {
+        guard let file else { return }
+        let script = URL(filePath: file)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "scripts/outreach_pr_status.py")
+        guard FileManager.default.fileExists(atPath: script.path) else { return }
+        let py = tool.flatMap { ArgLine.split($0).first }.flatMap { ScriptRunner.executable($0) }
+            ?? ScriptRunner.executable("/usr/bin/python3")
+        guard let exe = py else { return }
+        let folder = script.deletingLastPathComponent().deletingLastPathComponent().path
+        _ = await ScriptRunner.run(exe, args: [script.path, "--log", file], folder: folder, routine: "outreach", timeout: 90)
+    }
+
     /// Applies one change you tapped. Your own list is edited here; another tool's list through its own command.
     static func apply(_ item: OItem, status: String?, followUp: String?, markFollowedUp: Bool) async -> (ok: Bool, note: String) {
         if file != nil {

@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.15 (build 185), 1 Dec 2026
+
+**Changed**
+- **New-level insight titles now include the average and the latest figure (`InsightEngine.newLevel`):** A settled level reads as “averaging about 155, 162 today,” for every metric, including rolling-window measures.
+
+**Added**
+- **Directory listings stay visible with their status in Outreach and on the Log page:** The Listings & forms filter keeps submitted, merged, listed, and rejected rows (not only open submissions). The Log page shows the same list. GitHub list PR rows are refreshed by the existing Outreach replies job via `gh` (merged or closed), with no new LaunchAgent.
+- **Menu bar screenshots in the README:** A real Mac menu bar popover shot now sits near the top of the README, with matching directory images in `docs/images/`.
+- **Mac test before publish is enforced:** `publish-release.sh` refuses unless a signed-off `build/mac-test-<version>.record` matches the exact zip (version, build, sha256) after a thorough coordinating-Mac install and test. Documented in AGENTS.md, CLAUDE.md, `.cursor/rules`, CONTRIBUTING.md, and docs/RELEASING.md.
+
 ## 1.7.14 (build 184), 1 Dec 2026
 
 **Fixed**

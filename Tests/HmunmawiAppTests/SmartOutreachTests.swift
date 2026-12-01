@@ -295,4 +295,27 @@ import Testing
         #expect(StoryBoard.declaredScore(for: rating) > StoryBoard.declaredScore(for: drought))
         #expect(StoryBoard.declaredScore(for: drought) <= 0.5)
     }
+
+    @Test func listingsFilterKeepsHmunmawiStatusIncludingMergedAndListed() {
+        let submitted = OItem(id: "awesome-mac|Hmunmawi|directory", outlet: "awesome-mac", app: "Hmunmawi",
+                              type: "directory", status: "submitted", date: "2026-12-01")
+        let merged = OItem(id: "open-source-mac-os-apps|Hmunmawi|directory", outlet: "open-source-mac-os-apps",
+                           app: "Hmunmawi", type: "directory", status: "merged", date: "2026-12-01")
+        let listed = OItem(id: "MacMenuBar|Hmunmawi|directory", outlet: "MacMenuBar", app: "Hmunmawi",
+                           type: "directory", status: "listed", date: "2026-12-01")
+        let rejected = OItem(id: "MacPip|Hmunmawi|directory", outlet: "MacPip", app: "Hmunmawi",
+                             type: "directory", status: "rejected", date: "2026-12-01")
+        let pitch = OItem(id: "Blog|Body Vitals|press pitch", outlet: "Blog", app: "Body Vitals",
+                          type: "press pitch", status: "submitted", date: "2026-12-01", contact: "ed@blog.example")
+        let items = [submitted, merged, listed, rejected, pitch]
+        let listings = OutreachSheet.filterItems(items, side: Outreach.Side(), filter: .listings)
+        #expect(Set(listings.map(\.outlet)) == ["awesome-mac", "open-source-mac-os-apps", "MacMenuBar", "MacPip"])
+        #expect(Set(listings.map(\.status)) == ["submitted", "merged", "listed", "rejected"])
+        let success = OutreachSheet.filterItems(items, side: Outreach.Side(), filter: .replied)
+        #expect(Set(success.map(\.status)) == ["merged", "listed"])
+        let closed = OutreachSheet.filterItems(items, side: Outreach.Side(), filter: .noReply)
+        #expect(closed.map(\.outlet) == ["MacPip"])
+        let awaiting = OutreachSheet.filterItems(items, side: Outreach.Side(), filter: .awaiting)
+        #expect(awaiting.map(\.outlet) == ["Blog"])
+    }
 }

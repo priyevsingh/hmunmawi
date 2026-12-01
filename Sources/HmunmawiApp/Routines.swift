@@ -1334,6 +1334,7 @@ final class Routines {
 
     private func outreachReplies(_ r: MyRoutine, key: String) async -> (ok: Bool, note: String) {
         guard let model, let store = model.liveStore else { return (false, "The app isn't ready.") }
+        await Outreach.refreshListingPRStatus()
         let items = Outreach.items()
         let hasSubscribers = !ReleaseSubscribers.shared.book.subscribers.isEmpty
         guard !items.isEmpty || hasSubscribers else { return (true, "No outreach list yet.") }

@@ -180,6 +180,7 @@ public enum EventText {
         case "asc.webhook": return event.payload[path: "title"]?.string ?? "An App Store Connect update"
         case "mail.reply": return "Email: \(event.payload[path: "subject"]?.string ?? "new message")"
         case "outreach.due": return "Follow up with \(event.payload[path: "outlet"]?.string ?? "an outlet")"
+        case "outreach.listing": return "\(event.payload[path: "outlet"]?.string ?? "A listing") is \(event.payload[path: "status"]?.string ?? "submitted")"
         case "site.down": return "\(app) has pages down"
         case "disk.low": return "Disk space low on this Mac"
         case "analytics.daily_users":

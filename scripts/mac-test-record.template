@@ -1,0 +1,22 @@
+# Hmunmawi Mac test record (coordinating Mac only; do not commit).
+# Copy to build/mac-test-<version>.record after installing the exact signed
+# zip from release.sh and completing every check. Every listed check must be
+# "pass". Values shown in the app must be checked against source data.
+# There is no override: publish-release.sh refuses without this file matching
+# the zip's sha256, version, and build.
+version=
+build=
+zip_sha256=
+tested_at=
+launches=pass
+version_matches=pass
+changed_screens=pass
+layout=pass
+wording=pass
+values_accurate=pass
+whats_new=pass
+logs_clean=pass
+connections_green=pass
+swift_tests=pass
+
+Signed-off-by: Priye Singh <3119422+priyevsingh@users.noreply.github.com>

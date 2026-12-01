@@ -108,4 +108,20 @@ import Testing
         #expect(TodayBuilder.latestOutreach(empty).isEmpty)
         #expect(TodayBuilder.latestOutreach([ev(1, "outreach.due", morning, "X")]).count == 1)   // no marker: as before
     }
+
+    @Test func newestListingsBatchOnly() {
+        func ev(_ id: Int64, _ kind: String, _ at: Millis, _ outlet: String = "", status: String = "submitted") -> StoredEvent {
+            StoredEvent(id: id, source: "scriptfeed", kind: kind, app: "Hmunmawi",
+                        payload: .object(["outlet": .string(outlet), "status": .string(status)]), occurredAt: at)
+        }
+        let morning: Millis = 1_793_700_000_000, later = morning + 3_600_000
+        let events = [ev(1, "outreach.listing", morning, "Old"), ev(2, "outreach.listing", morning, "Stays", status: "submitted"),
+                      ev(3, "outreach.listings", morning),
+                      ev(4, "outreach.listing", later, "awesome-mac", status: "merged"), ev(5, "outreach.listings", later)]
+        #expect(TodayBuilder.latestListings(events).map { $0.payload[path: "outlet"]?.string } == ["awesome-mac"])
+        #expect(TodayBuilder.latestListings(events).first?.payload[path: "status"]?.string == "merged")
+        let empty = events.filter { $0.id != 4 }
+        #expect(TodayBuilder.latestListings(empty).isEmpty)
+        #expect(TodayBuilder.latestListings([ev(1, "outreach.listing", morning, "X")]).count == 1)
+    }
 }

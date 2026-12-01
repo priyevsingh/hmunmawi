@@ -1,8 +1,11 @@
 #!/bin/bash
 # publish-release.sh <version> [--announce|--no-announce] — wait for CI on main, then tag and publish.
 # Order: merge the release change with scripts/merge-pr.sh (sign-off + required checks green),
-# then scripts/release.sh, then this script. This script does not add commits to main
-# (main only moves through squash-merged pull requests).
+# then scripts/release.sh, then install that exact signed build on the coordinating Mac and
+# test it thoroughly (docs/RELEASING.md: Mac test before publish). This script refuses unless
+# build/mac-test-<version>.record is signed off and matches this zip's sha256, version and
+# build; there is no override. Only then does this script tag and publish. It does not add
+# commits to main (main only moves through squash-merged pull requests).
 # Nothing is tagged or published unless the CI workflow on origin/main succeeds.
 # After CI is green, a GitHub Release is created from the matching CHANGELOG.md section.
 # A linked Announcements discussion is opened for a minor or major release (patch 0) and
@@ -52,6 +55,10 @@ NOTES="$(awk -v v="$VERSION" 'index($0,"## "v)==1{f=1;next} f&&/^## /{exit} f' C
 
 # The zip about to be published must be signed with the same designated requirement as the previous release.
 scripts/check-designated-requirement.sh "$ZIP" || { echo "Signature differs from the previous release; not publishing" >&2; exit 4; }
+
+# Permanent Hmunmawi gate: the exact signed build must have been installed and thoroughly
+# tested on the coordinating Mac. No override.
+scripts/check-mac-test-record.sh "$VERSION" "$ZIP" || { echo "publish-release: Mac test record missing or does not match this zip; not publishing (docs/RELEASING.md)" >&2; exit 5; }
 
 git push origin main
 SHA="$(git rev-parse HEAD)"

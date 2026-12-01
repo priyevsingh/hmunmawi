@@ -49,7 +49,7 @@ public enum MetricExtractor {
     static func isMoney(_ field: String) -> Bool { moneyFields.contains(field) || field.hasSuffix("_usd") }
     /// Fields that only repeat another one (MRR at the customer price, tax included, moves with MRR): never a finding of their own.
     static let echoFields: Set<String> = ["mrr_gross_usd"]
-    static let ignoredKinds: Set<String> = ["routine.run", "routine.tell", "icon.snapshot", "outreach.due", "outreach.batch", "plan.step", "mail.reply", "disk.low",
+    static let ignoredKinds: Set<String> = ["routine.run", "routine.tell", "icon.snapshot", "outreach.due", "outreach.batch", "outreach.listing", "outreach.listings", "plan.step", "mail.reply", "disk.low",
                                             "attention.items", "revenue.family_shares", "section.snapshot",
                                             // The app's own bookkeeping (status checks, its story events, the daily
                                             // automation log), never business activity; counting story events would
@@ -385,15 +385,17 @@ public enum InsightEngine {
         guard abs(after - before) / max(abs(before), 1e-9) >= 0.15 else { return nil }
         let up = after > before
         let pct = before > 0 ? Int((((after - before) / abs(before)) * 100).rounded()) : nil
+        let last = pts.last!
         var f = finding(m, .newLevel, up: up, significance: min(1, abs(best.t) / 10),
                         title: {
                             let since = pts[best.i].day.formatted(.dateTime.day().month(.abbreviated))
+                            let latest = "\(fmt(last.value, m)) \(when(last.day))"
                             if let period = m.period {   // a rolling window read later: name the window, not the reading day
                                 if after.rounded() == 0 { return "No \(lower(m.name)) for \(period) (\(approx(fmt(before, m))) before)" }
-                                return "\(plainName(m.name)) \(up ? "up" : "down"): \(approx(fmtRate(after, m))) for \(period), \(up ? "from" : "down from") \(fmtRate(before, m))"
+                                return "\(plainName(m.name)) \(up ? "up" : "down"): averaging \(approx(fmtRate(after, m))) for \(period), \(latest), \(up ? "from" : "down from") \(fmtRate(before, m))"
                             }
                             if after.rounded() == 0 { return "No \(lower(m.name)) since \(since) (\(approx(fmt(before, m))) before)" }
-                            return "\(plainName(m.name)) \(up ? "up" : "down") since \(since): \(approx(fmtRate(after, m))) now, \(up ? "from" : "down from") \(fmtRate(before, m))"
+                            return "\(plainName(m.name)) \(up ? "up" : "down") since \(since): averaging \(approx(fmtRate(after, m))), \(latest), \(up ? "from" : "down from") \(fmtRate(before, m))"
                         }(),
                         evidence: "\(up ? "up" : "down") to \(fmt(after, m))",
                         why: "The days since \(pts[best.i].day.formatted(.dateTime.day().month(.abbreviated))) sit clearly apart from the days before, not a one-day blip.",
