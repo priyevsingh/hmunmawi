@@ -128,7 +128,13 @@ private struct GeneralSettings: View {
                         Text("Ads are suggested only above 1.5× this").font(.callout).foregroundStyle(.secondary)
                     }
                 }
-            } header: { Label("Next steps", systemImage: "lightbulb") }
+                ForEach(Suggestion.Kind.allCases, id: \.self) { kind in
+                    PlaybookModeRow(kind: kind)
+                }
+            } header: { Label("Next steps", systemImage: "lightbulb") } footer: {
+                Text("Auto means Hmunmawi starts the work itself. Anything sent to Apple waits for your yes in Needs your OK and is never submitted. Ads and prices stay advice.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             KeepAwakeSection()
             WordingSection()
             AlertsAndSafetySection(model: model)
@@ -1481,5 +1487,31 @@ private struct WallOfAppsBox: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { Text(plan) }
+    }
+}
+
+
+/// Auto or Ask me for one Next step kind. Ads and prices stay advice and cannot be switched to Auto-run.
+struct PlaybookModeRow: View {
+    let kind: Suggestion.Kind
+    @State private var mode: PlaybookMode
+
+    init(kind: Suggestion.Kind) {
+        self.kind = kind
+        _mode = State(initialValue: PlaybookMode.mode(for: kind))
+    }
+
+    var body: some View {
+        if PlaybookMode.isAdviceOnly(kind) {
+            LabeledContent(kind.settingsTitle) {
+                Text("Advice only").foregroundStyle(.secondary)
+            }
+        } else {
+            Picker(kind.settingsTitle, selection: $mode) {
+                Text("Auto").tag(PlaybookMode.auto)
+                Text("Ask me").tag(PlaybookMode.ask)
+            }
+            .onChange(of: mode) { _, v in PlaybookMode.set(v, for: kind) }
+        }
     }
 }

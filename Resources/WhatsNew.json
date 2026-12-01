@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.16",
+      "items": [
+        {
+          "title": "Listings open a detail view, and the full list expands",
+          "detail": "Click a listing on Log or in Outreach to see its status, dates and notes. Open the page or copy the link, including from the right-click menu. And N more expands the rest of the list.",
+          "action": "page:log"
+        },
+        {
+          "title": "Next steps run themselves and show what they are waiting on",
+          "detail": "Each Next step shows what has been done, what is planned, and what it is waiting on — a Mac job, a Claude Team limit, site PR checks, Google data lag, or your yes for Apple. Ads stay advice, and India store suggestions stay in English.",
+          "action": "page:log"
+        },
+        {
+          "title": "Auto or Ask me for each kind of Next step",
+          "detail": "Next steps start on Auto by default, including page titles and store drafts. Anything for Apple waits for your yes and is never submitted. You can switch a kind to Ask me in Settings.",
+          "action": "settings:general"
+        }
+      ]
+    },
+    {
       "version": "1.7.15",
       "items": [
         {

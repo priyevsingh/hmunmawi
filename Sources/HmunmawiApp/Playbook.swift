@@ -142,6 +142,15 @@ enum Playbook {
     }
 
     /// Countries where many people open the App Store page but few download: the page doesn't speak to them.
+
+    /// India stays English: never suggest Hindi or Indian-language screenshot or store localisation.
+    static func storePageAction(countryCode: String, countryName: String, app: String) -> String {
+        if countryCode.uppercased() == "IN" {
+            return "Create an English-only custom product page for India, or adjust the English subtitle or English screenshot order for \(app). India uses English; do not add Hindi or any Indian-language localisation."
+        }
+        return "Localise the first two screenshots and the subtitle for \(countryName), or add a custom product page for it."
+    }
+
     static func storePages(_ model: AppModel) -> [Suggestion] {
         model.snapshots("store.signals").flatMap { e -> [Suggestion] in
             let app = e.app ?? "Your app"
@@ -158,7 +167,7 @@ enum Playbook {
                     id: "store|\(app)|\(code)", kind: .storePage, app: app,
                     title: "\(country): \(Int(views)) opened \(app)'s page, \(Int(firsts)) downloaded",
                     why: "That's \(Int((rate * 100).rounded()))% against \(Int((overall * 100).rounded()))% everywhere else.",
-                    action: "Localise the first two screenshots and the subtitle for \(country), or add a custom product page for it.",
+                    action: storePageAction(countryCode: code, countryName: country, app: app),
                     score: min(1, views / 300), metric: rate, higherIsBetter: true)
             }
         }
@@ -334,9 +343,14 @@ final class PlaybookStore {
 struct NextSteps: View {
     let model: AppModel
     @State private var store = PlaybookStore.shared
+    @State private var actions = PlaybookActionStore.shared
     @State private var ai = AISettings.shared
     @State private var wording: [String: String] = [:]
     @State private var copiedBriefID: String?
+    @State private var doneItem: Suggestion?
+    @State private var doneChoice = "live"
+    @State private var doneDate = Date.now
+    @State private var doneNote = ""
 
     var body: some View {
         let list = Playbook.ranked(model)
@@ -359,15 +373,20 @@ struct NextSteps: View {
                     }
                 }
             }
-            // Keyed on the wording too, so new numbers get new AI wording (not last week's figures).
             .task(id: list.map { $0.id + $0.title }.joined() + "\(ai.ready)") {
                 wording = await AIWriter.reword(list)
                 measure()
+                await actions.refreshFromHub()
+                for s in list where PlaybookMode.mode(for: s.kind) == .auto {
+                    _ = await actions.startIfNeeded(s, model: model)
+                }
             }
+            .sheet(item: $doneItem) { s in doneSheet(s) }
         }
     }
 
-    private func row(_ s: Suggestion) -> some View {
+    @ViewBuilder private func row(_ s: Suggestion) -> some View {
+        let recorded = actions.action(for: s.id)
         HStack(alignment: .top, spacing: 12) {
             IconBadge(symbol: s.symbol, tint: s.tint, size: 30)
             VStack(alignment: .leading, spacing: 4) {
@@ -378,6 +397,15 @@ struct NextSteps: View {
                     Text(s.why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(s.action).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
+                Text(recorded?.phaseLabel ?? "Suggested")
+                    .font(.callout).foregroundStyle(.secondary)
+                Text(recorded?.timeline ?? "No activity recorded yet")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let wait = recorded?.waitLine, !wait.isEmpty {
+                    Text(wait).font(.callout).foregroundStyle(Brand.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
@@ -386,15 +414,61 @@ struct NextSteps: View {
                     NSPasteboard.general.setString(Playbook.taskBrief(for: s), forType: .string)
                     copiedBriefID = s.id
                 }.buttonStyle(.pill)
+                if PlaybookMode.mode(for: s.kind) == .ask && !PlaybookMode.isAdviceOnly(s.kind)
+                    && recorded == nil {
+                    Button("Do this") { Task { await PlaybookRunner.enqueueAsk(s, model: model) } }
+                        .buttonStyle(.pill)
+                }
                 Button("Not useful") { withAnimation(.smooth) { store.notUseful(s) } }.buttonStyle(.pill)
-                Button("Done") { withAnimation(.smooth) { store.done(s) } }.buttonStyle(.pillProminent)
+                Button("Done") { doneChoice = "live"; doneNote = ""; doneDate = .now; doneItem = s }
+                    .buttonStyle(.pillProminent)
             }
             .controlSize(.small)
-            .help("Done: it checks the number again in 14 days. Not useful: hides it for 30 days and shows fewer like it.")
+            .help("Done: only after the work was performed or planned. Not useful: hides it for 30 days and shows fewer like it.")
         }
     }
 
-    /// Today's value of every piece of advice that is waiting to be measured.
+    @ViewBuilder private func doneSheet(_ s: Suggestion) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("What did you do?").font(.title2.bold())
+            Text("Done is for work that was performed or planned. If nothing happened, close this.")
+                .font(.callout).foregroundStyle(.secondary)
+            Picker("What did you do?", selection: $doneChoice) {
+                Text("Already live").tag("live")
+                Text("Scheduled").tag("scheduled")
+                Text("I did this outside Hmunmawi").tag("outside")
+            }
+            .pickerStyle(.radioGroup)
+            if doneChoice == "scheduled" {
+                DatePicker("Planned for", selection: $doneDate, displayedComponents: .date)
+            }
+            if doneChoice == "outside" {
+                TextField("What did you do?", text: $doneNote, prompt: Text("A short note of what you did"), axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { doneItem = nil }.buttonStyle(.pill)
+                Button("Record") { recordDone(s) }
+                    .buttonStyle(.pillProminent)
+                    .disabled(doneChoice == "outside" && doneNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(22)
+        .frame(width: 480)
+    }
+
+    private func recordDone(_ s: Suggestion) {
+        let day = doneDate.formatted(.iso8601.year().month().day())
+        actions.recordManual(id: s.id, kind: s.kind, choice: doneChoice, date: doneChoice == "scheduled" ? day : nil, note: doneNote)
+        if doneChoice == "live" {
+            // Not verified live: the 14-day clock starts only after Hmunmawi confirms the change.
+        } else if doneChoice == "scheduled" {
+            // Planned; don't mark PlaybookStore done until it's verified live.
+        }
+        doneItem = nil
+    }
+
     private func measure() {
         var current = Playbook.searchMetrics(model)
         for s in Playbook.all(model) { if let m = s.metric { current[s.id] = m } }

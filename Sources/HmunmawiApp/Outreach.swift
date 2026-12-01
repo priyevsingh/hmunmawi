@@ -17,6 +17,9 @@ struct OItem: Identifiable, Hashable, Sendable {
     var url: String?
     var contact: String?
     var subject: String?
+    var notes: String? = nil
+    var source: String? = nil
+    var updated: String? = nil
 
     var isEmail: Bool { ["press pitch", "contact form"].contains(type.lowercased()) }
     var expectsReply: Bool { isEmail && !(contact ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -106,7 +109,8 @@ enum Outreach {
                              outlet: outlet, app: e["app"] as? String ?? "", type: e["channel_type"] as? String ?? "press pitch",
                              status: e["status"] as? String ?? "submitted", date: e["date"] as? String ?? "",
                              followUp: e["follow_up_due"] as? String, followedUpOn: followed ?? ((e["status_raw"] as? String) == "followed_up" ? "" : nil),
-                             url: e["url"] as? String, contact: e["contact"] as? String, subject: e["subject"] as? String)
+                             url: e["url"] as? String, contact: e["contact"] as? String, subject: e["subject"] as? String,
+                             notes: e["notes"] as? String, source: e["source"] as? String, updated: e["updated"] as? String)
             }
         }
         return Outreachfile.read().map { e in
@@ -118,6 +122,26 @@ enum Outreach {
 
     /// Refreshes GitHub list PR rows in the connected outreach log (merged or closed). Runs inside the existing
     /// Outreach replies job; no new LaunchAgent or model. Silent when the log or script is not configured.
+    /// Hub folder that holds the connected outreach log (`…/data/marketing/outreach_log.json` → repo root).
+    static var hubRoot: URL? {
+        file.map { URL(filePath: $0).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
+    }
+
+    /// Merge origin/main's outreach log into the local file by id (adds missing rows, keeps local edits). No commit.
+    /// Merge origin-only outreach rows into the local log. At most once every ten minutes, so refresh is not a git fetch loop.
+    static func syncFromOrigin() async {
+        let last = UserDefaults.standard.object(forKey: "HMOutreachLastOriginSync") as? Date
+        if let last, Date.now.timeIntervalSince(last) < 600 { return }
+        guard let file, let root = hubRoot else { return }
+        let script = root.appending(path: "scripts/outreach_sync.py")
+        guard FileManager.default.fileExists(atPath: script.path) else { return }
+        let py = tool.flatMap { ArgLine.split($0).first }.flatMap { ScriptRunner.executable($0) }
+            ?? ScriptRunner.executable("/usr/bin/python3")
+        guard let exe = py else { return }
+        UserDefaults.standard.set(Date.now, forKey: "HMOutreachLastOriginSync")
+        _ = await ScriptRunner.run(exe, args: [script.path, "sync", "--log", file], folder: root.path, routine: "outreach", timeout: 90)
+    }
+
     static func refreshListingPRStatus() async {
         guard let file else { return }
         let script = URL(filePath: file)

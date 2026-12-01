@@ -543,6 +543,8 @@ final class AppModel {
             refreshAgain = false
             await refreshOnce()
         } while refreshAgain
+        Task { await Outreach.syncFromOrigin() }
+        Task { await PlaybookActionStore.shared.refreshFromHub() }
     }
 
     private func refreshOnce() async {
@@ -1663,6 +1665,21 @@ final class AppModel {
                 "ok": .bool(true), "note": .string(String(res.note.prefix(500)))])) }
             return
         }
+        // Next step Ask-me start: run the step. Never used to submit to Apple.
+        if job.kind == "playbook.act" {
+            await PlaybookRunner.runApprovedAsk(job, model: self)
+            await act { try await $0.resolveApproved(job.id, ok: true, by: "you", detail: .object([
+                "ok": .bool(true), "note": .string("Started this Next step.")])) }
+            return
+        }
+        // App Store draft review: the owner said yes. The draft stays in PREPARE_FOR_SUBMISSION; never submit.
+        if job.kind == "playbook.asc-review" {
+            await act { try await $0.resolveApproved(job.id, ok: true, by: "you", detail: .object([
+                "ok": .bool(true), "submit": .bool(false),
+                "note": .string("You reviewed the App Store draft. Hmunmawi did not submit it.")])) }
+            await PlaybookActionStore.shared.refreshFromHub()
+            return
+        }
         // Proactive review reply approved by the owner: post publicly on App Store Connect.
         if job.kind == "review.reply", case .object(let p) = job.payload {
             let rid = p["review_id"]?.string ?? ""
@@ -1701,7 +1718,7 @@ final class AppModel {
 
     /// Critical actions that are NEVER approved by "Approve all non-critical" and always wait for individual owner review.
     nonisolated static func isCriticalWaiting(_ job: Job) -> Bool {
-        if job.kind == "outreach.send" || job.kind == "review.reply" || job.kind == "release.notify" || job.kind == "deal.pr" || job.kind == "deal.email" { return true }
+        if job.kind == "outreach.send" || job.kind == "review.reply" || job.kind == "release.notify" || job.kind == "deal.pr" || job.kind == "deal.email" || job.kind == "playbook.act" || job.kind == "playbook.asc-review" { return true }
         if job.kind == "asc.fix" {
             let fix = job.payload[path: "params.fix"]?.string ?? job.payload[path: "fix"]?.string ?? ""
             if fix == "submit" || fix == "review_reply" { return true }

@@ -298,6 +298,9 @@ private struct AccountFact: View {
 struct InboxPage: View {
     let model: AppModel
     @State private var showOutreach = false
+    @State private var showListing: OItem?
+    @State private var expandListings = false
+    @State private var expandFollowUps = false
 
     struct FollowUp: Identifiable { let id: String; let outlet: String; let app: String; let due: String; let late: Bool }
 
@@ -323,20 +326,26 @@ struct InboxPage: View {
             .filter { ProjectStore.shared.shows($0.app) }
     }
 
-    struct Listing: Identifiable { let id: String; let outlet: String; let app: String; let status: String }
-
     /// Directory and form listings with their status (submitted, merged, listed, rejected). From the connected
     /// outreach log when one is set; otherwise from "outreach.listing" events another tool sends.
-    static func listings(_ model: AppModel) -> [Listing] {
+    static func listings(_ model: AppModel) -> [OItem] {
         if Outreach.file != nil {
             return Outreach.items()
                 .filter { !$0.expectsReply && ProjectStore.shared.shows($0.app) }
                 .sorted { $0.date > $1.date }
-                .map { Listing(id: $0.id, outlet: $0.outlet, app: $0.app.replacingOccurrences(of: "+", with: " & "), status: $0.status) }
         }
         return TodayBuilder.latestListings(model.events)
-            .map { e in Listing(id: "\(e.id)", outlet: e.payload[path: "outlet"]?.string ?? "Listing",
-                                app: e.app ?? "", status: e.payload[path: "status"]?.string ?? "submitted") }
+            .map { e in
+                OItem(id: "\(e.id)", outlet: e.payload[path: "outlet"]?.string ?? "Listing",
+                      app: e.app ?? "", type: e.payload[path: "type"]?.string ?? e.payload[path: "channel_type"]?.string ?? "listing",
+                      status: e.payload[path: "status"]?.string ?? "submitted",
+                      date: e.payload[path: "date"]?.string ?? "",
+                      followUp: e.payload[path: "follow_up"]?.string ?? e.payload[path: "follow_up_due"]?.string,
+                      url: e.payload[path: "url"]?.string,
+                      contact: e.payload[path: "contact"]?.string, subject: e.payload[path: "subject"]?.string,
+                      notes: e.payload[path: "notes"]?.string, source: e.payload[path: "source"]?.string,
+                      updated: e.payload[path: "updated"]?.string)
+            }
             .filter { ProjectStore.shared.shows($0.app) }
     }
 
@@ -442,14 +451,20 @@ struct InboxPage: View {
                 VStack(alignment: .leading, spacing: 16) {
                 GlassPanel(title: "Outreach follow-ups", count: outreach.count, symbol: "megaphone.fill", tint: Brand.Category.users) {
                     if outreach.isEmpty { LogRow(title: "No follow-ups due") }
-                    ForEach(Array(outreach.prefix(12).enumerated()), id: \.element.id) { i, f in
+                    ForEach(Array((expandFollowUps ? outreach : Array(outreach.prefix(12))).enumerated()), id: \.element.id) { i, f in
                         if i > 0 { Divider() }
                         LogRow(title: f.outlet, detail: f.app,
                                trailing: "\(f.late ? "overdue since" : "due") \(Self.shortDate(f.due))",
                                trailingTint: f.late ? Brand.caution : Brand.secondaryText)
                     }
                     if outreach.count > 12 {
-                        Text("And \(outreach.count - 12) more").font(.callout).foregroundStyle(.secondary)
+                        Button(expandFollowUps ? "Show fewer follow-ups" : "And \(outreach.count - 12) more") {
+                            expandFollowUps.toggle()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(expandFollowUps ? "Show fewer follow-ups" : "Show all \(outreach.count) follow-ups")
                     }
                     let toLook = Outreach.newCount(Outreach.side().suggestions) { ProjectStore.shared.shows($0) }   // this project's only
                     Button(toLook > 0 ? "Open outreach · \(toLook) to look at" : "Open outreach") { showOutreach = true }
@@ -458,14 +473,21 @@ struct InboxPage: View {
                 .sheetFlow(isPresented: $showOutreach) { AnyView(OutreachSheet(model: model).buttonStyle(.pill)) }
                 GlassPanel(title: "Listings", count: listings.count, symbol: "list.bullet.rectangle", tint: Brand.Category.users) {
                     if listings.isEmpty { LogRow(title: "No directory listings yet") }
-                    ForEach(Array(listings.prefix(12).enumerated()), id: \.element.id) { i, row in
+                    ForEach(Array((expandListings ? listings : Array(listings.prefix(12))).enumerated()), id: \.element.id) { i, row in
                         if i > 0 { Divider() }
-                        LogRow(title: row.outlet, detail: row.app, trailing: row.status)
+                        ListingRow(item: row) { showListing = row }
                     }
                     if listings.count > 12 {
-                        Text("And \(listings.count - 12) more").font(.callout).foregroundStyle(.secondary)
+                        Button(expandListings ? "Show fewer listings" : "And \(listings.count - 12) more") {
+                            expandListings.toggle()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(expandListings ? "Show fewer listings" : "Show all \(listings.count) listings")
                     }
                 }
+                .sheet(item: $showListing) { item in ListingDetail(item: item).buttonStyle(.pill) }
                 }
             } right: {
                 GlassPanel(title: "Mail replies", count: mail.count, symbol: "envelope.fill", tint: Brand.Category.web) {
