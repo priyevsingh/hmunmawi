@@ -37,4 +37,13 @@ import HmunmawiProtocol
             }
         }
     }
+
+    @Test func officialSalesReportKindIsDeclared() throws {
+        let data = try Data(contentsOf: root.appending(path: "AddOns/appstoreconnect/manifest.json"))
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
+        #expect(manifest.mayEmit("revenue.daily"))
+        #expect(manifest.mayEmit(OfficialSalesReport.kind),
+                "Apple's official daily report event must be in emits, or the core drops it and the ntfy/iMessage rule never fires")
+    }
 }
+
