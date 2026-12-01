@@ -625,11 +625,34 @@ final class AppModel {
             await postWeeklyDigest()
             let rules = config.rules + DemoData.rules
             var actions: [WaitingAction] = []
+            var retiredStoreReviews: [Job] = []
+            var duplicateShield: [Job] = []
+            var seenShield: Set<String> = []
             for job in try await store.jobs(in: .waitingApproval) {
+                if job.kind == "playbook.asc-review" {
+                    retiredStoreReviews.append(job)
+                    continue
+                }
+                if job.kind == "agent.request",
+                   job.payload[path: "command"]?.string == "shield-fix" {
+                    let vid = job.payload[path: "args.version_id"]?.string ?? ""
+                    let item = job.payload[path: "args.item"]?.string ?? ""
+                    let key = "\(vid)|\(item)"
+                    if !vid.isEmpty, !item.isEmpty, seenShield.contains(key) {
+                        duplicateShield.append(job)
+                        continue
+                    }
+                    if !vid.isEmpty, !item.isEmpty { seenShield.insert(key) }
+                }
                 let event: StoredEvent? = if let id = job.eventID { try await store.event(id) } else { nil }
                 let ruleName = rules.first { $0.id == job.ruleID }?.name
                 actions.append(WaitingAction(job: job, title: JobText.title(job),
                                              detail: JobText.detail(job, event: event, ruleName: ruleName)))
+            }
+            if !isDemo {
+                for job in retiredStoreReviews + duplicateShield {
+                    try? await store.skip(job.id, by: "playbook")
+                }
             }
             // Assigned only when something differs: every assignment redraws the screens that read it, and this
             // runs every 20 s.
@@ -1672,12 +1695,9 @@ final class AppModel {
                 "ok": .bool(true), "note": .string("Started this Next step.")])) }
             return
         }
-        // App Store draft review: the owner said yes. The draft stays in PREPARE_FOR_SUBMISSION; never submit.
+        // Retired store-review jobs: skip only. Hmunmawi never writes to or submits in App Store Connect.
         if job.kind == "playbook.asc-review" {
-            await act { try await $0.resolveApproved(job.id, ok: true, by: "you", detail: .object([
-                "ok": .bool(true), "submit": .bool(false),
-                "note": .string("You reviewed the App Store draft. Hmunmawi did not submit it.")])) }
-            await PlaybookActionStore.shared.refreshFromHub()
+            await skip(job)
             return
         }
         // Proactive review reply approved by the owner: post publicly on App Store Connect.
@@ -1718,7 +1738,7 @@ final class AppModel {
 
     /// Critical actions that are NEVER approved by "Approve all non-critical" and always wait for individual owner review.
     nonisolated static func isCriticalWaiting(_ job: Job) -> Bool {
-        if job.kind == "outreach.send" || job.kind == "review.reply" || job.kind == "release.notify" || job.kind == "deal.pr" || job.kind == "deal.email" || job.kind == "playbook.act" || job.kind == "playbook.asc-review" { return true }
+        if job.kind == "outreach.send" || job.kind == "review.reply" || job.kind == "release.notify" || job.kind == "deal.pr" || job.kind == "deal.email" || job.kind == "playbook.act" { return true }
         if job.kind == "asc.fix" {
             let fix = job.payload[path: "params.fix"]?.string ?? job.payload[path: "fix"]?.string ?? ""
             if fix == "submit" || fix == "review_reply" { return true }

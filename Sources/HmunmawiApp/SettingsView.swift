@@ -132,7 +132,7 @@ private struct GeneralSettings: View {
                     PlaybookModeRow(kind: kind)
                 }
             } header: { Label("Next steps", systemImage: "lightbulb") } footer: {
-                Text("Auto means Hmunmawi starts the work itself. Anything sent to Apple waits for your yes in Needs your OK and is never submitted. Ads and prices stay advice.")
+                Text("Auto means Hmunmawi starts the work itself. Store-page Next steps, ads and prices stay advice. Store suggestions are not written to App Store Connect and have no Approve flow.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             KeepAwakeSection()

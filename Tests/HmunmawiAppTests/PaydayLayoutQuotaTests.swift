@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import HmunmawiCore
 @testable import HmunmawiApp
 
 @Suite struct PaydayLayoutQuotaTests {
@@ -54,7 +55,7 @@ import Testing
 
     @Test func claudeTeamUsesTheWeeklyResetWhenTheFileListsWindows() {
         let now = Date(timeIntervalSince1970: 1_795_963_399)
-        let weekReset = 1_796_292_600.0                          // Thu 3 Dec 2026, 15:30 IST
+        let weekReset = 1_796_292_000.0                          // Thu 3 Dec 2026, 15:30 IST
         let root: [String: Any] = [
             "used": 22,
             "resets_at": 1_795_975_140,
@@ -71,7 +72,9 @@ import Testing
         #expect(r.detail == "Team · week")
         let line = UsageWatch.providerPauseLine([r], now: now) ?? ""
         #expect(line.contains("weekly limit reached"))
-        #expect(line.contains("wait until"))
+        #expect(line.contains("wait until Thu 3 Dec 15:30 IST"))
+        #expect(AIPolicyDisplay.formatResetIST(epoch: 1_796_291_940) == "Thu 3 Dec 15:29 IST")
+        #expect(AIPolicyDisplay.formatResetIST(epoch: 1_796_292_000) == "Thu 3 Dec 15:30 IST")
     }
 
     @Test func aStaleWeeklyHundredInAnOldFileIsNotTreatedAsALiveLimit() {

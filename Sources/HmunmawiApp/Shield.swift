@@ -391,6 +391,7 @@ private struct SubmitRow: View {
                 if waiting {
                     Label("With Apple now. Fingers crossed, toes too.", systemImage: "paperplane.fill").foregroundStyle(.secondary)
                 } else {
+                    // First tap only opens the confirmation dialog; shieldFix(submit) runs from that dialog, never here.
                     Button { confirm = true } label: { Label(busy ? "Sort it for me: Submitting" : "Sort it for me: Submit for Review", systemImage: "sparkles") }
                         .buttonStyle(.pillProminent).disabled(!ready || busy)
                         .help(ready ? "Hmunmawi submits this version after you confirm" : "Clear the blockers above first")
@@ -618,6 +619,7 @@ enum ShieldPrep {
         var prepared = Set(d.stringArray(forKey: preparedKey) ?? [])
         let releaseSnapshots = model.snapshots("release.snapshot")
         var added = 0
+        var enqueued = Set<String>()
         for snap in model.snapshots("release.check") {
             let report = snap.payload
             let state = report[path: "state"]?.string ?? ""
@@ -628,13 +630,15 @@ enum ShieldPrep {
             let checklist = ShieldChecklist.build(report: report, fixedIDs: fixed)
             let targetBuild = validBuild(in: releaseSnapshots, versionID: vid)
             for item in checklist.reversibleIDs {
-                let already = model.waiting.contains {
+                let key = "\(vid)|\(item)"
+                let already = enqueued.contains(key) || model.waiting.contains {
                     $0.job.kind == "agent.request"
                         && $0.job.payload[path: "command"]?.string == "shield-fix"
                         && $0.job.payload[path: "args.version_id"]?.string == vid
                         && $0.job.payload[path: "args.item"]?.string == item
                 }
                 if already { continue }
+                enqueued.insert(key)
                 _ = await model.parkAgentRequest(
                     command: "shield-fix",
                     args: ["app": app, "item": item, "version_id": vid],

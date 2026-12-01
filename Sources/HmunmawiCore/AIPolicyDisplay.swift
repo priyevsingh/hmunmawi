@@ -126,16 +126,26 @@ public enum AIPolicyDisplay {
         epoch > 4_000_000_000 // ~2096; policy uses large sentinel for indefinite
     }
 
+    /// One reset-time format used everywhere: "Thu 3 Dec 15:29 IST".
+    public static let displayTimeZone = TimeZone(identifier: "Asia/Kolkata")!
+
+    public static func formatResetIST(_ date: Date) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = displayTimeZone
+        let c = cal.dateComponents([.weekday, .day, .month, .hour, .minute], from: date)
+        let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        let wd = days[((c.weekday ?? 1) - 1 + 7) % 7]
+        let mon = months[max(0, min(11, (c.month ?? 1) - 1))]
+        return String(format: "%@ %d %@ %02d:%02d IST", wd, c.day ?? 0, mon, c.hour ?? 0, c.minute ?? 0)
+    }
+
+    public static func formatResetIST(epoch: Int) -> String {
+        formatResetIST(Date(timeIntervalSince1970: TimeInterval(epoch)))
+    }
+
     public static func formatUntil(_ epoch: Int, now: Date = .now, calendar: Calendar = .current) -> String {
-        let date = Date(timeIntervalSince1970: TimeInterval(epoch))
-        let fmt = DateFormatter()
-        fmt.calendar = calendar
-        fmt.timeZone = calendar.timeZone
-        fmt.locale = .current
-        fmt.dateStyle = .full
-        fmt.timeStyle = .short
-        if calendar.isDate(date, inSameDayAs: now) { fmt.doesRelativeDateFormatting = true }
-        return fmt.string(from: date)
+        formatResetIST(epoch: epoch)
     }
 
     private static func explain(_ r: Reason, now: Date, calendar: Calendar) -> String {

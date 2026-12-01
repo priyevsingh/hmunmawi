@@ -1,7 +1,8 @@
 import Foundation
 import HmunmawiCore
 
-/// Auto or Ask me, per Next step kind. Default is Auto. Ads and prices stay advice even on Auto.
+/// Auto or Ask me, per Next step kind. Default is Auto.
+/// Store pages, ads and prices stay advice even on Auto.
 enum PlaybookMode: String, CaseIterable, Sendable {
     case auto, ask
 
@@ -19,8 +20,9 @@ enum PlaybookMode: String, CaseIterable, Sendable {
     }
 
     /// Kinds Hmunmawi will never execute (advice only), even when the setting is Auto.
+    /// Store pages are included: Hmunmawi never drafts or writes in App Store Connect.
     static func isAdviceOnly(_ kind: Suggestion.Kind) -> Bool {
-        kind == .ads || kind == .countryPrice
+        kind == .ads || kind == .countryPrice || kind == .storePage
     }
 }
 
@@ -111,31 +113,44 @@ struct PlaybookAction: Equatable, Sendable {
         guard let wait, let w = PlaybookWait(rawValue: wait) else { return deferred }
         return w.line(until: waitUntil ?? deferred)
     }
+
+    /// What has been done, without waiters (the current waiter is `waitLine` only).
+    var activityLine: String {
+        PlaybookTimeline.activity(events: activity)
+    }
 }
 
 enum PlaybookTimeline {
-    /// One honest activity line. Empty records stay "No activity recorded yet"; nothing is invented.
+    /// What was done, without waiters. Empty records stay "No activity recorded yet".
+    static func activity(events: [PlaybookEvent]) -> String {
+        var parts: [String] = []
+        for ev in events {
+            var bit = ev.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isWaiterOnly(bit) { continue }
+            if let pr = ev.pr, !pr.isEmpty, !bit.contains("#\(pr)") {
+                bit = bit.isEmpty ? "PR #\(pr)" : "\(bit) · PR #\(pr)"
+            }
+            if !bit.isEmpty { parts.append(bit) }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func isWaiterOnly(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("Waiting on ")
+            || t.hasPrefix("Claude Team weekly limit")
+            || t.hasPrefix("Claude Team session")
+            || t.hasPrefix("Claude Team limit")
+    }
+
+    /// One honest activity line. Waiters are not included; the current waiter is shown separately.
     static func line(phase: String?, plannedDate: String?, events: [PlaybookEvent]) -> String {
         var parts: [String] = []
         if phase == "planned", let d = plannedDate, !d.isEmpty {
             parts.append("Planned for \(shortDate(d))")
         }
-        for ev in events {
-            var bit = ev.text
-            if let clock = shortDateTime(ev.at), !bit.contains(clock) {
-                bit = bit.isEmpty ? clock : "\(bit) \(clock)"
-            }
-            if let pr = ev.pr, !pr.isEmpty, !bit.contains("#\(pr)") {
-                bit = bit.isEmpty ? "PR #\(pr)" : "\(bit) · PR #\(pr)"
-            }
-            if let wait = ev.wait, let w = PlaybookWait(rawValue: wait) {
-                let label = ev.waitLabel ?? w.line(until: ev.until)
-                let named = ev.until == nil ? (ev.waitLabel ?? w.label) : w.line(until: ev.until)
-                let use = ev.waitLabel != nil && ev.until == nil ? label : named
-                if !bit.contains(use) { bit = bit.isEmpty ? use : "\(bit) · \(use)" }
-            }
-            if !bit.isEmpty { parts.append(bit) }
-        }
+        let done = activity(events: events)
+        if !done.isEmpty { parts.append(done) }
         if phase == "verified" { parts.append("Done (verified live)") }
         return parts.isEmpty ? "No activity recorded yet" : parts.joined(separator: " · ")
     }
@@ -223,13 +238,33 @@ final class PlaybookActionStore {
     }
 
     func refreshFromHub() async {
-        guard let result = await PlaybookRunner.status() else { return }
+        guard let result = await PlaybookRunner.status() else {
+            downgradeStoreAdvice()
+            return
+        }
         for item in result {
             actions[item.id] = item
         }
+        downgradeStoreAdvice()
     }
 
-    /// Start work for Auto steps that have not been started. Returns a store-page draft that still needs your yes.
+    /// Store-page steps stay suggestions. Never leave a leftover Needs-your-OK draft state in the UI.
+    func downgradeStoreAdvice() {
+        for (id, action) in actions where action.kind == Suggestion.Kind.storePage.rawValue {
+            if action.phase == PlaybookPhase.advice.rawValue, !action.needsOK, (action.wait ?? "").isEmpty {
+                continue
+            }
+            var a = action
+            a.phase = PlaybookPhase.advice.rawValue
+            a.needsOK = false
+            a.submitted = false
+            a.wait = nil
+            a.waitUntil = nil
+            actions[id] = a
+        }
+    }
+
+    /// Start work for Auto steps that have not been started. Store pages are advice only and are not started.
     func startIfNeeded(_ suggestion: Suggestion, model: AppModel) async -> PlaybookAction? {
         if PlaybookMode.isAdviceOnly(suggestion.kind) { return nil }
         if PlaybookMode.mode(for: suggestion.kind) != .auto { return nil }
@@ -240,9 +275,6 @@ final class PlaybookActionStore {
         started.insert(suggestion.id)
         let result = await PlaybookRunner.run(suggestion, mode: .auto, dryRun: false)
         if let result { actions[suggestion.id] = result }
-        if result?.needsOK == true, result?.submitted == false {
-            await PlaybookRunner.enqueueAppleReview(result!, suggestion: suggestion, model: model)
-        }
         return result
     }
 }
@@ -288,6 +320,9 @@ enum PlaybookRunner {
 
     /// Parks a planned App Store change in Log → Needs your OK. Approving records your yes; nothing is written to or submitted to Apple.
     @MainActor static func enqueueAppleReview(_ action: PlaybookAction, suggestion: Suggestion, model: AppModel) async {
+        // Store steps are advice only. Never enqueue a Needs your OK App Store job.
+        return
+
         guard !model.isDemo, let store = model.liveStore else { return }
         let fallback = "Local English-only plan only. It has not been written to App Store Connect. Hmunmawi will not submit it."
         let payload: JSONValue = .object([
@@ -310,9 +345,6 @@ enum PlaybookRunner {
                            why: "", action: job.payload[path: "action"]?.string ?? "", score: 0, metric: nil, higherIsBetter: true)
         let result = await run(s, mode: .auto, dryRun: false)
         if let result { PlaybookActionStore.shared.apply(result) }
-        if result?.needsOK == true, result?.submitted == false {
-            await enqueueAppleReview(result!, suggestion: s, model: model)
-        }
     }
 
     @MainActor static func enqueueAsk(_ suggestion: Suggestion, model: AppModel) async {
