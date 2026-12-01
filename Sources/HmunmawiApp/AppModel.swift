@@ -212,6 +212,14 @@ final class AppModel {
         // The dashboard and Settings both call this at launch; only the first one starts things.
         guard !loadStarted else { return }
         loadStarted = true
+        // Public builds: boot out and remove any user LaunchAgent whose program is gone
+        // (including a leftover keychain-watch from an older owner/build copy).
+        Task.detached(priority: .utility) {
+            let cleaned = StaleLaunchAgents.cleanUserAgentsIfNeeded()
+            if !cleaned.isEmpty {
+                Self.logStartup("removed stale LaunchAgents with missing programs: \(cleaned.joined(separator: ", "))")
+            }
+        }
         do {
             let addOnsDir = supportDirectory.appending(path: "Add-ons", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: addOnsDir, withIntermediateDirectories: true)
