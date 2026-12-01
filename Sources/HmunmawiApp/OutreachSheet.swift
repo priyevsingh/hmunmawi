@@ -112,6 +112,8 @@ struct OutreachSheet: View {
                             }
                         } label: { itemRow(i) }
                         .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                         .contextMenu { if filter == .listings { copyLinkMenu(for: i) } }
                         if n < shown.count - 1 { Divider() }
                     }
@@ -343,7 +345,9 @@ struct OutreachSheet: View {
             }
             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 7).contentShape(Rectangle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 7)
+        .contentShape(Rectangle())
     }
 }
 

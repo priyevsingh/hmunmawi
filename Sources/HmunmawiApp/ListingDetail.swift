@@ -140,7 +140,10 @@ struct ListingRow: View {
             }
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the listing detail")
         .contextMenu { copyLinkMenu(for: item) }
     }
 }
