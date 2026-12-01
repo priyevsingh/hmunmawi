@@ -92,8 +92,12 @@ Always use `git commit -s` (the `-s` adds the line). Pull requests without it ca
    except through a pull request. The maintainer merges with `scripts/merge-pr.sh <number>`, which checks sign-off
    and waits for those required checks before merging.
 4. **Releases** are built, signed and notarized by the maintainer on their own Mac (the signing certificate never
-   goes to GitHub). The order is: merge with `scripts/merge-pr.sh`, then `scripts/release.sh`, then
-   `scripts/publish-release.sh`. See [docs/RELEASING.md](docs/RELEASING.md).
+   goes to GitHub). The order is: merge with `scripts/merge-pr.sh`, then `scripts/release.sh`, then install that
+   exact signed build on the coordinating Mac and test it thoroughly (changed screens and flows via Accessibility;
+   layout, wording, values vs source data; What's New; logs; connections; `swift test`), write
+   `build/mac-test-<version>.record`, then `scripts/publish-release.sh`. That script refuses unless the record
+   is signed off and matches the zip; there is no override. This is a Hmunmawi-only rule and applies to every
+   agent. See [docs/RELEASING.md](docs/RELEASING.md).
 
 Run the same checks before you push: `swift test`, and for the worker `cd Tests/Worker && npm ci && npm test`.
 

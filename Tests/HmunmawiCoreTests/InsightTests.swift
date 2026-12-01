@@ -3,12 +3,16 @@ import Testing
 @testable import HmunmawiCore
 
 @Suite struct InsightTests {
-    func metric(_ values: [Double], count: Bool = false, better: Metric.Better? = .up) -> Metric {
+    func metric(_ values: [Double], count: Bool = false, better: Metric.Better? = .up, name: String = "Sales",
+                perDay: Bool = false, period: String? = nil) -> Metric {
         let today = Calendar.current.startOfDay(for: .now)
         let pts = values.enumerated().map { i, v in
             (Calendar.current.date(byAdding: .day, value: i - values.count + 1, to: today)!, v)
         }
-        return Metric(key: "m", name: "Sales", app: "App", better: better, isCount: count, isMoney: false, points: pts)
+        var m = Metric(key: "m", name: name, app: "App", better: better, isCount: count, isMoney: false, points: pts)
+        m.perDay = perDay
+        m.period = period
+        return m
     }
 
     @Test func smallCountNoiseIsNotFlagged() {
@@ -37,6 +41,29 @@ import Testing
         let m = metric([10, 11, 9, 10, 10, 11, 9, 10, 20, 21, 19, 20, 21, 20, 19, 21])
         #expect(InsightEngine.newLevel(m)?.lane == .win)
     }
+
+    /// A settled level names the average and the latest figure, e.g. "averaging about 155, 162 today".
+    @Test func newLevelTitleNamesTheAverageAndLatest() throws {
+        let prior = Array(repeating: 130.0, count: 10)
+        let now = [154.0, 156, 155, 154, 157, 155, 158, 154, 160, 162]
+        let m = metric(prior + now, name: "X followers")
+        let title = try #require(InsightEngine.newLevel(m)?.title)
+        #expect(title.contains("averaging about "), "title was: \(title)")
+        #expect(title.contains(", 162 today,"), "title was: \(title)")
+        #expect(title.contains("from 130"), "title was: \(title)")
+    }
+
+    @Test func newLevelPeriodTitleIncludesAverageAndLatest() throws {
+        let prior = Array(repeating: 2000.0, count: 10)
+        let now = [2300.0, 2310, 2290, 2320, 2300, 2340, 2310, 2330, 2350, 2360]
+        let m = metric(prior + now, name: "Site impressions", period: "1–7 Nov")
+        let title = try #require(InsightEngine.newLevel(m)?.title)
+        #expect(title.contains("averaging about "), "title was: \(title)")
+        #expect(title.contains("for 1–7 Nov"), "title was: \(title)")
+        #expect(title.contains(", 2,360 today,"), "title was: \(title)")
+        #expect(!title.contains("since"), "title was: \(title)")
+    }
+
 
     @Test func steadyTrendIsFound() {
         let m = metric((0..<20).map { Double($0) + (($0 % 3 == 0) ? 0.5 : 0) })

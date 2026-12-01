@@ -125,6 +125,7 @@ enum EventStyle {
         case "disk.low": ("internaldrive", Brand.caution)
         case "mail.reply": ("envelope.fill", .secondary)
         case "outreach.due": ("megaphone.fill", .secondary)
+        case "outreach.listing": ("list.bullet.rectangle", .secondary)
         case "plan.step": ("doc.text.magnifyingglass", .secondary)
         default: ("circle.fill", .secondary)
         }
@@ -322,9 +323,27 @@ struct InboxPage: View {
             .filter { ProjectStore.shared.shows($0.app) }
     }
 
+    struct Listing: Identifiable { let id: String; let outlet: String; let app: String; let status: String }
+
+    /// Directory and form listings with their status (submitted, merged, listed, rejected). From the connected
+    /// outreach log when one is set; otherwise from "outreach.listing" events another tool sends.
+    static func listings(_ model: AppModel) -> [Listing] {
+        if Outreach.file != nil {
+            return Outreach.items()
+                .filter { !$0.expectsReply && ProjectStore.shared.shows($0.app) }
+                .sorted { $0.date > $1.date }
+                .map { Listing(id: $0.id, outlet: $0.outlet, app: $0.app.replacingOccurrences(of: "+", with: " & "), status: $0.status) }
+        }
+        return TodayBuilder.latestListings(model.events)
+            .map { e in Listing(id: "\(e.id)", outlet: e.payload[path: "outlet"]?.string ?? "Listing",
+                                app: e.app ?? "", status: e.payload[path: "status"]?.string ?? "submitted") }
+            .filter { ProjectStore.shared.shows($0.app) }
+    }
+
     var body: some View {
         let mail = model.events.filter { $0.kind == "mail.reply" }
         let outreach = Self.followUps(model)
+        let listings = Self.listings(model)
         let overdue = outreach.filter(\.late).count
         let steps = Self.planned(PlanFreshness.current(TodayBuilder.latestSnapshot(model.events, kind: "plan.step"), liveVersions: PlanFreshness.liveVersions(model.events)))
 
@@ -420,6 +439,7 @@ struct InboxPage: View {
                 }
             }
             TwoColumns {
+                VStack(alignment: .leading, spacing: 16) {
                 GlassPanel(title: "Outreach follow-ups", count: outreach.count, symbol: "megaphone.fill", tint: Brand.Category.users) {
                     if outreach.isEmpty { LogRow(title: "No follow-ups due") }
                     ForEach(Array(outreach.prefix(12).enumerated()), id: \.element.id) { i, f in
@@ -436,6 +456,17 @@ struct InboxPage: View {
                         .buttonStyle(.pill)
                 }
                 .sheetFlow(isPresented: $showOutreach) { AnyView(OutreachSheet(model: model).buttonStyle(.pill)) }
+                GlassPanel(title: "Listings", count: listings.count, symbol: "list.bullet.rectangle", tint: Brand.Category.users) {
+                    if listings.isEmpty { LogRow(title: "No directory listings yet") }
+                    ForEach(Array(listings.prefix(12).enumerated()), id: \.element.id) { i, row in
+                        if i > 0 { Divider() }
+                        LogRow(title: row.outlet, detail: row.app, trailing: row.status)
+                    }
+                    if listings.count > 12 {
+                        Text("And \(listings.count - 12) more").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                }
             } right: {
                 GlassPanel(title: "Mail replies", count: mail.count, symbol: "envelope.fill", tint: Brand.Category.web) {
                     if mail.isEmpty { LogRow(title: "No replies in the last 8 days") }

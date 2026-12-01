@@ -123,9 +123,9 @@ struct OutreachSheet: View {
         case .awaiting:
             items.filter { ["submitted", "pending review"].contains($0.status) && $0.expectsReply }
         case .listings:
-            items.filter { ["submitted", "pending review"].contains($0.status) && !$0.expectsReply }
+            items.filter { !$0.expectsReply }
         case .replied:
-            items.filter { ["replied", "approved", "live"].contains($0.status) || side.extras[$0.id]?.coverage?.isEmpty == false }
+            items.filter { ["replied", "approved", "live", "merged", "listed"].contains($0.status) || side.extras[$0.id]?.coverage?.isEmpty == false }
         case .noReply:
             items.filter { ["no reply", "rejected", "bounced"].contains($0.status) }
         case .all:

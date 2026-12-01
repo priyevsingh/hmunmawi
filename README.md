@@ -29,6 +29,11 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/menubar-popover.png" width="420" alt="Hmunmawi in the Mac menu bar, with its popover open">
+  <br><sub>From the menu bar: today's answer, what needs a look, and one click to open the full app.</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/today.png" width="900" alt="The Today page with sample data: money, reach, health and the journey from seen to paid">
   <br><sub>The Today page, with the sample data every new install starts with.</sub>
 </p>
@@ -173,7 +178,7 @@ Hmunmawi updates itself: Hmunmawi → Check for Updates… The update window say
 | [For AI agents](AGENTS.md) | `hm`, MCP and the approval rules for Claude Code, Cursor and others |
 | [Wall of Apps](docs/WALL-OF-APPS.md) | Every app on the wall, and how to add yours |
 | [Privacy](PRIVACY.md) · [Security](SECURITY.md) | Exactly what leaves your Mac, and how to report a problem |
-| [Contributing](CONTRIBUTING.md) · [Releasing](docs/RELEASING.md) | Fixes, new connections, and how a signed release is made |
+| [Contributing](CONTRIBUTING.md) · [Releasing](docs/RELEASING.md) | Fixes, new connections, and how a signed release is made. A release is published only after the exact signed build has been installed and thoroughly tested on the coordinating Mac (`build/mac-test-<version>.record`); `publish-release.sh` refuses without that record. |
 | [Live-sales relay](docs/ASC-WEBHOOK-RELAY.md) | Only for work on the live-sales Cloudflare worker |
 
 ## Everything else

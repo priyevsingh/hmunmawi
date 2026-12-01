@@ -49,10 +49,23 @@ Calendars, Accessibility, Automation and Keychain "Always Allow" to that require
 re-grant everything after updating. There is no override: fix the signing identity instead. Check by hand:
 `scripts/check-designated-requirement.sh build/Hmunmawi-<version>.zip [previous.zip|previous.app|requirement.txt]`.
 
+**Mac test before publish (permanent, Hmunmawi-only, every agent).** After `release.sh` and **before**
+`publish-release.sh`, install the exact final signed and notarized build on the coordinating Mac (the zip or
+`build/release/Hmunmawi.app` that `release.sh` just produced — not a debug or owner build) and test it thoroughly.
+Click through every changed page, popover and sheet via Accessibility; check layout, truncation, overlaps and
+wording; check that values on screen match source data; confirm What's New, no errors or crashes in the logs,
+connections green, and `swift test` passing. Capture screenshots and write a signed-off record at
+`build/mac-test-<version>.record` (template: `scripts/mac-test-record.template`) with this zip's `sha256`,
+version and build, and every check set to `pass`. `scripts/check-mac-test-record.sh` and `publish-release.sh`
+refuse unless that record exists and matches this zip. There is no override. On any failure, fix and rerun the
+full test; do not publish. This rule is Hmunmawi-project-specific and must be followed by every LLM agent
+(Claude, Cursor, Codex, Grok and others).
+
 Then publish with `scripts/publish-release.sh <version>`. It does not add commits to `main`. It checks that local
-`main` matches `origin/main`, runs the signature gate again, waits for the **CI** workflow on that commit to pass,
-and only then tags `v<version>` and publishes the GitHub release with the zip and `appcast.xml` (notes from the
-matching CHANGELOG.md section). If CI fails or never starts, nothing is tagged or published. Never tag or run
+`main` matches `origin/main`, runs the signature gate again, requires the Mac test record above, waits for the
+**CI** workflow on that commit to pass, and only then tags `v<version>` and publishes the GitHub release with the
+zip and `appcast.xml` (notes from the matching CHANGELOG.md section). If the Mac test record is missing or does
+not match this zip, or CI fails or never starts, nothing is tagged or published. Never tag or run
 `gh release create` by hand before CI is green. CodeQL runs separately and slowly; check its alerts after.
 
 A linked GitHub Discussion in **Announcements** is opened automatically for a minor or major release (`x.y.0`)
@@ -79,9 +92,12 @@ In plain words:
 2. `release.sh` builds, signs with Developer ID and gets Apple's notary ticket.
 3. The signature gate compares the new build's signing requirement with the previous release. Any difference stops
    the release, so an update never asks users for permissions or keys again.
-4. `publish-release.sh` runs the gate again, confirms `main` matches the origin, and waits for CI on that commit.
-5. Only when CI is green is the tag made and the GitHub release published with the zip and `appcast.xml`.
-6. Users' copies find the update through the signed appcast and install it after asking.
+4. Install that exact signed build on the coordinating Mac and test it thoroughly. Write `build/mac-test-<version>.record`.
+5. `publish-release.sh` runs the signature gate again, requires the Mac test record for this zip, confirms `main`
+   matches the origin, and waits for CI on that commit.
+6. Only when the Mac test record matches and CI is green is the tag made and the GitHub release published with the
+   zip and `appcast.xml`.
+7. Users' copies find the update through the signed appcast and install it after asking.
 
 ```mermaid
 flowchart TD
@@ -91,17 +107,20 @@ flowchart TD
     B --> G{"Same signing requirement as last release?"}
     G -->|no| S["Stop: fix the signing identity"]
     G -->|yes| F["Feed: notes embedded, checked not empty"]
-    F --> P["publish-release.sh: gate again, main already on origin"]
+    F --> I["Install exact signed build on the coordinating Mac and test thoroughly"]
+    I --> T{"Mac test record signed off and matches this zip?"}
+    T -->|no| X["Stop: fix, rerun the full test, do not publish"]
+    T -->|yes| P["publish-release.sh: gates again, main already on origin"]
     P --> C{"CI green on main?"}
     C -->|no| N["Nothing tagged or published"]
     C -->|yes| R["Tag and GitHub release with appcast"]
     R --> U["Users see the notes, update after asking"]
-    U --> T["Today: What's new card once"]
+    U --> Q["Today: What's new card once"]
 ```
 
 ## Installing the public build on the coordinating Mac
 
-After `publish-release.sh`, replace the single copy at `/Applications/Hmunmawi.app` (quit any build or repo copy first; leave no leftover backup). Do this without asking the owner to click anything.
+After `release.sh` and **before** `publish-release.sh`, replace the single copy at `/Applications/Hmunmawi.app` with that exact signed build (quit any build or repo copy first; leave no leftover backup). Do this without asking the owner to click anything. Only after the thorough Mac test and a matching signed-off record may you publish.
 
 Quitting a running copy that has routines on shows an in-app confirmation ("Quit Hmunmawi? N routines stop until Hmunmawi opens again"). A plain `osascript`/`tell application "Hmunmawi" to quit` blocks on that dialog and then times out — do not use it and wait. Instead:
 
@@ -115,7 +134,9 @@ open /Applications/Hmunmawi.app
 swift scripts/uitest/allow-prompts.swift
 ```
 
-`--quit` asks the running app to terminate and, if that confirmation is up, presses **Quit** itself via Accessibility (the same path that presses **Allow** on Documents-folder prompts). It never clicks Cancel, and it does not touch password or Keychain prompts. Then confirm one instance is running the new version, add-ons/routines are up, and any stale LaunchAgent whose program was missing is gone.
+`--quit` asks the running app to terminate and, if that confirmation is up, presses **Quit** itself via Accessibility (the same path that presses **Allow** on Documents-folder prompts). It never clicks Cancel, and it does not touch password or Keychain prompts. Then confirm one instance is running the new version (CFBundleShortVersionString and CFBundleVersion match the zip), add-ons/routines are up, and any stale LaunchAgent whose program was missing is gone.
+
+Then run the thorough Mac test described above. Copy `scripts/mac-test-record.template` to `build/mac-test-<version>.record`, fill `version`, `build`, `zip_sha256` (`shasum -a 256 build/Hmunmawi-<version>.zip`) and `tested_at`, keep every check at `pass` only when it actually passed, and leave the `Signed-off-by` line. `scripts/check-mac-test-record.sh <version> build/Hmunmawi-<version>.zip` must exit 0 before you publish.
 
 ## Owner builds
 

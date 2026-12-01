@@ -218,6 +218,15 @@ public enum TodayBuilder {
         return events.filter { $0.kind == "outreach.due" && abs($0.occurredAt - batch) < 120_000 }
     }
 
+    /// Directory and form listings: the newest list a tool sent. With an "outreach.listings" marker, exactly that
+    /// batch (so a status change is reflected at once); without one, the newest day as before.
+    public static func latestListings(_ events: [StoredEvent]) -> [StoredEvent] {
+        guard let batch = events.filter({ $0.kind == "outreach.listings" }).map(\.occurredAt).max() else {
+            return latestSnapshot(events, kind: "outreach.listing")
+        }
+        return events.filter { $0.kind == "outreach.listing" && abs($0.occurredAt - batch) < 120_000 }
+    }
+
     public static func latestSnapshot(_ events: [StoredEvent], kind: String) -> [StoredEvent] {
         let matching = events.filter { $0.kind == kind }
         guard let newest = matching.map(\.occurredAt).max() else { return [] }
