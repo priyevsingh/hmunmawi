@@ -99,7 +99,26 @@ flowchart TD
     U --> T["Today: What's new card once"]
 ```
 
+## Installing the public build on the coordinating Mac
+
+After `publish-release.sh`, replace the single copy at `/Applications/Hmunmawi.app` (quit any build or repo copy first; leave no leftover backup). Do this without asking the owner to click anything.
+
+Quitting a running copy that has routines on shows an in-app confirmation ("Quit Hmunmawi? N routines stop until Hmunmawi opens again"). A plain `osascript`/`tell application "Hmunmawi" to quit` blocks on that dialog and then times out — do not use it and wait. Instead:
+
+```sh
+# Needs Accessibility for the Terminal you run this from (same as the Allow-prompt helper).
+swift scripts/uitest/allow-prompts.swift --quit
+# Wait until /Applications/Hmunmawi.app/Contents/MacOS/Hmunmawi is gone, then:
+rm -rf /Applications/Hmunmawi.app
+ditto build/release/Hmunmawi.app /Applications/Hmunmawi.app
+open /Applications/Hmunmawi.app
+swift scripts/uitest/allow-prompts.swift
+```
+
+`--quit` asks the running app to terminate and, if that confirmation is up, presses **Quit** itself via Accessibility (the same path that presses **Allow** on Documents-folder prompts). It never clicks Cancel, and it does not touch password or Keychain prompts. Then confirm one instance is running the new version, add-ons/routines are up, and any stale LaunchAgent whose program was missing is gone.
+
 ## Owner builds
+
 
 Your own Mac's builds (`scripts/make-app.sh`) keep the Apple Development signature so saved Keychain keys keep working
 across rebuilds, and, with the git-ignored marker `scripts/.owner-build`, include the owner-only Keychain-prompt
