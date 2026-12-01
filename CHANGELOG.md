@@ -2,6 +2,17 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.17 (build 191), 1 Dec 2026
+
+**Added**
+- **The Apps launch track stays current while a version is on its way:** a slim, read-only re-read of that app runs about every minute while a build is processing, a build was just uploaded, or the version is waiting, in review, or pending release; every 15 minutes while a version is otherwise in progress; every hour when it is quiet; every 3 hours when parked. Sales, reviews and Rejection Shield stay on the hourly check. A webhook, bringing the app to the front, or tidy/submit also triggers a slim re-read (debounced). Each app shows "Checked … ago", separate from "Build N · uploaded …". If a check fails, the last good reading stays and the line says it could not refresh.
+- **Confirmed stage changes can notify this Mac and your phone:** after a slim re-read, a `release.stage` event can show a Mac banner (the existing Build kind) and, when you have iMessage or ntfy set up, a message for in review, approved, sent back, or live. Waiting for review stays on this Mac unless you switch it on in Settings. Raw webhook pings are no longer posted as Mac notifications.
+- **The official daily sales report is accepted from the App Store Connect add-on**, including a complete report already on disk in the two-day Pacific window, so a day that was read but not announced (30 Nov 2026 on this Mac) can still be sent once. The ingest key and the claim file prevent a second send. The workspace hub poller stays as a claim-coordinated fallback.
+
+**Changed**
+- **App Store Connect quota is remembered across launches** and a slim check waits 15 minutes when little of the hourly budget remains or Apple has just said there were too many requests.
+- **Webhooks for version state, build processing and external TestFlight** are the ones the worker already accepts. Settings no longer ask you to paste a create request in App Store Connect; the address and secret remain visible if you need them.
+
 ## 1.7.16 (build 190), 1 Dec 2026
 
 **Fixed**

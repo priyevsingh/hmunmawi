@@ -10,7 +10,7 @@ public enum MenuBarFacts {
         e.kind == "revenue.refund" || e.kind == "revenue.cancelled" || e.payload[path: "rejected"] == .bool(true)
     }
     /// Same payment kinds as Purchases and the ticker, plus reviews, builds and webhook status. Today's sales count still uses saleKinds only.
-    public static let feedKinds: Set<String> = PaymentMoment.paymentKinds.union(["review.new", "asc.webhook", "ci.build"])
+    public static let feedKinds: Set<String> = PaymentMoment.paymentKinds.union(["review.new", "asc.webhook", "ci.build", "release.stage"])
 
     public struct Today: Equatable, Sendable {
         public var sales: Int

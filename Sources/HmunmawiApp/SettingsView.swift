@@ -914,7 +914,7 @@ private struct LiveSalesSection: View {
                     if let hook = live.ascWebhookAddress {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Instant App Store Connect updates (optional)").font(.body.weight(.semibold))
-                            Text("Apple calls this address when a version's review state or a TestFlight build changes, so you hear in minutes instead of within the hour. Creating the webhook is a change in your App Store Connect, so you do it: copy the request below and send it with your App Store Connect API key. Hmunmawi never creates it.")
+                            Text("Apple calls this address when a version's review state, a build's processing state, or an external TestFlight state changes. Hmunmawi then re-reads that app and updates the launch track. Webhooks for your apps are registered in App Store Connect; you don't need to paste a request. The address and secret stay here if you ever need them.")
                                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             LabeledContent("Webhook address") { Text(hook).textSelection(.enabled).font(.callout.monospaced()) }
                             HStack {
@@ -960,7 +960,7 @@ private struct LiveSalesSection: View {
                         // where purchases are read from stays exactly as it is.
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Instant App Store Connect updates (optional)").font(.body.weight(.semibold))
-                            Text("Your sales already arrive through the outbox above, and that stays as it is. For review and TestFlight changes within minutes, Hmunmawi can add a separate small worker to your Cloudflare account that only receives Apple's webhooks. Creating the webhook itself is a change in your App Store Connect, so you do it (or tell Hmunmawi to).")
+                            Text("Your sales already arrive through the outbox above, and that stays as it is. For review, build processing and external TestFlight changes within minutes, Hmunmawi can add a separate small worker to your Cloudflare account that only receives Apple's webhooks. Webhooks for your apps are registered in App Store Connect; you don't need to paste a request.")
                                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             HStack {
                                 SecureField("", text: $cfToken, prompt: Text("Cloudflare API token (Workers Scripts and Workers KV: Edit)"))

@@ -108,11 +108,14 @@ import Testing
         #expect(NotificationPlanner.plan([review], Self.ctx(prefs: prefs)).dropped == [3])
     }
 
-    @Test func rejectedWebhookIsUrgent() {
-        let c = NotifyCandidate.from(id: 1, kind: "asc.webhook", app: "A", payload: .object(["rejected": .bool(true)]),
-                                     amount: nil, text: "Rejected", isSample: false)
-        #expect(c?.kind == .build && c?.urgent == true)
-        #expect(NotifyCandidate.from(id: 2, kind: "growth.x", app: nil, payload: .object([:]), amount: nil, text: "", isSample: false) == nil)
+    @Test func rejectedStageIsUrgentAndRawWebhooksAreNotPosted() {
+        let c = NotifyCandidate.from(id: 1, kind: "release.stage", app: "A",
+                                     payload: .object(["state": .string("REJECTED"), "title": .string("Apple sent A back")]),
+                                     amount: nil, text: "Apple sent A back", isSample: false)
+        #expect(c?.kind == .build && c?.urgent == true && c?.text == "Apple sent A back")
+        #expect(NotifyCandidate.from(id: 2, kind: "asc.webhook", app: "A", payload: .object(["rejected": .bool(true)]),
+                                     amount: nil, text: "Rejected", isSample: false) == nil)
+        #expect(NotifyCandidate.from(id: 3, kind: "growth.x", app: nil, payload: .object([:]), amount: nil, text: "", isSample: false) == nil)
     }
 }
 
@@ -231,7 +234,7 @@ import Testing
 
     @Test func feedIncludesEveryPaymentKindAndKeepsReviewsAndBuilds() {
         #expect(PaymentMoment.paymentKinds.isSubset(of: MenuBarFacts.feedKinds))
-        for kind in ["review.new", "asc.webhook", "ci.build"] {
+        for kind in ["review.new", "asc.webhook", "ci.build", "release.stage"] {
             #expect(MenuBarFacts.feedKinds.contains(kind), "\(kind)")
         }
         // Today's sales count still ignores free trials and other non-sale payments.

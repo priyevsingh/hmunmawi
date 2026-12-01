@@ -70,9 +70,13 @@ public struct NotifyCandidate: Sendable, Equatable, Codable {
             let title = payload[path: "title"]?.string
             return NotifyCandidate(id: id, kind: (r ?? 5) <= 2 ? .badReview : .review, app: app, rating: r, text: text,
                                    privateText: title, isSample: isSample, page: "apps")
-        case "asc.webhook", "ci.build", "release.rejected":
+        case "ci.build", "release.rejected", "release.stage":
+            // Raw App Store Connect webhooks are not posted: the track is re-read first, then release.stage notifies.
+            let state = payload[path: "state"]?.string ?? ""
             let rejected = payload[path: "rejected"] == .bool(true) || kind == "release.rejected"
-            return NotifyCandidate(id: id, kind: .build, app: app, text: text, urgent: rejected, isSample: isSample, page: "apps")
+                || ReleaseStage.PhoneGroup.rejected.states.contains(state)
+            let title = payload[path: "title"]?.string ?? text
+            return NotifyCandidate(id: id, kind: .build, app: app, text: title, urgent: rejected, isSample: isSample, page: "apps")
         default:
             return nil
         }

@@ -77,7 +77,9 @@ struct OfficialSalesReportTests {
         #expect(OfficialSalesReport.announceableDay(today: "2026-11-30", days: ["2026-11-29", "2026-11-28"],
                                                     freshlyFetched: ["2026-11-29"], complete: { _ in true }) == "2026-11-29")
         #expect(OfficialSalesReport.announceableDay(today: "2026-11-30", days: ["2026-11-29"],
-                                                    freshlyFetched: [], complete: { _ in true }) == nil) // already cached
+                                                    freshlyFetched: [], complete: { _ in true }, recoverCached: false) == nil) // already cached, recovery off
+        #expect(OfficialSalesReport.announceableDay(today: "2026-11-30", days: ["2026-11-29"],
+                                                    freshlyFetched: [], complete: { _ in true }) == "2026-11-29") // complete cached day is recovered once
         #expect(OfficialSalesReport.announceableDay(today: "2026-11-30", days: ["2026-11-27"],
                                                     freshlyFetched: ["2026-11-27"], complete: { _ in true }) == nil) // 3 days back
         #expect(OfficialSalesReport.announceableDay(today: "2026-11-30", days: ["2026-11-28"],

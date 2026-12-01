@@ -29,10 +29,17 @@ public enum OfficialSalesReport {
     }
 
     /// The newest freshly fetched complete day, only when it is today or at most two Pacific days back.
-    public static func announceableDay(today: String, days: [String], freshlyFetched: Set<String>, complete: (String) -> Bool) -> String? {
-        guard let newest = days.max(), freshlyFetched.contains(newest), complete(newest),
-              let lag = pacificLag(day: newest, today: today), lag >= 0, lag <= 2 else { return nil }
-        return newest
+    /// The newest complete official report day in the two-day Pacific window. A day just downloaded always qualifies;
+    /// a complete day already on disk also qualifies (`recoverCached`) so a report that was read but not accepted
+    /// (for example before the add-on declared the event) can still be announced once. Ingest dedupe and the claim
+    /// file prevent a second send.
+    public static func announceableDay(today: String, days: [String], freshlyFetched: Set<String>, complete: (String) -> Bool,
+                                       recoverCached: Bool = true) -> String? {
+        let eligible = days.filter { day in
+            guard complete(day), let lag = pacificLag(day: day, today: today), lag >= 0, lag <= 2 else { return false }
+            return freshlyFetched.contains(day) || recoverCached
+        }
+        return eligible.max()
     }
 
     public static func pluginEvent(day: String, apps: [AppLine], at: Int64, estimated: [String] = [], partial: Bool = false) -> PluginEvent {
