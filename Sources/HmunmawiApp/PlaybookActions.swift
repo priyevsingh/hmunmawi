@@ -113,31 +113,44 @@ struct PlaybookAction: Equatable, Sendable {
         guard let wait, let w = PlaybookWait(rawValue: wait) else { return deferred }
         return w.line(until: waitUntil ?? deferred)
     }
+
+    /// What has been done, without waiters (the current waiter is `waitLine` only).
+    var activityLine: String {
+        PlaybookTimeline.activity(events: activity)
+    }
 }
 
 enum PlaybookTimeline {
-    /// One honest activity line. Empty records stay "No activity recorded yet"; nothing is invented.
+    /// What was done, without waiters. Empty records stay "No activity recorded yet".
+    static func activity(events: [PlaybookEvent]) -> String {
+        var parts: [String] = []
+        for ev in events {
+            var bit = ev.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isWaiterOnly(bit) { continue }
+            if let pr = ev.pr, !pr.isEmpty, !bit.contains("#\(pr)") {
+                bit = bit.isEmpty ? "PR #\(pr)" : "\(bit) · PR #\(pr)"
+            }
+            if !bit.isEmpty { parts.append(bit) }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func isWaiterOnly(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("Waiting on ")
+            || t.hasPrefix("Claude Team weekly limit")
+            || t.hasPrefix("Claude Team session")
+            || t.hasPrefix("Claude Team limit")
+    }
+
+    /// One honest activity line. Waiters are not included; the current waiter is shown separately.
     static func line(phase: String?, plannedDate: String?, events: [PlaybookEvent]) -> String {
         var parts: [String] = []
         if phase == "planned", let d = plannedDate, !d.isEmpty {
             parts.append("Planned for \(shortDate(d))")
         }
-        for ev in events {
-            var bit = ev.text
-            if let clock = shortDateTime(ev.at), !bit.contains(clock) {
-                bit = bit.isEmpty ? clock : "\(bit) \(clock)"
-            }
-            if let pr = ev.pr, !pr.isEmpty, !bit.contains("#\(pr)") {
-                bit = bit.isEmpty ? "PR #\(pr)" : "\(bit) · PR #\(pr)"
-            }
-            if let wait = ev.wait, let w = PlaybookWait(rawValue: wait) {
-                let label = ev.waitLabel ?? w.line(until: ev.until)
-                let named = ev.until == nil ? (ev.waitLabel ?? w.label) : w.line(until: ev.until)
-                let use = ev.waitLabel != nil && ev.until == nil ? label : named
-                if !bit.contains(use) { bit = bit.isEmpty ? use : "\(bit) · \(use)" }
-            }
-            if !bit.isEmpty { parts.append(bit) }
-        }
+        let done = activity(events: events)
+        if !done.isEmpty { parts.append(done) }
         if phase == "verified" { parts.append("Done (verified live)") }
         return parts.isEmpty ? "No activity recorded yet" : parts.joined(separator: " · ")
     }

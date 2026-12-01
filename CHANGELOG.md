@@ -17,7 +17,8 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 
 **Changed**
 - **Per-kind Auto or Ask me in Settings → Next steps:** Auto is the default. You can switch a kind to Ask me later. Store pages stay advice only, with no Auto or Approve flow.
-- **Store-page Next steps are suggestions only:** they never appear in Needs your OK, and Hmunmawi never drafts, writes, or submits in App Store Connect.
+- **Store-page Next steps are suggestions only:** they never appear in Needs your OK, and Hmunmawi never drafts, writes, or submits in App Store Connect. Each store step shows the finding, one suggestion, and “Suggestion only, nothing changes in App Store Connect.” Advice-only steps have no Done button.
+- **A Next step shows one current waiter:** earlier waiters are not repeated, and the system marks a title rewrite Done when it is live (no “Mark Done when the new title is live”).
 
 ## 1.7.15 (build 186), 1 Dec 2026
 

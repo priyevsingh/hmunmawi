@@ -27,7 +27,22 @@ import Testing
                                    waitLabel: nil, until: nil, pr: "97")
         let prLine = PlaybookTimeline.line(phase: "inProgress", plannedDate: nil, events: [withPR])
         #expect(prLine.contains("PR #97"))
-        #expect(prLine.contains("Waiting on site PR checks"))
+        #expect(!prLine.contains("Waiting on site PR checks"))
+        let waiterOnly = PlaybookEvent(at: "2026-12-01T12:42:39Z",
+                                       text: "Claude Team weekly limit until Thu 3 Dec 15:30 IST",
+                                       wait: PlaybookWait.claudeWeekly.rawValue,
+                                       waitLabel: "Waiting on the Claude Team weekly limit",
+                                       until: "Thu 3 Dec 15:30 IST", pr: nil)
+        let done = PlaybookEvent(at: "2026-12-01T12:32:47Z",
+                                 text: "Requested a title and description rewrite through seo_title_fix.py",
+                                 wait: PlaybookWait.macJob.rawValue,
+                                 waitLabel: "Waiting on a local Mac job", until: nil, pr: nil)
+        let mixed = PlaybookTimeline.line(phase: "inProgress", plannedDate: nil, events: [done, waiterOnly])
+        #expect(mixed.contains("Requested a title and description rewrite"))
+        #expect(!mixed.contains("Waiting on a local Mac job"))
+        #expect(!mixed.contains("Claude Team weekly limit"))
+        #expect(!PlaybookMode.isAdviceOnly(.pageTitle))
+        #expect(PlaybookMode.isAdviceOnly(.storePage))
     }
 
     @Test func waitLineNamesTheBlockerAndResetTime() {
@@ -116,5 +131,22 @@ import Testing
         #expect(!JobText.detail(reviewed, event: nil, ruleName: nil).contains("Started by hand"))
         #expect(JobText.title(job("playbook.act", payload: .object(["title": .string("Rewrite a page title")])))
                 == "Start this Next step: Rewrite a page title")
+        let shield = Job(id: 2, kind: "agent.request", resource: "agent", priority: 3, state: .waitingApproval,
+                         attempts: 0, maxAttempts: 1, runAfter: 0,
+                         payload: .object([
+                            "command": .string("shield-fix"),
+                            "agent": .string("Rejection Shield"),
+                            "reason": .string("Presence 1.5 is in Prepare for Submission"),
+                            "summary": .string("Rejection Shield: prepare build for Presence 1.5"),
+                            "args": .object(["app": .string("Presence"), "item": .string("build"),
+                                             "version_id": .string("f2d38a3f-9502-47c7-8334-acb6c6177812")])
+                         ]))
+        #expect(JobText.detail(shield, event: nil, ruleName: nil) == "Presence 1.5 is in Prepare for Submission")
+        #expect(!JobText.detail(shield, event: nil, ruleName: nil).contains("Started by hand"))
+    }
+
+    @Test func pageTitleActionDoesNotAskYouToMarkItDone() {
+        #expect(Playbook.pageTitleAction.contains("Clicks are compared 14 days after the new title is live."))
+        #expect(!Playbook.pageTitleAction.contains("Mark Done"))
     }
 }

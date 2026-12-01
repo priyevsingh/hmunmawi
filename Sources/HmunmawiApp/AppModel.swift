@@ -626,18 +626,31 @@ final class AppModel {
             let rules = config.rules + DemoData.rules
             var actions: [WaitingAction] = []
             var retiredStoreReviews: [Job] = []
+            var duplicateShield: [Job] = []
+            var seenShield: Set<String> = []
             for job in try await store.jobs(in: .waitingApproval) {
                 if job.kind == "playbook.asc-review" {
                     retiredStoreReviews.append(job)
                     continue
+                }
+                if job.kind == "agent.request",
+                   job.payload[path: "command"]?.string == "shield-fix" {
+                    let vid = job.payload[path: "args.version_id"]?.string ?? ""
+                    let item = job.payload[path: "args.item"]?.string ?? ""
+                    let key = "\(vid)|\(item)"
+                    if !vid.isEmpty, !item.isEmpty, seenShield.contains(key) {
+                        duplicateShield.append(job)
+                        continue
+                    }
+                    if !vid.isEmpty, !item.isEmpty { seenShield.insert(key) }
                 }
                 let event: StoredEvent? = if let id = job.eventID { try await store.event(id) } else { nil }
                 let ruleName = rules.first { $0.id == job.ruleID }?.name
                 actions.append(WaitingAction(job: job, title: JobText.title(job),
                                              detail: JobText.detail(job, event: event, ruleName: ruleName)))
             }
-            if !isDemo, !retiredStoreReviews.isEmpty {
-                for job in retiredStoreReviews {
+            if !isDemo {
+                for job in retiredStoreReviews + duplicateShield {
                     try? await store.skip(job.id, by: "playbook")
                 }
             }

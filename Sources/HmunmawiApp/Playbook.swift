@@ -96,7 +96,7 @@ enum Playbook {
                     id: "page|\(site)|\(p.page)", kind: .pageTitle, app: site,
                     title: "\(p.page): seen \(Int(p.impressions)) times at position \(String(format: "%.1f", p.position)), clicked \(Int(p.clicks))",
                     why: "That's \(PageCTR.percent(p.ctr)) of searchers; your site's pages average \(PageCTR.percent(p.siteCTR)). It already ranks, so the title and description are what people judge.",
-                    action: "Rewrite its title and description so they answer the search directly (keep the address). Mark Done when the new title is live; clicks are compared 14 days later.",
+                    action: pageTitleAction,
                     score: min(1, p.impressions / 1000), metric: p.clicks, higherIsBetter: true)
             }
         }
@@ -142,6 +142,8 @@ enum Playbook {
     }
 
     /// Countries where many people open the App Store page but few download: the page doesn't speak to them.
+
+    static let pageTitleAction = "Rewrite its title and description so they answer the search directly (keep the address). Clicks are compared 14 days after the new title is live."
 
     /// India stays English: never suggest Hindi or Indian-language screenshot or store localisation.
     static func storePageAction(countryCode: String, countryName: String, app: String) -> String {
@@ -397,14 +399,25 @@ struct NextSteps: View {
                     Text(s.why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(s.action).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(recorded?.phaseLabel ?? "Suggested")
-                    .font(.callout).foregroundStyle(.secondary)
-                Text(recorded?.timeline ?? "No activity recorded yet")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let wait = recorded?.waitLine, !wait.isEmpty {
-                    Text(wait).font(.callout).foregroundStyle(Brand.caution)
+                if s.kind == .storePage {
+                    Text("Suggestion only, nothing changes in App Store Connect.")
+                        .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                } else if PlaybookMode.isAdviceOnly(s.kind) {
+                    Text(recorded?.phaseLabel ?? "Advice only")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text(recorded?.phaseLabel ?? "Suggested")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if let line = recorded?.activityLine, !line.isEmpty {
+                        Text(line)
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let wait = recorded?.waitLine, !wait.isEmpty {
+                        Text(wait).font(.callout).foregroundStyle(Brand.caution)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -420,11 +433,15 @@ struct NextSteps: View {
                         .buttonStyle(.pill)
                 }
                 Button("Not useful") { withAnimation(.smooth) { store.notUseful(s) } }.buttonStyle(.pill)
-                Button("Done") { doneChoice = "live"; doneNote = ""; doneDate = .now; doneItem = s }
-                    .buttonStyle(.pillProminent)
+                if !PlaybookMode.isAdviceOnly(s.kind) {
+                    Button("Done") { doneChoice = "live"; doneNote = ""; doneDate = .now; doneItem = s }
+                        .buttonStyle(.pillProminent)
+                }
             }
             .controlSize(.small)
-            .help("Done: only after the work was performed or planned. Not useful: hides it for 30 days and shows fewer like it.")
+            .help(PlaybookMode.isAdviceOnly(s.kind)
+                  ? "Not useful: hides it for 30 days and shows fewer like it."
+                  : "Done: only after the work was performed or planned. Not useful: hides it for 30 days and shows fewer like it.")
         }
     }
 

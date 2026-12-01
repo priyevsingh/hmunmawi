@@ -119,6 +119,10 @@ public enum JobText {
             let region = territory.isEmpty ? "India" : territory
             return "English-only custom product page suggestion for \(app) (\(region)). This is information only. Hmunmawi does not create App Store drafts, write to App Store Connect, or submit anything to Apple."
         }
+        if job.kind == "agent.request" {
+            let reason = job.payload[path: "reason"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !reason.isEmpty { parts.append(reason) }
+        }
         if let event { parts.append(EventText.describe(event)) }
         if let ruleName { parts.append("rule: \(ruleName)") }
         return parts.isEmpty ? "Started by hand" : parts.joined(separator: " · ")
