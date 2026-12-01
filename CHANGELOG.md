@@ -2,7 +2,10 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.7.15 (build 185), 1 Dec 2026
+## 1.7.15 (build 186), 1 Dec 2026
+
+**Fixed**
+- **The menu bar panel no longer floats over the app window or its sheets:** The window-style menu bar extra stayed open when the main window or a sheet such as Outreach came forward, unless you had pressed Open inside the panel itself. It now closes whenever one of Hmunmawi's own windows or sheets becomes key or is clicked, the same as a normal menu. Connection status dots in the panel no longer use a hover tooltip that covered the Latest rows underneath.
 
 **Changed**
 - **New-level insight titles now include the average and the latest figure (`InsightEngine.newLevel`):** A settled level reads as “averaging about 155, 162 today,” for every metric, including rolling-window measures.

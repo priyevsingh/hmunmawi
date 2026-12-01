@@ -291,6 +291,7 @@ struct OpenSettingsButton<Label: View>: View {
         if !TestProfile.runningUnitTests {
             GlobalHotKey.shared.action = { PanelController.shared.toggle() }
             PanelShortcut.shared.apply()
+            MenuBarPanelDismissal.start()
         }
     }
 
