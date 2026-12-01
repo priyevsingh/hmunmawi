@@ -47,8 +47,13 @@ REC_AT="$(field tested_at)"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-PLIST_PATH="$(unzip -l "$ZIP" | awk '/Contents\/Info.plist$/{print $4; exit}')"
-[ -n "$PLIST_PATH" ] || fail "zip has no Contents/Info.plist"
+# Prefer the app bundle's own Info.plist. A real zip lists nested bundles
+# (Hmunmawi_HmunmawiApp.bundle, Sparkle) first; picking the first
+# Contents/Info.plist would read the wrong version. Writing the listing
+# to a file also avoids SIGPIPE under `set -o pipefail` when awk exits early.
+unzip -l "$ZIP" > "$TMP/zip.list"
+PLIST_PATH="$(awk '$NF == "Hmunmawi.app/Contents/Info.plist" { print $NF; exit }' "$TMP/zip.list")"
+[ -n "$PLIST_PATH" ] || fail "zip has no Hmunmawi.app/Contents/Info.plist"
 unzip -p "$ZIP" "$PLIST_PATH" > "$TMP/Info.plist"
 ZIP_VER="$(plutil -extract CFBundleShortVersionString raw "$TMP/Info.plist" 2>/dev/null || true)"
 ZIP_BUILD="$(plutil -extract CFBundleVersion raw "$TMP/Info.plist" 2>/dev/null || true)"
