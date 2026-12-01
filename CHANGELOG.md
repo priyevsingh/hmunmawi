@@ -2,6 +2,15 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.16 (build 187), 1 Dec 2026
+
+**Added**
+- **Listing rows open a detail view, and “And N more” expands the full list:** Click a listing on the Log page or in Outreach to see its status, dates, notes, and link, with Open listing and Copy link (including from the right-click menu). Missing fields are labelled, never blank. “And N more” under Listings and Outreach follow-ups expands the rest of the list.
+- **Next steps run on Auto and show what has been done, planned, and waited on:** Each step shows a short activity line and names a real waiter when one is recorded — a local Mac job, a Claude Team session or weekly limit (with the reset time), the cloud AI/credit job, site PR checks, Google data lag, or your yes for Apple. Ads and prices stay advice. India store suggestions stay English-only. Anything for Apple is drafted in PREPARE_FOR_SUBMISSION, then waits in Needs your OK, and is never submitted. Done asks what you actually did.
+
+**Changed**
+- **Per-kind Auto or Ask me in Settings → Next steps:** Auto is the default. You can switch a kind to Ask me later.
+
 ## 1.7.15 (build 186), 1 Dec 2026
 
 **Fixed**

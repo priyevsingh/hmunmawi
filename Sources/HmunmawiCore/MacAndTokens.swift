@@ -88,6 +88,13 @@ public enum JobText {
             let app = p["app"]?.string ?? "App"
             return "Deal pitch ready: \(app) → \(dirName)"
         }
+        if job.kind == "playbook.asc-review" {
+            return "Review an App Store draft — Hmunmawi will not submit it"
+        }
+        if job.kind == "playbook.act" {
+            let title = job.payload[path: "title"]?.string ?? "a Next step"
+            return "Start this Next step: \(title)"
+        }
         let channel = channels[job.resource] ?? job.resource
         return job.kind == "notify" ? "Send an alert by \(channel)" : "Run “\(job.kind)” with \(channel)"
     }

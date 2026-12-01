@@ -103,7 +103,16 @@ struct OutreachSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { n, i in
-                        Button { let m = model; openSheet?({ AnyView(OutreachDetail(model: m, item: i).buttonStyle(.pill)) }) } label: { itemRow(i) }.buttonStyle(.plain)
+                        Button {
+                            let m = model
+                            if filter == .listings {
+                                openSheet?({ AnyView(ListingDetail(item: i).buttonStyle(.pill)) })
+                            } else {
+                                openSheet?({ AnyView(OutreachDetail(model: m, item: i).buttonStyle(.pill)) })
+                            }
+                        } label: { itemRow(i) }
+                        .buttonStyle(.plain)
+                        .contextMenu { if filter == .listings { copyLinkMenu(for: i) } }
                         if n < shown.count - 1 { Divider() }
                     }
                     if shown.isEmpty { Text(items.isEmpty ? "No outreach list yet. Open Setup." : "Nothing in \(filter.rawValue.lowercased()).").foregroundStyle(.secondary).padding(.vertical, 8) }
