@@ -51,4 +51,68 @@ struct ReleaseStageTests {
         #expect(rules.first { $0.id == "tpl-release-waiting" }?.enabled == false)
         #expect(rules.first { $0.id == "tpl-release-inReview" }?.enabled == true)
     }
+
+    @Test func hashStateIsTheThirdFieldNotTheVersionID() {
+        let previous = "4.2.0|741a1367-99dd-443a-aa4f-6ef09c2b49e0|IN_REVIEW|187|VALID||"
+        #expect(ReleaseStage.state(fromHash: previous) == "IN_REVIEW")
+        #expect(ReleaseStage.state(fromHash: "|||187|VALID||") == "")
+        #expect(ReleaseStage.state(fromHash: "only-one") == "")
+    }
+
+    /// The same mapping is used after a periodic slim poll and after a webhook-triggered re-read:
+    /// both produce a `release.snapshot` payload, then `stageEventFields`.
+    @Test func stageEventFieldsCoverReviewApprovedAndGoingLiveFromPollAndWebhookSnapshots() {
+        let vid = "741a1367-99dd-443a-aa4f-6ef09c2b49e0"
+        func upcoming(_ state: String) -> JSONValue {
+            .object([
+                "version": .string("4.2.0"), "version_id": .string(vid), "state": .string(state),
+                "build": .string("187"), "build_processing": .string("VALID"),
+            ])
+        }
+        let inReview = upcoming("IN_REVIEW")
+        let afterPrepare = ReleaseStage.stageEventFields(
+            release: inReview, previousHash: ReleaseStage.stateHash(upcoming("WAITING_FOR_REVIEW")))
+        #expect(afterPrepare?.state == "IN_REVIEW")
+        #expect(afterPrepare?.previousState == "WAITING_FOR_REVIEW")
+        #expect(afterPrepare?.version == "4.2.0")
+        #expect(ReleaseStage.PhoneGroup.group(for: afterPrepare!.state) == .inReview)
+        #expect(ReleaseStage.macTitle(app: "Body Vitals", state: afterPrepare!.state, version: "4.2.0")
+            .contains("reviewing"))
+
+        for approved in ["PENDING_DEVELOPER_RELEASE", "ACCEPTED"] {
+            let fields = ReleaseStage.stageEventFields(
+                release: upcoming(approved), previousHash: ReleaseStage.stateHash(inReview))
+            #expect(fields?.state == approved, "webhook/poll snapshot for \(approved)")
+            #expect(fields?.previousState == "IN_REVIEW")
+            #expect(fields?.version == "4.2.0")
+            #expect(ReleaseStage.PhoneGroup.group(for: fields!.state) == .approved)
+        }
+
+        // Going live: the upcoming version is gone; the snapshot only has live_* fields (plus live_state).
+        // This is the 1.7.17 bug: `state` and `version` were empty, previous_state was the version id,
+        // and no tpl-release-live rule matched.
+        let wentLive: JSONValue = .object([
+            "live": .bool(true),
+            "live_version": .string("4.2.0"),
+            "live_version_id": .string(vid),
+            "live_state": .string("READY_FOR_DISTRIBUTION"),
+            "build": .string("187"),
+            "build_processing": .string("VALID"),
+        ])
+        let afterApproved = ReleaseStage.stageEventFields(
+            release: wentLive, previousHash: ReleaseStage.stateHash(upcoming("PENDING_DEVELOPER_RELEASE")))
+        #expect(afterApproved?.state == "READY_FOR_DISTRIBUTION")
+        #expect(afterApproved?.previousState == "PENDING_DEVELOPER_RELEASE")
+        #expect(afterApproved?.version == "4.2.0")
+        #expect(ReleaseStage.PhoneGroup.group(for: afterApproved!.state) == .live)
+        #expect(ReleaseStage.macTitle(app: "Body Vitals: Health Widgets", state: afterApproved!.state, version: "4.2.0")
+            == "Body Vitals: Health Widgets 4.2.0 is live on the App Store")
+        let afterReviewViaWebhook = ReleaseStage.stageEventFields(
+            release: wentLive, previousHash: ReleaseStage.stateHash(inReview))
+        #expect(afterReviewViaWebhook?.state == "READY_FOR_DISTRIBUTION")
+        #expect(afterReviewViaWebhook?.previousState == "IN_REVIEW")
+        #expect(ReleaseStage.PhoneGroup.group(for: afterReviewViaWebhook!.state) == .live)
+
+        #expect(ReleaseStage.stageEventFields(release: wentLive, previousHash: ReleaseStage.stateHash(wentLive)) == nil)
+    }
 }

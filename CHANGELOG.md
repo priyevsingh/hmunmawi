@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.18 (build 192), 2 Dec 2026
+
+**Fixed**
+- **App Store stage alerts fire when a version is approved or goes live:** the stage event now uses the upcoming version's state, or the live version's state when that version has just become Ready for Distribution. A bad parse had put the version id in `previous_state` and left `state` and `version` empty, so the live and approved rules never matched (Body Vitals 4.2.0 on 2 Dec 2026). The same mapping is used after a regular check and after a webhook-triggered re-read.
+
 ## 1.7.17 (build 191), 1 Dec 2026
 
 **Added**
