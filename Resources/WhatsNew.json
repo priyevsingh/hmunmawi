@@ -11,12 +11,12 @@
         },
         {
           "title": "Next steps run themselves and show what they are waiting on",
-          "detail": "Each Next step shows what has been done, what is planned, and what it is waiting on — a Mac job, a Claude Team limit, site PR checks, or Google data lag. Store pages, ads and prices stay advice, and India store suggestions stay in English. Hmunmawi does not create App Store drafts or submit anything to Apple.",
+          "detail": "Each Next step shows what has been done, what is planned, and what it is waiting on — a Mac job, a Claude Team limit, site PR checks, or Google data lag. Store-page Next steps, ads and prices stay as suggestions. Those store suggestions are not written to App Store Connect and have no Approve flow, and India stays English-only.",
           "action": "page:log"
         },
         {
           "title": "Auto or Ask me for each kind of Next step",
-          "detail": "Next steps start on Auto by default, including page titles. Store pages, ads and prices stay advice. You can switch a runnable kind to Ask me in Settings.",
+          "detail": "Next steps start on Auto by default, including page titles. Store-page Next steps, ads and prices stay advice. You can switch a runnable kind to Ask me in Settings.",
           "action": "settings:general"
         }
       ]

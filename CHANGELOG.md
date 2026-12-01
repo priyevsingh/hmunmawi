@@ -13,7 +13,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 
 **Added**
 - **Listing rows open a detail view, and “And N more” expands the full list:** Click a listing on the Log page or in Outreach to see its status, dates, notes, and link, with Open listing and Copy link (including from the right-click menu). Missing fields are labelled, never blank. “And N more” under Listings and Outreach follow-ups expands the rest of the list.
-- **Next steps run on Auto and show what has been done, planned, and waited on:** Each step shows a short activity line and names a real waiter when one is recorded — a local Mac job, a Claude Team session or weekly limit (with the reset time), the cloud AI/credit job, or site PR checks and Google data lag. Store pages, ads and prices stay advice. India store suggestions stay English-only. Hmunmawi does not create App Store drafts, write to App Store Connect, or submit anything to Apple. Done asks what you actually did.
+- **Next steps run on Auto and show what has been done, planned, and waited on:** Each step shows a short activity line and names a real waiter when one is recorded — a local Mac job, a Claude Team session or weekly limit (with the reset time), the cloud AI/credit job, or site PR checks and Google data lag. Store-page Next steps, ads and prices stay advice. India store suggestions stay English-only. Store suggestions are not written to App Store Connect and have no Approve flow. Done asks what you actually did.
 
 **Changed**
 - **Per-kind Auto or Ask me in Settings → Next steps:** Auto is the default. You can switch a kind to Ask me later. Store pages stay advice only, with no Auto or Approve flow.

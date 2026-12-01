@@ -233,8 +233,7 @@ final class UsageWatch {
         let who = [r.service, r.detail].compactMap { $0 }.joined(separator: " · ")
         let window = (r.detail?.lowercased().contains("week") == true) ? "weekly limit reached" : "limit reached"
         if let until = r.resets {
-            let when = until.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
-            return "\(who): \(window); AI jobs wait until \(when)"
+            return "\(who): \(window); AI jobs wait until \(AIPolicyDisplay.formatResetIST(until))"
         }
         return "\(who): \(window); AI jobs wait until it resets"
     }

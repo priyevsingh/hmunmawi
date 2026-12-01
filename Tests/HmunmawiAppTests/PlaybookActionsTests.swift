@@ -100,7 +100,7 @@ import Testing
         #expect(PlaybookMode.mode(for: .pageTitle) == .auto)
     }
 
-    @Test func leftoverStoreDraftDowngradesToAdvice() {
+    @MainActor @Test func leftoverStoreDraftDowngradesToAdvice() throws {
         let leftover = PlaybookAction(
             id: "store|Presence|IN", kind: Suggestion.Kind.storePage.rawValue, phase: "inProgress",
             plannedDate: nil, wait: PlaybookWait.ownerApple.rawValue, waitUntil: nil,
@@ -126,7 +126,7 @@ import Testing
                     == "A Presence App Store suggestion — Hmunmawi does not draft or submit this")
         let reviewed = job("playbook.asc-review", payload: .object(["app": .string("Presence"), "suggestion_id": .string("store|Presence|IN")]))
         #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("information only"))
-        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("does not create App Store drafts"))
+        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("not written to App Store Connect"))
         #expect(!JobText.detail(reviewed, event: nil, ruleName: nil).contains("Approve"))
         #expect(!JobText.detail(reviewed, event: nil, ruleName: nil).contains("Started by hand"))
         #expect(JobText.title(job("playbook.act", payload: .object(["title": .string("Rewrite a page title")])))
@@ -145,7 +145,7 @@ import Testing
         #expect(!JobText.detail(shield, event: nil, ruleName: nil).contains("Started by hand"))
     }
 
-    @Test func pageTitleActionDoesNotAskYouToMarkItDone() {
+    @MainActor @Test func pageTitleActionDoesNotAskYouToMarkItDone() {
         #expect(Playbook.pageTitleAction.contains("Clicks are compared 14 days after the new title is live."))
         #expect(!Playbook.pageTitleAction.contains("Mark Done"))
     }

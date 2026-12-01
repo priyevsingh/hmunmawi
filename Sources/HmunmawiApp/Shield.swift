@@ -391,6 +391,7 @@ private struct SubmitRow: View {
                 if waiting {
                     Label("With Apple now. Fingers crossed, toes too.", systemImage: "paperplane.fill").foregroundStyle(.secondary)
                 } else {
+                    // First tap only opens the confirmation dialog; shieldFix(submit) runs from that dialog, never here.
                     Button { confirm = true } label: { Label(busy ? "Sort it for me: Submitting" : "Sort it for me: Submit for Review", systemImage: "sparkles") }
                         .buttonStyle(.pillProminent).disabled(!ready || busy)
                         .help(ready ? "Hmunmawi submits this version after you confirm" : "Clear the blockers above first")

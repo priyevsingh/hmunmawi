@@ -117,7 +117,7 @@ public enum JobText {
             let sid = job.payload[path: "suggestion_id"]?.string ?? ""
             let territory = sid.split(separator: "|").last.map(String.init) ?? ""
             let region = territory.isEmpty ? "India" : territory
-            return "English-only custom product page suggestion for \(app) (\(region)). This is information only. Hmunmawi does not create App Store drafts, write to App Store Connect, or submit anything to Apple."
+            return "English-only custom product page suggestion for \(app) (\(region)). This is information only. This Next-step suggestion is not written to App Store Connect."
         }
         if job.kind == "agent.request" {
             let reason = job.payload[path: "reason"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
