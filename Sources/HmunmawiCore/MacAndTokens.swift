@@ -89,7 +89,9 @@ public enum JobText {
             return "Deal pitch ready: \(app) → \(dirName)"
         }
         if job.kind == "playbook.asc-review" {
-            return "Review an App Store draft — Hmunmawi will not submit it"
+            let app = job.payload[path: "app"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let who = app.isEmpty ? "an App Store change" : "a \(app) App Store change"
+            return "Review \(who) — not written to App Store Connect; Hmunmawi will not submit it"
         }
         if job.kind == "playbook.act" {
             let title = job.payload[path: "title"]?.string ?? "a Next step"
@@ -110,6 +112,13 @@ public enum JobText {
 
     public static func detail(_ job: Job, event: StoredEvent?, ruleName: String?) -> String {
         var parts: [String] = []
+        if job.kind == "playbook.asc-review" {
+            let app = job.payload[path: "app"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "the app"
+            let sid = job.payload[path: "suggestion_id"]?.string ?? ""
+            let territory = sid.split(separator: "|").last.map(String.init) ?? ""
+            let region = territory.isEmpty ? "India" : territory
+            return "Local English-only custom product page plan for \(app) (\(region)). It is not in App Store Connect. Approve records your yes; nothing is submitted to Apple."
+        }
         if let event { parts.append(EventText.describe(event)) }
         if let ruleName { parts.append("rule: \(ruleName)") }
         return parts.isEmpty ? "Started by hand" : parts.joined(separator: " · ")

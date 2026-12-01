@@ -2,16 +2,18 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.7.16 (build 188), 1 Dec 2026
+## 1.7.16 (build 189), 1 Dec 2026
 
 **Fixed**
+- **The whole listing row opens the detail:** a single or double click anywhere on the row — including empty space — opens it, in the Log card, the expanded list, and Outreach.
+- **Listing links are the exact Hmunmawi page, or none:** a generic homepage, a thanks page, or a submit form is not stored as the listing URL. Until a public page exists, the row shows “No public page yet”.
 - **The Listings expand control stays on screen:** the collapsed card shows 9 rows plus “And N more”, so the control is no longer below the fold of the default Log window.
 - **A listing with no public page no longer looks like a live Open listing button:** the action is disabled and secondary, and “No public page yet” is shown next to it. “Follow-up sent” stays on one line.
 - **X numbers read (and other Safari-lock jobs) retry with a persisted backoff:** 1, 5, 15 and 30 minutes, stopping at the next scheduled slot, and surviving relaunch. SafariBusy or a closed tab is a soft failure: the last good x/native.json is kept while it is under about 6 hours old, no failure card is shown during retries, and one notice appears only after the retry budget is used up. A success clears it.
 
 **Added**
 - **Listing rows open a detail view, and “And N more” expands the full list:** Click a listing on the Log page or in Outreach to see its status, dates, notes, and link, with Open listing and Copy link (including from the right-click menu). Missing fields are labelled, never blank. “And N more” under Listings and Outreach follow-ups expands the rest of the list.
-- **Next steps run on Auto and show what has been done, planned, and waited on:** Each step shows a short activity line and names a real waiter when one is recorded — a local Mac job, a Claude Team session or weekly limit (with the reset time), the cloud AI/credit job, site PR checks, Google data lag, or your yes for Apple. Ads and prices stay advice. India store suggestions stay English-only. Anything for Apple is drafted in PREPARE_FOR_SUBMISSION, then waits in Needs your OK, and is never submitted. Done asks what you actually did.
+- **Next steps run on Auto and show what has been done, planned, and waited on:** Each step shows a short activity line and names a real waiter when one is recorded — a local Mac job, a Claude Team session or weekly limit (with the reset time), the cloud AI/credit job, site PR checks, Google data lag, or your yes for Apple. Ads and prices stay advice. India store suggestions stay English-only. Anything for Apple is prepared as a local English-only plan, waits in Needs your OK, is not written to App Store Connect until that path is enabled, and is never submitted. Done asks what you actually did.
 
 **Changed**
 - **Per-kind Auto or Ask me in Settings → Next steps:** Auto is the default. You can switch a kind to Ask me later.

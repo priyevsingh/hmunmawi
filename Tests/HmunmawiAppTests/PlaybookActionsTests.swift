@@ -92,7 +92,12 @@ import Testing
         }
         #expect(AppModel.isCriticalWaiting(job("playbook.act")))
         #expect(AppModel.isCriticalWaiting(job("playbook.asc-review")))
-        #expect(JobText.title(job("playbook.asc-review")) == "Review an App Store draft — Hmunmawi will not submit it")
+        #expect(JobText.title(job("playbook.asc-review", payload: .object(["app": .string("Presence")])))
+                    == "Review a Presence App Store change — not written to App Store Connect; Hmunmawi will not submit it")
+        let reviewed = job("playbook.asc-review", payload: .object(["app": .string("Presence"), "suggestion_id": .string("store|Presence|IN")]))
+        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("not in App Store Connect"))
+        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("nothing is submitted"))
+        #expect(!JobText.detail(reviewed, event: nil, ruleName: nil).contains("Started by hand"))
         #expect(JobText.title(job("playbook.act", payload: .object(["title": .string("Rewrite a page title")])))
                 == "Start this Next step: Rewrite a page title")
     }
