@@ -286,14 +286,15 @@ enum PlaybookRunner {
         return PlaybookTimeline.parse(value)
     }
 
-    /// Parks an ASC draft in Log → Needs your OK. Approving acknowledges the draft; nothing is submitted to Apple.
+    /// Parks a planned App Store change in Log → Needs your OK. Approving records your yes; nothing is written to or submitted to Apple.
     @MainActor static func enqueueAppleReview(_ action: PlaybookAction, suggestion: Suggestion, model: AppModel) async {
         guard !model.isDemo, let store = model.liveStore else { return }
+        let fallback = "Local English-only plan only. It has not been written to App Store Connect. Hmunmawi will not submit it."
         let payload: JSONValue = .object([
             "suggestion_id": .string(suggestion.id),
             "app": .string(suggestion.app ?? ""),
             "kind": .string(suggestion.kind.rawValue),
-            "note": .string(action.note ?? "A draft is in PREPARE_FOR_SUBMISSION. Review it; Hmunmawi never submits it."),
+            "note": .string(action.note ?? fallback),
             "submit": .bool(false),
         ])
         _ = try? await store.enqueue(kind: "playbook.asc-review", resource: "appstoreconnect", priority: 3,
