@@ -11,12 +11,12 @@
         },
         {
           "title": "Next steps run themselves and show what they are waiting on",
-          "detail": "Each Next step shows what has been done, what is planned, and what it is waiting on — a Mac job, a Claude Team limit, site PR checks, Google data lag, or your yes for Apple. Ads stay advice, and India store suggestions stay in English.",
+          "detail": "Each Next step shows what has been done, what is planned, and what it is waiting on — a Mac job, a Claude Team limit, site PR checks, or Google data lag. Store pages, ads and prices stay advice, and India store suggestions stay in English. Hmunmawi does not create App Store drafts or submit anything to Apple.",
           "action": "page:log"
         },
         {
           "title": "Auto or Ask me for each kind of Next step",
-          "detail": "Next steps start on Auto by default, including page titles and store drafts. Anything for Apple waits for your yes and is never submitted. You can switch a kind to Ask me in Settings.",
+          "detail": "Next steps start on Auto by default, including page titles. Store pages, ads and prices stay advice. You can switch a runnable kind to Ask me in Settings.",
           "action": "settings:general"
         }
       ]

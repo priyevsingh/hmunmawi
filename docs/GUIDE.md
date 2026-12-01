@@ -96,7 +96,7 @@ The last 28 days from *Seen* (Google, YouTube, Bing) → *Visited* → *Saw an a
 
 <details><summary>How it works</summary>
 
-Worked out from your own numbers, no AI: search queries with no page, pages Google shows on its first page (position 10 or better, 100+ times in 28 days) that get under half your site's own click rate (rewrite the title and description), channels pulling this week, countries that look but don't download. Mark one Done and the number it should move is compared 14 days later, even after the step stops showing. Ads are suggested only above the cost per download you set in Settings → General. Press **Copy brief** on any step to copy a ready prompt brief for Claude Code or another coding agent.
+Worked out from your own numbers, no AI: search queries with no page, pages Google shows on its first page (position 10 or better, 100+ times in 28 days) that get under half your site's own click rate (rewrite the title and description), channels pulling this week, countries that look but don't download. Mark one Done and the number it should move is compared 14 days later, even after the step stops showing. Ads are suggested only above the cost per download you set in Settings → General. Store-page, ads and price steps stay as suggestions: Hmunmawi does not draft or write in App Store Connect, and does not buy ads or change prices. Press **Copy brief** on any step to copy a ready prompt brief for Claude Code or another coding agent.
 
 </details>
 

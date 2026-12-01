@@ -1,7 +1,8 @@
 import Foundation
 import HmunmawiCore
 
-/// Auto or Ask me, per Next step kind. Default is Auto. Ads and prices stay advice even on Auto.
+/// Auto or Ask me, per Next step kind. Default is Auto.
+/// Store pages, ads and prices stay advice even on Auto.
 enum PlaybookMode: String, CaseIterable, Sendable {
     case auto, ask
 
@@ -19,8 +20,9 @@ enum PlaybookMode: String, CaseIterable, Sendable {
     }
 
     /// Kinds Hmunmawi will never execute (advice only), even when the setting is Auto.
+    /// Store pages are included: Hmunmawi never drafts or writes in App Store Connect.
     static func isAdviceOnly(_ kind: Suggestion.Kind) -> Bool {
-        kind == .ads || kind == .countryPrice
+        kind == .ads || kind == .countryPrice || kind == .storePage
     }
 }
 
@@ -223,13 +225,33 @@ final class PlaybookActionStore {
     }
 
     func refreshFromHub() async {
-        guard let result = await PlaybookRunner.status() else { return }
+        guard let result = await PlaybookRunner.status() else {
+            downgradeStoreAdvice()
+            return
+        }
         for item in result {
             actions[item.id] = item
         }
+        downgradeStoreAdvice()
     }
 
-    /// Start work for Auto steps that have not been started. Returns a store-page draft that still needs your yes.
+    /// Store-page steps stay suggestions. Never leave a leftover Needs-your-OK draft state in the UI.
+    func downgradeStoreAdvice() {
+        for (id, action) in actions where action.kind == Suggestion.Kind.storePage.rawValue {
+            if action.phase == PlaybookPhase.advice.rawValue, !action.needsOK, (action.wait ?? "").isEmpty {
+                continue
+            }
+            var a = action
+            a.phase = PlaybookPhase.advice.rawValue
+            a.needsOK = false
+            a.submitted = false
+            a.wait = nil
+            a.waitUntil = nil
+            actions[id] = a
+        }
+    }
+
+    /// Start work for Auto steps that have not been started. Store pages are advice only and are not started.
     func startIfNeeded(_ suggestion: Suggestion, model: AppModel) async -> PlaybookAction? {
         if PlaybookMode.isAdviceOnly(suggestion.kind) { return nil }
         if PlaybookMode.mode(for: suggestion.kind) != .auto { return nil }
@@ -240,9 +262,6 @@ final class PlaybookActionStore {
         started.insert(suggestion.id)
         let result = await PlaybookRunner.run(suggestion, mode: .auto, dryRun: false)
         if let result { actions[suggestion.id] = result }
-        if result?.needsOK == true, result?.submitted == false {
-            await PlaybookRunner.enqueueAppleReview(result!, suggestion: suggestion, model: model)
-        }
         return result
     }
 }
@@ -288,6 +307,9 @@ enum PlaybookRunner {
 
     /// Parks a planned App Store change in Log → Needs your OK. Approving records your yes; nothing is written to or submitted to Apple.
     @MainActor static func enqueueAppleReview(_ action: PlaybookAction, suggestion: Suggestion, model: AppModel) async {
+        // Store steps are advice only. Never enqueue a Needs your OK App Store job.
+        return
+
         guard !model.isDemo, let store = model.liveStore else { return }
         let fallback = "Local English-only plan only. It has not been written to App Store Connect. Hmunmawi will not submit it."
         let payload: JSONValue = .object([
@@ -310,9 +332,6 @@ enum PlaybookRunner {
                            why: "", action: job.payload[path: "action"]?.string ?? "", score: 0, metric: nil, higherIsBetter: true)
         let result = await run(s, mode: .auto, dryRun: false)
         if let result { PlaybookActionStore.shared.apply(result) }
-        if result?.needsOK == true, result?.submitted == false {
-            await enqueueAppleReview(result!, suggestion: s, model: model)
-        }
     }
 
     @MainActor static func enqueueAsk(_ suggestion: Suggestion, model: AppModel) async {

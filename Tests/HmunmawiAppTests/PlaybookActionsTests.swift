@@ -74,7 +74,7 @@ import Testing
             UserDefaults.standard.removeObject(forKey: PlaybookMode.key(kind))
             if PlaybookMode.isAdviceOnly(kind) {
                 #expect(PlaybookMode.isAdviceOnly(kind))
-                #expect(kind == .ads || kind == .countryPrice)
+                #expect(kind == .ads || kind == .countryPrice || kind == .storePage)
             } else {
                 #expect(PlaybookMode.mode(for: kind) == .auto)
             }
@@ -85,18 +85,34 @@ import Testing
         #expect(PlaybookMode.mode(for: .pageTitle) == .auto)
     }
 
+    @Test func leftoverStoreDraftDowngradesToAdvice() {
+        let leftover = PlaybookAction(
+            id: "store|Presence|IN", kind: Suggestion.Kind.storePage.rawValue, phase: "inProgress",
+            plannedDate: nil, wait: PlaybookWait.ownerApple.rawValue, waitUntil: nil,
+            timeline: "Waiting on your yes for Apple", note: "old draft", deferred: nil,
+            needsOK: true, submitted: false, pr: nil, activity: [])
+        PlaybookActionStore.shared.apply(leftover)
+        PlaybookActionStore.shared.downgradeStoreAdvice()
+        let got = try #require(PlaybookActionStore.shared.action(for: leftover.id))
+        #expect(got.phase == "advice")
+        #expect(!got.needsOK)
+        #expect(got.wait == nil)
+        #expect(PlaybookMode.isAdviceOnly(.storePage))
+    }
+
     @Test func playbookJobsAreCriticalAndNamedClearly() {
         func job(_ kind: String, payload: JSONValue = .object([:])) -> Job {
             Job(id: 1, kind: kind, resource: "playbook", priority: 3, state: .waitingApproval,
                 attempts: 0, maxAttempts: 1, runAfter: 0, payload: payload)
         }
         #expect(AppModel.isCriticalWaiting(job("playbook.act")))
-        #expect(AppModel.isCriticalWaiting(job("playbook.asc-review")))
+        #expect(!AppModel.isCriticalWaiting(job("playbook.asc-review")))
         #expect(JobText.title(job("playbook.asc-review", payload: .object(["app": .string("Presence")])))
-                    == "Review a Presence App Store change — not written to App Store Connect; Hmunmawi will not submit it")
+                    == "A Presence App Store suggestion — Hmunmawi does not draft or submit this")
         let reviewed = job("playbook.asc-review", payload: .object(["app": .string("Presence"), "suggestion_id": .string("store|Presence|IN")]))
-        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("not in App Store Connect"))
-        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("nothing is submitted"))
+        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("information only"))
+        #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("does not create App Store drafts"))
+        #expect(!JobText.detail(reviewed, event: nil, ruleName: nil).contains("Approve"))
         #expect(!JobText.detail(reviewed, event: nil, ruleName: nil).contains("Started by hand"))
         #expect(JobText.title(job("playbook.act", payload: .object(["title": .string("Rewrite a page title")])))
                 == "Start this Next step: Rewrite a page title")
