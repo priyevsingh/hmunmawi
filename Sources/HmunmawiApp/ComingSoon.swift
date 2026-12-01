@@ -20,20 +20,13 @@ struct ComingSoon: View {
         /// No build or version change for 30+ days (and not with Apple): shown as one quiet line, not checked.
         var parked = false
         var lastWork: Date?
+        /// When this reading was last successfully checked (not when the build was uploaded).
+        var checkedAt: Date?
+        var checkedLine: String = ""
     }
 
-    /// The newest sign of work on a version: a build upload or the version itself being created or changed.
-    static func lastWork(_ p: JSONValue) -> Date? {
-        ["build_uploaded", "version_created"].compactMap { p[path: $0]?.string.flatMap { try? Date($0, strategy: .iso8601) } }.max()
-    }
-
-    static func isParked(_ p: JSONValue) -> Bool {
-        let withApple: Set<String> = ["WAITING_FOR_REVIEW", "READY_FOR_REVIEW", "IN_REVIEW", "PENDING_DEVELOPER_RELEASE",
-                                      "PENDING_APPLE_RELEASE", "ACCEPTED", "PROCESSING_FOR_DISTRIBUTION", "REJECTED", "METADATA_REJECTED"]
-        if withApple.contains(p[path: "state"]?.string ?? "") { return false }
-        guard let last = lastWork(p) else { return true }
-        return Date.now.timeIntervalSince(last) > 30 * 86_400
-    }
+    static func lastWork(_ p: JSONValue) -> Date? { ReleaseStage.lastWork(p) }
+    static func isParked(_ p: JSONValue) -> Bool { ReleaseStage.isParked(p) }
 
     static let stages = ["Building", "TestFlight", "Submitted", "In review", "Live"]
 
@@ -98,8 +91,12 @@ struct ComingSoon: View {
                 facts.append("Build \(b)" + (when.map { " · uploaded \(Ago.text($0))" } ?? ""))
             }
             if let lv = p[path: "live_version"]?.string { facts.append("Live now: \(lv)") }
+            let checkedAt = Date(timeIntervalSince1970: Double(e.occurredAt) / 1000)
+            let moving = ReleaseStage.isMoving(state: state, buildProcessing: p[path: "build_processing"]?.string,
+                                               uploaded: p[path: "build_uploaded"]?.string.flatMap { try? Date($0, strategy: .iso8601) })
+            let checkedLine = ReleaseStage.checkedCaption(at: checkedAt, moving: moving, parked: false)
             return Release(id: app, app: app, version: p[path: "version"]?.string, live: live, stage: stage,
-                           status: status, problem: problem, facts: facts)
+                           status: status, problem: problem, facts: facts, checkedAt: checkedAt, checkedLine: checkedLine)
         }
         .sorted { $0.live == $1.live ? $0.app < $1.app : !$0.live }
     }
@@ -172,6 +169,9 @@ struct LaunchTrack: View {
             if !release.facts.isEmpty {
                 Text(release.facts.joined(separator: "  ·  ")).font(.callout).foregroundStyle(.secondary)
             }
+            if !release.checkedLine.isEmpty {
+                Text(release.checkedLine).font(.callout).foregroundStyle(.tertiary)
+            }
             if !release.live || release.version != nil { ShieldView(app: release.app) }
             if let model { TestFlightTidy(app: release.app, model: model); if !release.live { NominationsPart(app: release.app, model: model) } }
         }
@@ -239,6 +239,9 @@ struct ComingSoonStrip: View {
             Spacer(minLength: 8)
             if let fact = r.facts.first {
                 Text(fact).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if !r.checkedLine.isEmpty {
+                Text(r.checkedLine).font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
             Image(systemName: "chevron.right").font(.callout.weight(.semibold)).foregroundStyle(.tertiary)
         }

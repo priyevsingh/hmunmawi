@@ -63,7 +63,9 @@ struct MenuBarBasics: View {
 
 /// Which moments become Mac notifications, and the one permission button.
 struct NotificationChoices: View {
+    @Environment(AppModel.self) private var model: AppModel?
     @State private var s = MenuBarSettings.shared
+    @State private var stagePrefs = StageAlertPrefs.current
     @State private var auth = MacNotifier.shared.authorizationText
     @State private var testNote: String?
     @State private var held = 0
@@ -77,6 +79,16 @@ struct NotificationChoices: View {
                     .disabled(!s.prefs.enabled)
             }
             Toggle("Show review text in notifications", isOn: $s.prefs.showDetails).disabled(!s.prefs.enabled)
+            Text("Also send App Store stage changes to iMessage and ntfy").font(.callout).foregroundStyle(.secondary)
+            ForEach(ReleaseStage.PhoneGroup.allCases) { group in
+                Toggle(group.title, isOn: Binding(
+                    get: { stagePrefs.phoneEnabled(group) },
+                    set: { on in
+                        stagePrefs.setPhone(group, enabled: on)
+                        stagePrefs.save()
+                        Task { await model?.setStageRuleEnabled(group.ruleID, enabled: on) }
+                    }))
+            }
             LabeledContent("On this Mac", value: auth)
             HStack {
                 if MacNotifier.shared.authorization != .authorized {

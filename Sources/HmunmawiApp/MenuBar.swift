@@ -243,7 +243,7 @@ struct MenuBarPanel: View {
         if !items.isEmpty {
             section(model.isDemo ? "Latest (sample)" : "Latest") {
                 ForEach(items) { e in
-                    Button { open(e.kind == "review.new" || e.kind == "asc.webhook" || e.kind == "ci.build" ? "apps" : "today") } label: {
+                    Button { open(e.kind == "review.new" || e.kind == "asc.webhook" || e.kind == "ci.build" || e.kind == "release.stage" ? "apps" : "today") } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: icon(e.kind)).foregroundStyle(tint(e)).frame(width: 16)
                             VStack(alignment: .leading, spacing: 1) {
@@ -272,7 +272,7 @@ struct MenuBarPanel: View {
     static func heading(_ e: StoredEvent) -> String {
         if let app = e.app, !app.isEmpty { return app }
         switch e.kind {
-        case "asc.webhook": return "App Store Connect"
+        case "asc.webhook", "release.stage": return "App Store Connect"
         case "ci.build": return "Build"
         default: return "Hmunmawi"
         }

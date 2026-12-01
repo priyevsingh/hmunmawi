@@ -424,6 +424,7 @@ private struct SubmitRow: View {
                     let r = await model.shieldFix(.object(p))
                     busy = false
                     result = r.ok ? "Sent to Apple. You can pull it back while it waits." : "Couldn't submit: \(r.message)"
+                    if r.ok { await model.refreshReleaseIfDue(reason: "submit", debounce: 0, preempt: true) }
                     if r.ok { ShieldMemory.remember(vid, "submit", undo: r.undo) }
                 }
             }
@@ -487,6 +488,7 @@ struct TestFlightTidy: View {
         let r = await model.shieldFix(.object(["fix": .string("expire_old_builds"), "app_id": .string(appID), "ids": .array(ids)]))
         busy = false
         result = r.ok ? r.message : "Couldn't expire them: \(r.message)"
+        if r.ok { await model.refreshReleaseIfDue(reason: "tidy", debounce: 0, preempt: true) }
     }
 }
 

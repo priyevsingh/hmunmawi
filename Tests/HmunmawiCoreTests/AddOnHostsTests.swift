@@ -44,6 +44,9 @@ import HmunmawiProtocol
         #expect(manifest.mayEmit("revenue.daily"))
         #expect(manifest.mayEmit(OfficialSalesReport.kind),
                 "Apple's official daily report event must be in emits, or the core drops it and the ntfy/iMessage rule never fires")
+        #expect(manifest.mayEmit(ReleaseStage.stageKind),
+                "A confirmed stage change must be in emits, or the Mac and phone alerts are dropped")
+        #expect(manifest.poll?.everySeconds == 60)
     }
 }
 

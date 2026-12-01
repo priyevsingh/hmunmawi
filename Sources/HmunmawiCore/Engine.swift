@@ -261,7 +261,11 @@ public actor Engine {
             // the wait, up to 8x its own interval but never past 2 hours (a slow add-on's 6 h check isn't pushed
             // to 2 days by one network outage); the first success resets it.
             let every = Millis(schedule.everySeconds) * 1000
-            let wait = min(every << Millis(min(failuresInRow[id] ?? 0, 3)), max(every, 2 * 3_600_000))
+            var wait = min(every << Millis(min(failuresInRow[id] ?? 0, 3)), max(every, 2 * 3_600_000))
+            // When App Store Connect reports little remaining budget (or a recent 429), wait 15 minutes instead of the slim interval.
+            if id == "appstoreconnect", let extra = QuotaLedger.shared.tightness() {
+                wait = max(wait, Millis(extra * 1000))
+            }
             if let last = lastPoll[id], t >= last, t - last < wait { continue }   // a stamp from the future (clock change) counts as due
             guard (try? await host.isApproved(id)) == true else { continue }
             lastPoll[id] = t

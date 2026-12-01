@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.17",
+      "items": [
+        {
+          "title": "The launch track stays up to date while a version is on its way",
+          "detail": "While a build is processing or a version is with Apple, Hmunmawi re-reads that app every minute or so, and at once when Apple sends a webhook. Each app shows when it was last checked, separate from when the build was uploaded.",
+          "action": "page:apps"
+        },
+        {
+          "title": "The official daily sales report can reach iMessage and ntfy",
+          "detail": "When Apple's daily sales report lands, Hmunmawi can send the same official message to iMessage and ntfy. A report that was already on this Mac but never accepted is sent once, not again.",
+          "action": "page:today"
+        },
+        {
+          "title": "App Store stage changes on this Mac and on your phone",
+          "detail": "When a version moves — in review, approved, sent back, or live — this Mac can show a banner after the reading is confirmed. iMessage and ntfy follow the same stages; waiting for review stays on this Mac unless you switch it on.",
+          "action": "settings:menubar"
+        }
+      ]
+    },
+    {
       "version": "1.7.16",
       "items": [
         {

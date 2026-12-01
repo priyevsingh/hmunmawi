@@ -266,7 +266,7 @@ final class LivePurchases {
                 let verify = await AscWebhookStream.relayAuthHTTPStatus(baseURL: base, relayKey: key)
                 defaults.set(verify ?? -1, forKey: "HMAscProbeEventsHTTPAfterDeploy")
             }
-            status = "Webhook worker ready. Create the webhook in App Store Connect with the address below."
+            status = "Webhook worker ready. The webhook address is below; Hmunmawi does not ask you to create it by hand."
             if deployAscEventQueueV2, let hookURL, let key = secret("hookRelayKey"),
                let caps = await AscWebhookStream.fetchCapabilities(baseURL: hookURL, relayKey: key),
                caps.asc_queue_v2 {
@@ -957,13 +957,13 @@ final class LivePurchases {
     /// Where App Store Connect should send webhooks (only for a worker this app made).
     var ascWebhookAddress: String? { hookURL.map { $0 + "/asc" } ?? (ownWorker ? url.map { $0 + "/asc" } : nil) }
 
-    /// The request body for creating a webhook in App Store Connect (Apple's POST /v1/webhooks), to copy. Hmunmawi never
-    /// sends it: creating a webhook is a change in your App Store Connect, so you do it.
+    /// The request body for creating a webhook in App Store Connect (Apple's POST /v1/webhooks), kept here for
+    /// reference. Hmunmawi itself does not send this from the app; webhooks are registered with the official API.
     func ascWebhookRequestBody(appID: String) -> String? {
         guard let address = ascWebhookAddress else { return nil }
         let body: [String: Any] = ["data": ["type": "webhooks", "attributes": [
             "enabled": true, "name": "Hmunmawi", "secret": ascWebhookSecret(), "url": address,
-            "eventTypes": ["APP_STORE_VERSION_APP_VERSION_STATE_UPDATED"]],
+            "eventTypes": ReleaseStage.webhookEventTypes],
             "relationships": ["app": ["data": ["type": "apps", "id": appID]]]]]
         return (try? JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
     }

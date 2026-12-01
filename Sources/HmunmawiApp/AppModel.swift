@@ -284,6 +284,7 @@ final class AppModel {
             Self.stage("before daily backup")
             _ = try? await Resilience.backUpIfDue(store: live, settings: configURL, backups: backupsDirectory)
             Self.stage("before settings load")
+            QuotaLedger.shared.load()
             config = try AppConfig.load(from: configURL)
             Routines.shared.seedIfNeeded(freshInstall: freshInstall)
             Routines.shared.start(model: self)
@@ -302,6 +303,18 @@ final class AppModel {
                     try? config.save(to: configURL)
                 }
                 UserDefaults.standard.set(true, forKey: "HMOfficialSalesAlertAdded")
+            }
+            if !UserDefaults.standard.bool(forKey: "HMStageAlertRulesAdded") {
+                let have = Set(config.rules.map(\.id))
+                let imessage = config.plugins["imessage"]?.isEmpty == false
+                let ntfy = config.plugins["ntfy"]?.isEmpty == false
+                if imessage || ntfy || !freshInstall {
+                    for r in StageAlertPrefs.rules(imessage: imessage, ntfy: ntfy) where !have.contains(r.id) {
+                        config.rules.append(r)
+                    }
+                    try? config.save(to: configURL)
+                    UserDefaults.standard.set(true, forKey: "HMStageAlertRulesAdded")
+                }
             }
             if !UserDefaults.standard.bool(forKey: "HMWeeklyDigestAdded"), !freshInstall || config.plugins["imessage"]?.isEmpty == false {
                 if !config.rules.contains(where: { $0.id == "tpl-weekly-digest" }) {
@@ -800,7 +813,9 @@ final class AppModel {
         guard replayObserver == nil else { return }
         replayObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let m = self.missedMoment else { return }
+                guard let self else { return }
+                await self.refreshReleaseIfDue(reason: "focus")
+                guard let m = self.missedMoment else { return }
                 self.missedMoment = nil
                 guard PaymentMoment.shouldReplayMissed(event: m) else { return }
                 try? await Task.sleep(for: .milliseconds(600))   // let the window come forward first
@@ -1463,6 +1478,9 @@ final class AppModel {
     func ingestLocal(_ events: [Event]) async {
         guard let liveStore, !events.isEmpty else { return }
         for e in events { _ = try? await liveStore.ingest(e, rules: await rules(for: e)) }
+        if events.contains(where: { $0.kind == "asc.webhook" }) {
+            await refreshReleaseIfDue(reason: "webhook", debounce: 15)
+        }
     }
 
     func startLivePurchases() {
@@ -1471,6 +1489,9 @@ final class AppModel {
             guard let self, let liveStore else { throw AscWebhookStream.StreamError.applyFailed }
             for e in events {
                 _ = try await liveStore.ingest(e, rules: await self.rules(for: e))
+            }
+            if events.contains(where: { $0.kind == "asc.webhook" }) {
+                await self.refreshReleaseIfDue(reason: "webhook", debounce: 15)
             }
         }
         // Names an App Store version id ("Pulse Diary 4.1.7") from the add-on's release snapshots, when it knows it.
@@ -1493,10 +1514,31 @@ final class AppModel {
 
     /// Right after a connection is allowed or its keys are saved, it checks once, so the result shows in
     /// seconds instead of at its next scheduled check (which can be hours away).
+    private var lastReleaseRefresh = Date.distantPast
+
+    func setStageRuleEnabled(_ id: String, enabled: Bool) async {
+        guard let i = config.rules.firstIndex(where: { $0.id == id }) else { return }
+        config.rules[i].enabled = enabled
+        try? config.save(to: configURL)
+    }
+
+
+    /// Re-reads the launch track (a slim App Store Connect check). Debounced so focus and a burst of webhooks don't stack.
+    /// `preempt` is for an action you just took (tidy, submit): a check already running is stopped so the new state is read.
+    func refreshReleaseIfDue(reason: String, debounce: TimeInterval = 45, preempt: Bool = false) async {
+        guard Date.now.timeIntervalSince(lastReleaseRefresh) >= debounce else { return }
+        guard let engine else { return }
+        if !preempt, await engine.isPolling("appstoreconnect") { return }
+        lastReleaseRefresh = Date.now
+        await engine.poll("appstoreconnect", preempt: preempt)
+        await refresh()
+    }
+
     func checkNowIfReady(_ id: String) async {
         guard let row = addOns.first(where: { $0.id == id }), row.approved, row.missing.isEmpty,
               row.manifest.poll != nil, let engine else { return }
         await engine.poll(id, preempt: true)
+        lastReleaseRefresh = Date.now
         await refresh()
     }
 

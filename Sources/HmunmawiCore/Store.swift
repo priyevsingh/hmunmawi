@@ -80,9 +80,45 @@ public actor Store {
         return n
     }
 
+    /// Kinds that keep one current row per dedupe key (the launch-track snapshot is rewritten on every successful check
+    /// so "Checked X ago" can move forward). Rules never fire on these: a stage change is a separate event.
+    public static let replaceableKinds: Set<String> = [ReleaseStage.snapshotKind]
+
+
+    /// Updates the existing row in place (same id) and bumps `eventsEpoch` so the UI reloads the check time.
+    /// No rules, no audit flood: this is a current reading, not news.
+    private func upsertReplaceable(_ event: Event, receivedAt: Millis) throws -> IngestResult {
+        let payloadText = try event.payload.canonicalText()
+        let existing = try db.query(
+            "SELECT id, payload FROM events WHERE dedupe_key = ?",
+            [.text(event.dedupeKey)])
+        if let row = existing.first, let id = row.int("id") {
+            let oldPayload = row.string("payload") ?? ""
+            try db.execute("""
+                UPDATE events SET source = ?, kind = ?, app = ?, payload = ?, occurred_at = ?, received_at = ?, has_day = ?
+                WHERE id = ?
+                """, [.text(event.source), .text(event.kind), event.app.map(SQLValue.text) ?? .null,
+                      .text(payloadText), .integer(event.occurredAt), .integer(receivedAt),
+                      .integer(Self.hasDay(event.payload) ? 1 : 0), .integer(id)])
+            eventsEpoch += 1
+            return IngestResult(eventID: id, duplicate: oldPayload == payloadText, jobIDs: [], dryRunRuleIDs: [])
+        }
+        try db.execute("""
+            INSERT INTO events (source, kind, app, payload, occurred_at, received_at, dedupe_key, has_day)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, [.text(event.source), .text(event.kind), event.app.map(SQLValue.text) ?? .null,
+                  .text(payloadText), .integer(event.occurredAt), .integer(receivedAt),
+                  .text(event.dedupeKey), .integer(Self.hasDay(event.payload) ? 1 : 0)])
+        eventsEpoch += 1
+        return IngestResult(eventID: db.lastInsertID, duplicate: false, jobIDs: [], dryRunRuleIDs: [])
+    }
+
     public func ingest(_ event: Event, rules: [Rule]) throws -> IngestResult {
         try db.transaction {
             let t = now()
+            if Self.replaceableKinds.contains(event.kind) {
+                return try upsertReplaceable(event, receivedAt: t)
+            }
             try db.execute("""
                 INSERT OR IGNORE INTO events (source, kind, app, payload, occurred_at, received_at, dedupe_key, has_day)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)

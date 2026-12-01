@@ -4,6 +4,16 @@
 > deploy to your own account from Settings → General → Live sales). Users don't need to read it: the app sets
 > the worker up for you.
 
+Apple's official webhooks (App Store Connect API 4.0+) that this worker accepts, and that are registered on each
+app with the official `POST /v1/webhooks` and `PATCH /v1/webhooks/{id}` endpoints, are:
+
+- `APP_STORE_VERSION_APP_VERSION_STATE_UPDATED`
+- `BUILD_UPLOAD_STATE_UPDATED`
+- `BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED` (external TestFlight only; internal TestFlight is still read on a poll)
+
+The payload is a trigger. Hmunmawi re-reads that app and only then updates the launch track and, if the state
+changed, notifies. Settings does not ask you to paste a create request.
+
 ## How live sales reach your Mac, in plain words
 
 1. You switch on *within seconds* in Settings → General → Live sales; Hmunmawi deploys a small worker to **your own**

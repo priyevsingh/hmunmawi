@@ -62,12 +62,73 @@ public enum QuotaHeaders {
 /// The running record, in memory: the newest limit each host reported, and how many requests went to each in the
 /// last hour. Safe to call from any thread.
 public final class QuotaLedger: @unchecked Sendable {
-    public static let shared = QuotaLedger()
+    public static let shared: QuotaLedger = {
+        let ledger = QuotaLedger()
+        ledger.persistURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appending(path: "Hmunmawi/quota-ledger.json")
+        return ledger
+    }()
     private let lock = NSLock()
     private var latest: [String: QuotaReading] = [:]
     private var calls: [String: [Date]] = [:]
 
     public init() {}
+
+    /// Tests leave this nil so a throwaway ledger never writes to the real Application Support folder.
+    private var persistURL: URL?
+    private var lastPersist = Date.distantPast
+
+    private struct Saved: Codable {
+        var host: String
+        var limit: Int?
+        var remaining: Int?
+        var window: String?
+        var resetsAt: Date?
+        var lastTooMany: Date?
+        var seen: Date
+    }
+
+    public func load(from url: URL? = nil, now: Date = .now) {
+        let url = url ?? persistURL
+        guard let url, let data = try? Data(contentsOf: url),
+              let rows = try? JSONDecoder().decode([Saved].self, from: data) else { return }
+        lock.withLock {
+            for s in rows {
+                var r = latest[s.host] ?? QuotaReading(host: s.host, limit: nil, remaining: nil, window: nil, resetsAt: nil, callsLastHour: 0, lastTooMany: nil, seen: s.seen)
+                r.limit = s.limit ?? r.limit
+                r.remaining = s.remaining ?? r.remaining
+                r.window = s.window ?? r.window
+                r.resetsAt = s.resetsAt ?? r.resetsAt
+                r.lastTooMany = s.lastTooMany ?? r.lastTooMany
+                r.seen = s.seen
+                latest[s.host] = r
+            }
+        }
+    }
+
+    public func persist(to url: URL? = nil, now: Date = .now, force: Bool = false) {
+        let url = url ?? persistURL
+        guard let url else { return }
+        if !force, now.timeIntervalSince(lastPersist) < 5 { return }
+        let rows: [Saved] = lock.withLock {
+            latest.values.map { r in
+                Saved(host: r.host, limit: r.limit, remaining: r.remaining, window: r.window, resetsAt: r.resetsAt, lastTooMany: r.lastTooMany, seen: r.seen)
+            }
+        }
+        lastPersist = now
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(rows) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Seconds to wait before the next App Store Connect check when the remaining budget is tight or a 429 just arrived.
+    public func tightness(host: String = "api.appstoreconnect.apple.com", now: Date = .now) -> TimeInterval? {
+        let r = lock.withLock { latest[host.lowercased()] }
+        if let t = r?.lastTooMany, now.timeIntervalSince(t) < 900 { return 900 }
+        if let rem = r?.remaining, let lim = r?.limit, lim > 0, rem < max(50, lim / 10) { return 900 }
+        return nil
+    }
 
     public func note(host rawHost: String?, status: Int, headers: [AnyHashable: Any], now: Date = .now) {
         guard let host = rawHost?.lowercased(), !host.isEmpty else { return }
@@ -86,6 +147,7 @@ public final class QuotaLedger: @unchecked Sendable {
             r.callsLastHour = times.count; r.seen = now
             latest[host] = r
         }
+        persist(now: now)
     }
 
     /// A reading a connection works out itself (no response headers), such as Cloudflare Workers requests today.

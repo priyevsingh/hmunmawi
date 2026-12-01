@@ -26,20 +26,30 @@ enum Pending {
     }
 }
 
-/// How often an app's builds, versions, TestFlight and Xcode Cloud are read. Busy apps (a version on its way, or a
-/// build in the last 3 days) every check; quiet ones (only the live version) every 3 hours. Reviews are read for
-/// every app on every check either way.
+/// How often an app's builds and version state are re-read. A version that is moving (processing, in review, or a
+/// build just uploaded) is checked about every minute; an active version every 15 minutes; a quiet live app every
+/// hour; a parked app every 3 hours. Sales, reviews and Rejection Shield run only on the hourly heavy check.
 enum Cadence {
-    static let quietSeconds: TimeInterval = 3 * 3600
-    static func due(_ appID: String) -> Bool {
+    static func due(_ appID: String, tight: Bool = false) -> Bool {
         guard let t = try? String(contentsOf: State.file("cadence-\(appID)"), encoding: .utf8) else { return true }
         let parts = t.split(separator: "|")
-        guard parts.count == 2, let last = Double(parts[0]) else { return true }
-        return parts[1] == "busy" || Date.now.timeIntervalSince1970 - last >= quietSeconds
+        guard parts.count >= 2, let last = Double(parts[0]) else { return true }
+        let mode = ReleaseStage.SlimMode(rawValue: String(parts[1])) ?? (parts[1] == "busy" ? .moving : .quiet)
+        return ReleaseStage.slimDue(lastAt: Date(timeIntervalSince1970: last), mode: mode, tight: tight)
     }
-    static func done(_ appID: String, busy: Bool) {
-        Pending.note(State.file("cadence-\(appID)"), "\(Date.now.timeIntervalSince1970)|\(busy ? "busy" : "quiet")")
+    static func done(_ appID: String, mode: ReleaseStage.SlimMode) {
+        Pending.note(State.file("cadence-\(appID)"), "\(Date.now.timeIntervalSince1970)|\(mode.rawValue)")
     }
+}
+
+/// The hourly heavy check (sales, reviews, Rejection Shield, daily watchers). Slim polls skip this work.
+enum Heavy {
+    static let interval: TimeInterval = 3600
+    static func due() -> Bool {
+        guard let t = try? String(contentsOf: State.file("hm-heavy-poll"), encoding: .utf8), let last = Double(t) else { return true }
+        return Date.now.timeIntervalSince1970 - last >= interval
+    }
+    static func done() { Pending.note(State.file("hm-heavy-poll"), "\(Date.now.timeIntervalSince1970)") }
 }
 
 /// How long one check may spend on heavy, postponable work (Rejection Shield, daily reads, backfills). The app
@@ -51,6 +61,25 @@ enum Budget {
     static var left: Bool { Date.now < until }
 }
 
+/// Set from Apple's X-Rate-Limit header (or a 429) so a slim poll can skip quiet apps when little budget remains.
+enum RateLimit {
+    nonisolated(unsafe) static var tight = false
+    static func note(headers: [String: String], status: Int) {
+        if status == 429 { tight = true; return }
+        let value = headers.first { $0.key.lowercased() == "x-rate-limit" }?.value
+            ?? headers.values.first { $0.contains("-lim:") && $0.contains("-rem:") }
+        guard let value else { return }
+        var rem: Int?, lim: Int?
+        for part in value.split(separator: ";") {
+            let kv = part.split(separator: ":", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard kv.count == 2, let n = Int(kv[1]) else { continue }
+            if kv[0].hasSuffix("-lim") { lim = n }
+            else if kv[0].hasSuffix("-rem") { rem = n }
+        }
+        if let rem, let lim, lim > 0 { tight = rem < max(50, lim / 10) }
+    }
+}
+
 struct AppStoreConnect: HmunmawiPlugin {
     static let base = "https://api.appstoreconnect.apple.com/v1"
     /// This add-on's own folder (the only place its sandbox lets it write).
@@ -59,8 +88,10 @@ struct AppStoreConnect: HmunmawiPlugin {
     static let longestGapDays = 45.0   // after a long gap the window grows to cover it, never past this
 
     func poll(core: Core) async throws -> [PluginEvent] {
-        Budget.until = Date.now.addingTimeInterval(240)
+        let heavy = Heavy.due()
+        Budget.until = heavy ? Date.now.addingTimeInterval(240) : Date.now.addingTimeInterval(45)
         Pending.notes = []   // a previous check the app never confirmed: its work will be read again
+        RateLimit.tight = false
         let apps = try await get("\(Self.base)/apps?limit=200&fields%5Bapps%5D=name,sku", core: core)
         var events: [PluginEvent] = []
         var offerProblem: String?
@@ -68,7 +99,7 @@ struct AppStoreConnect: HmunmawiPlugin {
         var fullApps: Set<String> = []   // apps read in full this check (see Cadence)
         // What this key can read, step by step, so setup can say exactly which role is missing.
         // Once a day: the key's role rarely changes (two of these reads download whole report files).
-        if Watch.dueToday("access") {
+        if heavy, Watch.dueToday("access") {
             events.append(PluginEvent(kind: "asc.access", app: nil, payload: await access(apps: apps, core: core),
                                       occurredAt: Int64(Date.now.timeIntervalSince1970 * 1000), dedupeKey: "asc-access-\(Self.hour())"))
             Watch.doneToday("access")
@@ -84,10 +115,10 @@ struct AppStoreConnect: HmunmawiPlugin {
         for app in apps[path: "data"]?.array ?? [] {
             guard let appID = app[path: "id"]?.string else { continue }
             let name = app[path: "attributes.name"]?.string ?? appID
-            let full = Cadence.due(appID)
-            if full { fullApps.insert(appID) }
-            let build = full ? try? await latestBuild(appID: appID, core: core) : nil
-            if full, let release = try? await releaseState(appID: appID, build: build, core: core) {
+            let slim = heavy || Cadence.due(appID, tight: RateLimit.tight)
+            if slim { fullApps.insert(appID) }
+            let build = slim ? try? await latestBuild(appID: appID, core: core) : nil
+            if slim, let release = try? await releaseState(appID: appID, build: build, core: core) {
                 // Heavy (every language, both versions), so only for versions you're still preparing or that wait for
                 // review, and at most every 6 hours: this key may be shared with your other tools' rate limit.
                 let shieldStates: Set<String> = ["PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED",
@@ -98,7 +129,7 @@ struct AppStoreConnect: HmunmawiPlugin {
                 // Parked versions (no build or change for 30+ days) aren't checked until work starts again.
                 let active = [release[path: "build_uploaded"]?.string, release[path: "version_created"]?.string]
                     .compactMap { $0.flatMap { try? Date($0, strategy: .iso8601) } }.max().map { Date.now.timeIntervalSince($0) < 30 * 86_400 } ?? false
-                if let vid = release[path: "version_id"]?.string, shieldStates.contains(release[path: "state"]?.string ?? ""),
+                if heavy, let vid = release[path: "version_id"]?.string, shieldStates.contains(release[path: "state"]?.string ?? ""),
                    active || release[path: "state"]?.string != "PREPARE_FOR_SUBMISSION",
                    Budget.left, Self.shieldDue(vid, slot: slot) {
                     // Rejection Shield: everything Apple would bounce, checked before you submit.
@@ -116,15 +147,38 @@ struct AppStoreConnect: HmunmawiPlugin {
                                               dedupeKey: "shield-\(appID)-\(vid)-\(Self.today())-\(slot)" + (complete ? "" : "-\(Self.hour())")))
                 }
                 // Busy: a version on its way that isn't parked, or a build in the last 3 days.
-                let recentBuild = build?[path: "attributes.uploadedDate"]?.string.flatMap { try? Date($0, strategy: .iso8601) }
-                    .map { Date.now.timeIntervalSince($0) < 3 * 86_400 } ?? false
-                let onItsWay = release[path: "version_id"]?.string != nil && (active || release[path: "state"]?.string != "PREPARE_FOR_SUBMISSION")
-                Cadence.done(appID, busy: onItsWay || recentBuild)
-                // Where the app is on its way to the App Store: version, review state and the newest TestFlight build.
-                events.append(PluginEvent(kind: "release.snapshot", app: name, payload: release,
+                let uploaded = release[path: "build_uploaded"]?.string.flatMap { try? Date($0, strategy: .iso8601) }
+                    ?? build?[path: "attributes.uploadedDate"]?.string.flatMap { try? Date($0, strategy: .iso8601) }
+                let parked = ReleaseStage.isParked(release)
+                let mode = ReleaseStage.slimMode(state: release[path: "state"]?.string,
+                                                 buildProcessing: release[path: "build_processing"]?.string,
+                                                 uploaded: uploaded, parked: parked)
+                Cadence.done(appID, mode: mode)
+                // One current row per app (the app upserts it); "Checked X ago" is this event's time.
+                events.append(PluginEvent(kind: ReleaseStage.snapshotKind, app: name, payload: release,
                                           occurredAt: Int64(Date.now.timeIntervalSince1970 * 1000),
-                                          dedupeKey: "release-\(appID)-\(Self.hour())"))
+                                          dedupeKey: ReleaseStage.snapshotDedupeKey(appID: appID)))
+                let hash = ReleaseStage.stateHash(release)
+                let hashFile = State.file("release-hash-\(appID)")
+                let previous = try? String(contentsOf: hashFile, encoding: .utf8)
+                if let previous, previous != hash {
+                    let state = release[path: "state"]?.string ?? ""
+                    let version = release[path: "version"]?.string
+                    events.append(PluginEvent(
+                        kind: ReleaseStage.stageKind, app: name,
+                        payload: .object([
+                            "state": .string(state),
+                            "previous_state": .string(previous.split(separator: "|").dropFirst().first.map(String.init) ?? ""),
+                            "version": version.map(JSONValue.string) ?? .null,
+                            "build": release[path: "build"] ?? .null,
+                            "title": .string(ReleaseStage.macTitle(app: name, state: state, version: version)),
+                        ]),
+                        occurredAt: Int64(Date.now.timeIntervalSince1970 * 1000),
+                        dedupeKey: "release-stage-\(appID)-\(hash.hashValueStable)"))
+                }
+                Pending.note(hashFile, hash)
             }
+
             if let icon = build.flatMap(iconURL) {
                 // The real App Store icon, from the newest build; sent once a day so the app always has it.
                 events.append(PluginEvent(kind: "icon.snapshot", app: name,
@@ -132,6 +186,7 @@ struct AppStoreConnect: HmunmawiPlugin {
                                           occurredAt: Int64(Date.now.timeIntervalSince1970 * 1000),
                                           dedupeKey: "icon-\(appID)-\(Self.today())"))
             }
+            if heavy {
             if Watch.dueToday("offercodes-\(appID)") {
                 // Once a day, as promised (each read is 1 + 2 per code calls); a failure is shown, then retried.
                 do {
@@ -215,7 +270,9 @@ struct AppStoreConnect: HmunmawiPlugin {
                     payload: .object(["app_id": .string(appID), "count": .number(Double(rows.count)), "more": .bool(more), "reviews": .array(rows)]),
                     occurredAt: Int64(Date.now.timeIntervalSince1970 * 1000), dedupeKey: "reviews-open-\(appID)-\(ids)"))
             }
+            }
         }
+        if heavy {
         if reviewsProblem == nil { StateFile.write(String(Date.now.timeIntervalSince1970), to: stampFile) }
         // Release watchers. Each area's result goes in "asc.watch" (ok / reason), so nothing fails quietly.
         var watch: [String: JSONValue] = [:]
@@ -248,6 +305,7 @@ struct AppStoreConnect: HmunmawiPlugin {
             if Budget.left, Watch.dueToday("perf-\(appID)") {
                 do { events += try await Watch.performance(appID: appID, app: name, get: g); watch["performance"] = watch["performance"] ?? .string("ok"); Watch.doneToday("perf-\(appID)") } catch { note("performance", error) }
             }
+
         }
         // Apple's official monthly finance reports (published ~1 week after a fiscal month ends). Months are named like
         // Apple's payments page ("2026-09" = September 2026) and asked for by Apple's fiscal period number (September =
@@ -280,6 +338,8 @@ struct AppStoreConnect: HmunmawiPlugin {
             events += await Sales.events(vendor: vendor, apps: apps[path: "data"]?.array ?? [], core: core)
             events += await Subscriptions.events(vendor: vendor, apps: apps[path: "data"]?.array ?? [], core: core)
             events += await SubEvents.events(vendor: vendor, apps: apps[path: "data"]?.array ?? [], core: core)
+        }
+            Heavy.done()
         }
         return events
     }
@@ -492,6 +552,7 @@ struct AppStoreConnect: HmunmawiPlugin {
 
     func get(_ url: String, core: Core) async throws -> JSONValue {
         let response = try await core.http(HTTPRequestSpec(url: url, headers: ["Authorization": "Bearer {{asc-jwt}}"]))
+        RateLimit.note(headers: response.headers, status: response.status)
         let body = (try? JSONValue.parse(response.body ?? "")) ?? .null
         if response.status == 429 {
             // Apple limits requests per key per hour, and this key may also be used by other tools: name it, don't call it a failure.
