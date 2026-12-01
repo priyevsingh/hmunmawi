@@ -88,6 +88,21 @@ private final class Calls: @unchecked Sendable {
         #expect(money.desiredTarget == "RUB")
     }
 
+    @Test @MainActor func aSeparateMoneyStoreDoesNotChangeFindingTitles() async {
+        let previous = InsightEngine.money
+        let probe = 14.74
+        let before = previous(probe)
+        let file = tempFile(); defer { try? FileManager.default.removeItem(at: file) }
+        write(file, date: "2026-11-29", rates: ["EUR": 1, "USD": 1.1, "INR": 90])
+        let money = Money(file: file, clock: { self.date("2026-11-29") }, fetcher: {
+            Money.Cached(date: "2026-11-29", rates: ["EUR": 1, "USD": 1.1, "INR": 90])
+        })
+        money.loadCache()
+        #expect(money.setTarget("INR") && money.target == "INR")
+        #expect(InsightEngine.money(probe) == before)
+        InsightEngine.money = previous
+    }
+
     @Test func aChoiceMadeBeforeItsRateArrivesIsAppliedWhenItDoes() async {
         let file = tempFile(); defer { try? FileManager.default.removeItem(at: file) }
         let money = Money(file: file, clock: { self.date("2026-11-29") },

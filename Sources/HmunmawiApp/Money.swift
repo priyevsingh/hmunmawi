@@ -58,7 +58,10 @@ final class Money {
 
     /// Findings ("MRR up since 28 Oct: about ≈₹10,430 now") read money in your currency, like every other screen.
     /// A snapshot of the rate, so the engine can format off the main thread; dollars while no rate exists.
+    /// Only the shared store drives titles. A test instance with its own rates file must not replace it
+    /// (parallel insight wording tests would then see ₹ and fail).
     private func shareWithInsights() {
+        guard self === Money.shared else { return }
         let code = target
         guard code != "USD", let rate = convert(1, from: "USD") else {
             InsightEngine.money = { v in "$" + v.formatted(.number.precision(.fractionLength(v < 100 ? 2 : 0))) }
