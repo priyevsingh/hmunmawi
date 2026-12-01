@@ -191,10 +191,11 @@ struct MenuBarPanel: View {
             section("Connections") {
                 if rows.allSatisfy(\.healthy) {
                     HStack(spacing: 4) {
-                        ForEach(rows) { c in Circle().fill(Brand.good).frame(width: 7, height: 7).help(c.name) }
+                        // No .help on these dots: a hover tooltip sits over the Latest rows directly underneath.
+                        ForEach(rows) { c in Circle().fill(Brand.good).frame(width: 7, height: 7) }
                         Text("All \(rows.count) working").font(.callout).foregroundStyle(.secondary).padding(.leading, 4)
                     }
-                    .accessibilityElement(children: .ignore).accessibilityLabel("All \(rows.count) connections working")
+                    .accessibilityElement(children: .ignore).accessibilityLabel(Self.connectionsSummaryLabel(names: rows.map(\.name)))
                 } else {
                     let broken = rows.filter { !$0.healthy }
                     Text("\(rows.count - broken.count) of \(rows.count) working").font(.callout).foregroundStyle(.secondary)
@@ -259,6 +260,11 @@ struct MenuBarPanel: View {
                 }
             }
         }
+    }
+
+    /// VoiceOver name list for the compact "all working" dots (no hover tooltip).
+    static func connectionsSummaryLabel(names: [String]) -> String {
+        "All \(names.count) connections working: " + names.joined(separator: ", ")
     }
 
     /// Who the moment is about. App Store Connect's version updates carry no app of their own (the version line names

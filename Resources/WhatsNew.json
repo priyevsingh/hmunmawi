@@ -13,6 +13,11 @@
           "title": "Directory listings keep their status in Outreach and Log",
           "detail": "Listings & forms shows every directory row with its status (submitted, merged, listed, or rejected), including Hmunmawi itself. The Log page lists them too.",
           "action": "page:log"
+        },
+        {
+          "title": "The menu bar panel gets out of the way",
+          "detail": "Opening the app window or a sheet such as Outreach closes the menu bar panel, so it no longer floats over what you just opened. Connection dots in the panel no longer show a hover tooltip over the list below.",
+          "action": "page:today"
         }
       ]
     },
