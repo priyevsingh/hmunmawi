@@ -2,6 +2,14 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.14 (build 184), 1 Dec 2026
+
+**Fixed**
+- **Stale user LaunchAgents whose program is missing are cleared on launch (`StaleLaunchAgents`):** If a job in `~/Library/LaunchAgents` points at a program that is no longer on this Mac, Hmunmawi boots it out and removes the leftover plist so it stops failing at login.
+
+**Added**
+- **Automatic GitHub Announcements for qualifying releases (`publish-release.sh`):** Opens a linked Announcements discussion for minor and major releases, and for feature patches when no announcement was posted in the last 48 hours. Overrides and a fail-safe skip keep the release itself unblocked.
+
 ## 1.7.13 (build 183), 30 Nov 2026
 
 **Fixed**
