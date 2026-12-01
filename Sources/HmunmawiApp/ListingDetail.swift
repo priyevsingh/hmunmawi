@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Labels for listing fields: a missing value is a short phrase, never a blank or a zero.
 enum ListingFields {
+    static let noPublicPage = "No public page yet"
+
     static func text(_ value: String?, empty: String) -> String {
         let t = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return t.isEmpty ? empty : t
@@ -56,13 +58,16 @@ struct ListingDetail: View {
                     .buttonStyle(.pill)
                 } else {
                     Button("Open listing") {}
-                        .buttonStyle(.pillProminent)
+                        .buttonStyle(.pill)
                         .disabled(true)
-                        .help("No public page yet")
+                        .accessibilityLabel("Open listing, \(ListingFields.noPublicPage)")
+                    Text(ListingFields.noPublicPage)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                     Button("Copy link") {}
                         .buttonStyle(.pill)
                         .disabled(true)
-                        .help("No public page yet")
+                        .help(ListingFields.noPublicPage)
                 }
             }
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
@@ -86,7 +91,7 @@ struct ListingDetail: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    row("Link", "No public page yet")
+                    row("Link", ListingFields.noPublicPage)
                 }
             }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.pillProminent) }
@@ -97,7 +102,11 @@ struct ListingDetail: View {
 
     @ViewBuilder private func row(_ label: String, _ value: String) -> some View {
         GridRow {
-            Text(label).gridColumnAlignment(.trailing).foregroundStyle(.secondary)
+            Text(label)
+                .gridColumnAlignment(.trailing)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
         .font(.callout)
@@ -142,6 +151,6 @@ struct ListingRow: View {
     } else {
         Button("Copy link") {}
             .disabled(true)
-        Text("No public page yet")
+        Text(ListingFields.noPublicPage)
     }
 }

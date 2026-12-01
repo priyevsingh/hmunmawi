@@ -96,28 +96,80 @@ enum MacJobRoutine {
             owned.insert(label)
             if hasOwnTimer(label), let err = await takeOver(label) { Routines.shared.note(r, err) }
         }
-        await retryFailed(owned)
+        await retryFailed(owned) { label in
+            guard let r = routines.first(where: { $0.does == RoutineKind.macJob.rawValue && $0.params?["label"] == label }) else { return nil }
+            return MacJobRetry.nextSlot(at: r.at, every: r.every, now: .now)
+        }
         let backed = ((try? FileManager.default.contentsOfDirectory(atPath: backups.path)) ?? [])
             .filter { $0.hasSuffix(".plist") }.map { String($0.dropLast(6)) }
         for label in backed where !owned.contains(label) { _ = await handBack(label) }
     }
 
-    /// Self-healing: a job this app starts that ended with an error is started once more, a few minutes later
-    /// (most failures are a busy Mac, a sleeping network or a browser tab in the way). One retry per failure; the
-    /// next retry only after the job has worked again, so a broken job is never hammered.
-    @MainActor private static var retried: [String: Date] = [:]
-    @MainActor static func retryFailed(_ labels: Set<String>) async {
+    /// Self-healing: a job this app starts that ended with an error is retried with a persisted backoff of
+    /// 1, 5, 15 and 30 minutes, stopping at the next scheduled slot. State survives relaunch. SafariBusy or a
+    /// closed tab is a soft failure (no red card while retries remain). One attention notice after the budget
+    /// runs out; success clears the state.
+    static var retryFile: URL { URL.hmSupport.appending(path: "job-retries.json") }
+
+    @MainActor static func retryFailed(_ labels: Set<String>, nextSlot: (String) -> Date? = { _ in nil }) async {
+        var states = MacJobRetry.load(from: retryFile)
         for label in labels {
             let (code, out) = await launchctl(["print", "gui/\(uid())/\(label)"])
             guard code == 0, let exit = lastExit(out) else { continue }
-            if exit == 0 { retried[label] = nil; continue }
-            guard !out.contains("state = running"), retried[label] == nil else { continue }
-            retried[label] = .now
-            try? await Task.sleep(for: .seconds(1))
-            let r = await start(label)
-            try? await Routines.shared.model?.liveStore?.appendAudit(actor: "app", action: "job.retry", subject: shortName(label),
-                detail: .object(["exit": .string(String(exit)), "restarted": .string(r.ok ? "yes" : "no")]))
+            if exit == 0 {
+                if states[label] != nil {
+                    states[label] = nil
+                    MacJobRetry.save(states, to: retryFile)
+                }
+                continue
+            }
+            guard !out.contains("state = running") else { continue }
+            let logs = MacJobRetry.logPaths(fromPlist: plist(label) ?? URL(fileURLWithPath: "/dev/null")).map { MacJobRetry.tailLog($0) }
+            let (soft, reason) = MacJobRetry.classify(label: label, logs: logs)
+            let now = Date.now
+            if var state = states[label], state.exhausted {
+                if soft, !state.attentionEmitted {
+                    await emitAttention(label: label, reason: state.reason ?? reason)
+                    state.attentionEmitted = true
+                    states[label] = state
+                    MacJobRetry.save(states, to: retryFile)
+                }
+                continue
+            }
+            let recorded = MacJobRetry.record(label: label, ok: false, soft: soft, reason: reason, now: now,
+                                              nextSlot: nextSlot(label), previous: states[label])
+            var state = recorded
+            if let current = state {
+                let step = MacJobRetry.shouldStartRetry(current, now: now)
+                state = step.state
+                if step.go {
+                    try? await Task.sleep(for: .seconds(1))
+                    let r = await start(label)
+                    try? await Routines.shared.model?.liveStore?.appendAudit(actor: "app", action: "job.retry", subject: shortName(label),
+                        detail: .object(["exit": .string(String(exit)), "restarted": .string(r.ok ? "yes" : "no"),
+                                         "attempt": .string(String(step.state.attempts)),
+                                         "soft": .string(soft ? "yes" : "no")]))
+                }
+                if let s = state, s.exhausted, s.soft, !s.attentionEmitted {
+                    await emitAttention(label: label, reason: s.reason ?? reason)
+                    var done = s
+                    done.attentionEmitted = true
+                    state = done
+                }
+            }
+            states[label] = state
+            MacJobRetry.save(states, to: retryFile)
         }
+    }
+
+    @MainActor private static func emitAttention(label: String, reason: String?) async {
+        guard let store = Routines.shared.model?.liveStore else { return }
+        let note = reason ?? "the job did not finish"
+        let ev = Event(source: "routine", kind: "job.attention", app: shortName(label),
+                       payload: .object(["label": .string(label), "title": .string("Could not finish: \(note)")]),
+                       occurredAt: Millis(Date.now.timeIntervalSince1970 * 1000),
+                       dedupeKey: "job-attention:\(label):\(Date.now.localDay)")
+        _ = try? await store.ingest(ev, rules: [])
     }
 
     /// "last exit code = 1" from launchctl print; nil when the job never ran.

@@ -133,6 +133,16 @@ enum LocalCommands {
                let m = detail.stdout.firstMatch(of: /\n\s*runs = (\d+)/), let runs = Double(m.1) {
                 row["runs"] = .number(runs)
             }
+            if cols[1] != "0" && cols[0] == "-" {
+                let label = cols[2]
+                let plist = URL.homeDirectory.appending(path: "Library/LaunchAgents/\(label).plist")
+                let logs = MacJobRetry.logPaths(fromPlist: plist).map { MacJobRetry.tailLog($0) }
+                let (soft, _) = MacJobRetry.classify(label: label, logs: logs)
+                if soft { row["soft"] = .bool(true) }
+                let retry = MacJobRetry.load()[label]
+                let suppress = soft && !(retry?.exhausted ?? false)
+                if suppress { row["suppressFailure"] = .bool(true) }
+            }
             rows.append(.object(row))
         }
         // The real boot time (fixed until restart). "now - uptime" moved on every sleep, because uptime doesn't count

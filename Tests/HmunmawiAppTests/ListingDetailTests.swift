@@ -32,4 +32,17 @@ import Testing
         #expect(ListingFields.url(item(url: "javascript:alert(1)")) == nil)
         #expect(ListingFields.url(item(url: "mailto:hello@example.com")) == nil)
     }
+    @Test func noURLUsesNoPublicPageCopyAndCannotCopyLink() {
+        let empty = item(url: nil)
+        #expect(ListingFields.url(empty) == nil)
+        #expect(ListingFields.noPublicPage == "No public page yet")
+        #expect(!ListingFields.copyLink(empty))
+        #expect(ListingFields.followUpSent(empty) == "No follow-up")
+        #expect(!ListingFields.noPublicPage.contains("\n"))
+    }
+
+    @Test func listingsExpandControlFitsInTheDefaultCard() {
+        #expect(InboxPage.listingsCollapsedLimit == 9)
+        #expect(InboxPage.listingsCollapsedLimit < 12)
+    }
 }

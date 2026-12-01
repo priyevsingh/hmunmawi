@@ -2,7 +2,12 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.7.16 (build 187), 1 Dec 2026
+## 1.7.16 (build 188), 1 Dec 2026
+
+**Fixed**
+- **The Listings expand control stays on screen:** the collapsed card shows 9 rows plus “And N more”, so the control is no longer below the fold of the default Log window.
+- **A listing with no public page no longer looks like a live Open listing button:** the action is disabled and secondary, and “No public page yet” is shown next to it. “Follow-up sent” stays on one line.
+- **X numbers read (and other Safari-lock jobs) retry with a persisted backoff:** 1, 5, 15 and 30 minutes, stopping at the next scheduled slot, and surviving relaunch. SafariBusy or a closed tab is a soft failure: the last good x/native.json is kept while it is under about 6 hours old, no failure card is shown during retries, and one notice appears only after the retry budget is used up. A success clears it.
 
 **Added**
 - **Listing rows open a detail view, and “And N more” expands the full list:** Click a listing on the Log page or in Outreach to see its status, dates, notes, and link, with Open listing and Copy link (including from the right-click menu). Missing fields are labelled, never blank. “And N more” under Listings and Outreach follow-ups expands the rest of the list.
