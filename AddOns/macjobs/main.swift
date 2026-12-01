@@ -24,6 +24,8 @@ struct MacJobs: HmunmawiPlugin {
         let events: [PluginEvent] = (result[path: "jobs"]?.array ?? []).compactMap { job in
             guard let label = job[path: "label"]?.string, let status = job[path: "status"]?.number,
                   status != 0, job[path: "running"] != .bool(true) else { return nil }
+            // Soft SafariBusy / closed-tab failures retry with backoff; no red card until that budget is used up.
+            if job[path: "suppressFailure"] == .bool(true) { return nil }
             let name = prefixes.reduce(label) { name, prefix in
                 name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)).trimmingCharacters(in: CharacterSet(charactersIn: ".-")) : name
             }

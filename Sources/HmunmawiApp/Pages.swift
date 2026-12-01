@@ -302,6 +302,9 @@ struct InboxPage: View {
     @State private var expandListings = false
     @State private var expandFollowUps = false
 
+    /// Collapsed Listings rows plus the expand control, so the control stays on screen in the default Log window.
+    static let listingsCollapsedLimit = 9
+
     struct FollowUp: Identifiable { let id: String; let outlet: String; let app: String; let due: String; let late: Bool }
 
     /// Follow-ups due within a week. From your outreach list itself when one is connected (so a pitch you just closed
@@ -473,12 +476,12 @@ struct InboxPage: View {
                 .sheetFlow(isPresented: $showOutreach) { AnyView(OutreachSheet(model: model).buttonStyle(.pill)) }
                 GlassPanel(title: "Listings", count: listings.count, symbol: "list.bullet.rectangle", tint: Brand.Category.users) {
                     if listings.isEmpty { LogRow(title: "No directory listings yet") }
-                    ForEach(Array((expandListings ? listings : Array(listings.prefix(12))).enumerated()), id: \.element.id) { i, row in
+                    ForEach(Array((expandListings ? listings : Array(listings.prefix(Self.listingsCollapsedLimit))).enumerated()), id: \.element.id) { i, row in
                         if i > 0 { Divider() }
                         ListingRow(item: row) { showListing = row }
                     }
-                    if listings.count > 12 {
-                        Button(expandListings ? "Show fewer listings" : "And \(listings.count - 12) more") {
+                    if listings.count > Self.listingsCollapsedLimit {
+                        Button(expandListings ? "Show fewer listings" : "And \(listings.count - Self.listingsCollapsedLimit) more") {
                             expandListings.toggle()
                         }
                         .buttonStyle(.plain)
