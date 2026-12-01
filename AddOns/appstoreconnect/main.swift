@@ -161,20 +161,18 @@ struct AppStoreConnect: HmunmawiPlugin {
                 let hash = ReleaseStage.stateHash(release)
                 let hashFile = State.file("release-hash-\(appID)")
                 let previous = try? String(contentsOf: hashFile, encoding: .utf8)
-                if let previous, previous != hash {
-                    let state = release[path: "state"]?.string ?? ""
-                    let version = release[path: "version"]?.string
+                if let previous, let fields = ReleaseStage.stageEventFields(release: release, previousHash: previous) {
                     events.append(PluginEvent(
                         kind: ReleaseStage.stageKind, app: name,
                         payload: .object([
-                            "state": .string(state),
-                            "previous_state": .string(previous.split(separator: "|").dropFirst().first.map(String.init) ?? ""),
-                            "version": version.map(JSONValue.string) ?? .null,
+                            "state": .string(fields.state),
+                            "previous_state": .string(fields.previousState),
+                            "version": fields.version.map(JSONValue.string) ?? .null,
                             "build": release[path: "build"] ?? .null,
-                            "title": .string(ReleaseStage.macTitle(app: name, state: state, version: version)),
+                            "title": .string(ReleaseStage.macTitle(app: name, state: fields.state, version: fields.version)),
                         ]),
                         occurredAt: Int64(Date.now.timeIntervalSince1970 * 1000),
-                        dedupeKey: "release-stage-\(appID)-\(hash.hashValueStable)"))
+                        dedupeKey: "release-stage-\(appID)-\(fields.hash.hashValueStable)"))
                 }
                 Pending.note(hashFile, hash)
             }
@@ -393,6 +391,7 @@ struct AppStoreConnect: HmunmawiPlugin {
         if let live {
             out["live_version"] = live[path: "attributes.versionString"] ?? .null
             out["live_version_id"] = live[path: "id"] ?? .null
+            out["live_state"] = .string(state(live))
             if let liveID = live[path: "id"]?.string {
                 let cache = State.file("live-copy-\(appID)-\(liveID).json")
                 if let data = try? Data(contentsOf: cache),

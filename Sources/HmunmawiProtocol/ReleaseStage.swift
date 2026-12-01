@@ -19,10 +19,54 @@ public enum ReleaseStage {
         "BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED",
     ]
 
+    /// Hash fields, in order. `state` in the hash is `trackState` (upcoming `state`, or `live_state` when
+    /// the version on its way has become the live one).
+    public static let hashFieldKeys = ["version", "version_id", "state", "build", "build_processing", "testflight_internal", "testflight_external"]
+
+    /// The App Store state to alert on: the version still on its way, or the live version's state when
+    /// there is no upcoming version (it just went `READY_FOR_DISTRIBUTION` / `READY_FOR_SALE`).
+    public static func trackState(_ payload: JSONValue) -> String {
+        if let s = payload[path: "state"]?.string, !s.isEmpty { return s }
+        return payload[path: "live_state"]?.string ?? ""
+    }
+
+    public static func trackVersion(_ payload: JSONValue) -> String? {
+        if let v = payload[path: "version"]?.string, !v.isEmpty { return v }
+        if let v = payload[path: "live_version"]?.string, !v.isEmpty { return v }
+        return nil
+    }
+
+    public static func trackVersionID(_ payload: JSONValue) -> String? {
+        if let id = payload[path: "version_id"]?.string, !id.isEmpty { return id }
+        if let id = payload[path: "live_version_id"]?.string, !id.isEmpty { return id }
+        return nil
+    }
+
     /// A hash of the fields that mean the version actually moved (not the time of the check).
     public static func stateHash(_ payload: JSONValue) -> String {
-        let keys = ["version", "version_id", "state", "build", "build_processing", "testflight_internal", "testflight_external"]
-        return keys.map { payload[path: $0]?.string ?? "" }.joined(separator: "|")
+        hashFieldKeys.map { key in
+            switch key {
+            case "version": return trackVersion(payload) ?? ""
+            case "version_id": return trackVersionID(payload) ?? ""
+            case "state": return trackState(payload)
+            default: return payload[path: key]?.string ?? ""
+            }
+        }.joined(separator: "|")
+    }
+
+    /// The `state` field stored in a `stateHash` (third `|`-separated part). Empty leading parts are kept,
+    /// so this is never the version id (a previous parse used `dropFirst().first` and got that id instead).
+    public static func state(fromHash hash: String) -> String {
+        let parts = hash.split(separator: "|", omittingEmptySubsequences: false)
+        guard parts.count > 2 else { return "" }
+        return String(parts[2])
+    }
+
+    /// Fields for a `release.stage` event after a slim or webhook-triggered re-read. Nil when the hash is unchanged.
+    public static func stageEventFields(release: JSONValue, previousHash: String) -> (state: String, previousState: String, version: String?, hash: String)? {
+        let hash = stateHash(release)
+        guard previousHash != hash else { return nil }
+        return (trackState(release), state(fromHash: previousHash), trackVersion(release), hash)
     }
 
     public static func snapshotDedupeKey(appID: String) -> String { "release-\(appID)-current" }
