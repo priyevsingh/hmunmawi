@@ -150,6 +150,20 @@ struct HealthCheck: View {
                      value: names, level: .caution, detail: info)
     }
 
+    /// App Store Connect webhooks whose secret could not be updated, whose ping didn't arrive, or whose newest delivery
+    /// failed: a broken check (red, and the "stopped working" Mac alert). Silent while they're fine.
+    static func ascWebhooksCheck(_ report: AscWebhookSync.Report?) -> Check? {
+        guard let report, !report.ok else { return nil }
+        var info = InfoModel(icon: .symbol("antenna.radiowaves.left.and.right"), tint: Brand.bad, title: "App Store webhooks")
+        info.paragraphs = [
+            "Apple's webhooks no longer reach Hmunmawi, so stage alerts may be late. Deploying the webhook worker again (Settings → Live sales) puts the secret on every webhook and pings each one.",
+            report.problems.joined(separator: "\n"),
+        ]
+        let failing = report.problem != nil ? "Not checked" : "\(report.rows.filter { !$0.ok }.count) failing"
+        return Check(id: "asc-webhooks", symbol: "antenna.radiowaves.left.and.right", title: "App Store webhooks",
+                     value: failing, apps: report.rows.filter { !$0.ok }.map(\.app), level: .bad, detail: info)
+    }
+
     static func checks(_ model: AppModel, permissions: MacPermissionSnapshot? = nil) -> [Check] {
         let crashes = latest(model, "crash.daily")
         let crashing = crashes.filter { ($0.payload[path: "crashed"]?.number ?? 0) > 0 }
@@ -203,6 +217,7 @@ struct HealthCheck: View {
             out.append(Check(id: "devices", symbol: "iphone", title: "Devices", value: "\(Int(devices))", detail: info))
         }
         if let permissions, let c = permissionsCheck(permissions) { out.append(c) }
+        if let c = ascWebhooksCheck(LivePurchases.shared.ascWebhookReport) { out.append(c) }
         return out
     }
 }

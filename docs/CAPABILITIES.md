@@ -95,7 +95,7 @@ In plain words:
 1. Something happens: a sale, a 1-star review, a failed job, a site that stopped answering.
 2. A problem must still be true **7 minutes later**, so a blip never wakes you.
 3. The same problem is told at most once every 12 hours, and at most 6 notifications go out an hour.
-4. In quiet hours it waits, unless it is urgent (a website down still goes out).
+4. In quiet hours it waits, unless it is urgent (a website down still goes out) or an App Store stage change (in review, approved, sent back, live), which goes out at once.
 5. It goes where you chose: a Mac notification, iMessage, ntfy, or the Hmunmawi calendar on your iPhone and Watch.
 
 ```mermaid

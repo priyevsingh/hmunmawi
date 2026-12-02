@@ -193,7 +193,9 @@ public actor Store {
                     let payload: JSONValue = .object(["params": action.params ?? .object([:]),
                                                       "event": .number(Double(eventID))])
                     // Quiet hours: a non-urgent alert waits until they end (and is then sent together with the rest).
+                    // App Store stage alerts never wait: they are sent at once, day or night.
                     let wait: Millis? = action.action == "notify" && rule.priority > 1
+                        && !ReleaseStage.bypassesQuietHours(kind: event.kind)
                         ? quietHours.end(after: Date(timeIntervalSince1970: Double(t) / 1000)).map { Millis($0.timeIntervalSince1970 * 1000) }
                         : nil
                     jobIDs.append(try insertJob(kind: action.action, resource: action.resource ?? action.action,

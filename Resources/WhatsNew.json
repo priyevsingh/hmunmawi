@@ -2,6 +2,21 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.19",
+      "items": [
+        {
+          "title": "App Store stage alerts arrive at once, even at night",
+          "detail": "In review, approved, sent back and live now reach this Mac, iMessage and ntfy straight away during quiet hours. Every other alert still waits until morning.",
+          "action": "settings:menubar"
+        },
+        {
+          "title": "App Store webhooks stay in step with your worker",
+          "detail": "Whenever Hmunmawi gives the webhook worker its secret, it also sets that secret on each App Store Connect webhook, pings it and checks the delivery. A daily check reads the newest deliveries, and any failure shows as App Store webhooks needing fixing.",
+          "action": "page:today"
+        }
+      ]
+    },
+    {
       "version": "1.7.18",
       "items": [
         {

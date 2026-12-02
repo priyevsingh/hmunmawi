@@ -11,6 +11,14 @@ app with the official `POST /v1/webhooks` and `PATCH /v1/webhooks/{id}` endpoint
 - `BUILD_UPLOAD_STATE_UPDATED`
 - `BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED` (external TestFlight only; internal TestFlight is still read on a poll)
 
+Hmunmawi keeps those webhooks' secret equal to the worker's `ASC_WEBHOOK_SECRET`: every time it sends that secret
+to the worker it also sets it on each App Store Connect webhook whose URL is the worker's `/asc` address
+(`PATCH /v1/webhooks/{id}`), sends each a ping (`POST /v1/webhookPings`) and reads the delivery back
+(`GET /v1/webhooks/{id}/deliveries`). Once a day it reads the newest delivery of each webhook (read only). Any failed
+update, ping or delivery shows as a red **App Store webhooks** check with a Mac alert. From Terminal:
+`Hmunmawi --asc-webhooks-sync` (update, ping, verify) and `Hmunmawi --asc-webhooks-check` (read only); neither prints
+the secret.
+
 The payload is a trigger. Hmunmawi re-reads that app and only then updates the launch track and, if the state
 changed, notifies. Settings does not ask you to paste a create request.
 

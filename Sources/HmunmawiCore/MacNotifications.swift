@@ -46,6 +46,8 @@ public struct NotifyCandidate: Sendable, Equatable, Codable {
     public var page: String = "today"
     /// What exactly happened, for the title: "renewal", "new purchase", "refund", "cancellation" (nil = by kind).
     public var label: String?
+    /// Goes out during quiet hours too (App Store stage changes). Optional so candidates held on disk still decode.
+    public var bypassQuiet: Bool?
 
     public init(id: Int64, kind: NotifyKind, app: String?, amount: Double? = nil, rating: Int? = nil, text: String,
                 privateText: String? = nil, urgent: Bool = false, isSample: Bool = false, page: String = "today") {
@@ -76,7 +78,9 @@ public struct NotifyCandidate: Sendable, Equatable, Codable {
             let rejected = payload[path: "rejected"] == .bool(true) || kind == "release.rejected"
                 || ReleaseStage.PhoneGroup.rejected.states.contains(state)
             let title = payload[path: "title"]?.string ?? text
-            return NotifyCandidate(id: id, kind: .build, app: app, text: title, urgent: rejected, isSample: isSample, page: "apps")
+            var c = NotifyCandidate(id: id, kind: .build, app: app, text: title, urgent: rejected, isSample: isSample, page: "apps")
+            if ReleaseStage.bypassesQuietHours(kind: kind) { c.bypassQuiet = true }
+            return c
         default:
             return nil
         }
@@ -144,9 +148,14 @@ public enum NotificationPlanner {
         var budget = max(0, c.cap - c.sentLastHour)
         // Urgent first, then by kind, each group per app.
         let urgent = keep.filter { $0.urgent && $0.kind.isUrgentCapable }
-        let normal = keep.filter { !($0.urgent && $0.kind.isUrgentCapable) }
+        var normal = keep.filter { !($0.urgent && $0.kind.isUrgentCapable) }
         for u in urgent { r.send.append(single(u, c, timeSensitive: true)) ; budget = max(0, budget - 1) }
-        if quiet { r.later += normal; return r }
+        if quiet {
+            // App Store stage changes still go out now; everything else waits for quiet hours to end.
+            r.later += normal.filter { $0.bypassQuiet != true }
+            normal = normal.filter { $0.bypassQuiet == true }
+            if normal.isEmpty { return r }
+        }
         var groups: [(key: String, items: [NotifyCandidate])] = []
         for x in normal {
             let key = "\(x.kind.rawValue)|\(x.app ?? "")"
