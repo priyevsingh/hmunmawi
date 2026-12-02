@@ -1,0 +1,200 @@
+import CryptoKit
+import Foundation
+import HmunmawiProtocol
+import Synchronization
+import Testing
+@testable import HmunmawiCore
+
+/// 1.7.19: App Store stage alerts skip quiet hours (Mac, iMessage, ntfy); other alerts still wait.
+@Suite struct StageAlertQuietHoursTests {
+    static let utc: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    static func at(_ hour: Int) -> Date { utc.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: hour))! }
+    static func ctx(hour: Int) -> NotificationPlanner.Context {
+        NotificationPlanner.Context(prefs: NotifyPrefs(), now: at(hour), quiet: .standard, sentLastHour: 0, cap: 6,
+                                    calendar: utc, money: { "₹\(Int($0))" })
+    }
+    static func stage(_ id: Int64, state: String) -> NotifyCandidate {
+        NotifyCandidate.from(id: id, kind: ReleaseStage.stageKind, app: "Pocket Garden",
+                             payload: .object(["state": .string(state), "title": .string("Pocket Garden 2.0 is live on the App Store")]),
+                             amount: nil, text: "", isSample: false)!
+    }
+
+    @Test func onlyStageKindsBypass() {
+        #expect(ReleaseStage.bypassesQuietHours(kind: "release.stage"))
+        #expect(ReleaseStage.bypassesQuietHours(kind: "release.rejected"))
+        #expect(!ReleaseStage.bypassesQuietHours(kind: "revenue.purchase"))
+        #expect(!ReleaseStage.bypassesQuietHours(kind: "review.new"))
+        #expect(!ReleaseStage.bypassesQuietHours(kind: "ci.build"))
+    }
+
+    @Test func macStageBannerGoesOutDuringQuietHoursOthersWait() {
+        let live = Self.stage(1, state: "READY_FOR_DISTRIBUTION")
+        #expect(live.bypassQuiet == true && !live.urgent)
+        let sale = NotifyCandidate(id: 2, kind: .purchase, app: "Pocket Garden", amount: 300, text: "Weekly")
+        let r = NotificationPlanner.plan([live, sale], Self.ctx(hour: 2))   // 02:00, inside 22-07
+        #expect(r.send.count == 1)
+        #expect(r.send.first?.eventIDs == [1])
+        #expect(r.send.first.map { ($0.title + $0.body).contains("live") } == true)
+        #expect(r.later.map(\.id) == [2])
+        // Daytime: both go.
+        #expect(NotificationPlanner.plan([live, sale], Self.ctx(hour: 12)).send.count == 2)
+    }
+
+    @Test func stageBannerStillRespectsSwitchesAndPause() {
+        var prefs = NotifyPrefs(); prefs.kinds.remove(.build)
+        var c = Self.ctx(hour: 2); c.prefs = prefs
+        #expect(NotificationPlanner.plan([Self.stage(1, state: "IN_REVIEW")], c).dropped == [1])
+        var p = Self.ctx(hour: 2); p.pausedUntil = Self.at(5)
+        #expect(NotificationPlanner.plan([Self.stage(1, state: "IN_REVIEW")], p).dropped == [1])
+    }
+
+    @Test func heldCandidateWithoutTheNewFieldStillDecodes() throws {
+        let old = #"{"id":3,"kind":"purchase","text":"Weekly","urgent":false,"isSample":false,"page":"today"}"#
+        let c = try JSONDecoder().decode(NotifyCandidate.self, from: Data(old.utf8))
+        #expect(c.bypassQuiet == nil)
+    }
+
+    @Test func phoneStageAlertIsNotParkedButSaleIs() async throws {
+        let clock = TestClock()
+        let store = try Store(path: ":memory:", now: { clock.now })
+        await store.setQuietHours(QuietHours(enabled: true, startHour: 0, endHour: 23))
+        let rules = StageAlertPrefs.rules(imessage: true, ntfy: true, prefs: StageAlertPrefs())
+        let sale = Rule(id: "sale", when: "revenue.*", actions: [RuleAction(action: "notify", resource: "imessage")],
+                        priority: 2, cooldownSeconds: 0, approval: .auto, dryRun: false)
+        let live = Event(source: "appstoreconnect", kind: ReleaseStage.stageKind, app: "Pocket Garden",
+                         payload: .object(["state": .string("READY_FOR_DISTRIBUTION"), "version": .string("2.0")]),
+                         occurredAt: clock.now, dedupeKey: "stage-live")
+        let r1 = try await store.ingest(live, rules: rules + [sale])
+        #expect(r1.jobIDs.count == 2)   // iMessage and ntfy
+        let purchase = Event(source: "t", kind: "revenue.purchase", app: "Pocket Garden", payload: .object([:]),
+                             occurredAt: clock.now, dedupeKey: "p1")
+        #expect(try await store.ingest(purchase, rules: rules + [sale]).jobIDs.count == 1)
+        var claimed: [String] = []
+        while let j = try await store.claimNext(owner: "t") {
+            claimed.append(j.ruleID ?? "")
+            try await store.complete(j.id)
+        }
+        #expect(claimed.sorted() == ["tpl-release-live", "tpl-release-live"])   // the sale waits for quiet hours to end
+    }
+}
+
+/// 1.7.19: the App Store Connect webhook secret follows the worker's secret; pings are verified; failures show.
+@Suite struct AscWebhookSyncTests {
+    static let address = "https://hooks.example.workers.dev/asc"
+    static let creds = AscWebhookSync.Credentials(keyID: "KEY123", issuerID: "issuer-1",
+                                                  privateKey: P256.Signing.PrivateKey().pemRepresentation)
+
+    final class Fake: Sendable {
+        let log = Mutex<[String]>([])
+        let bodies = Mutex<[String]>([])
+        let failPatch: Set<String>
+        let deliveryState: [String: String]
+        init(failPatch: Set<String> = [], deliveryState: [String: String] = [:]) {
+            self.failPatch = failPatch; self.deliveryState = deliveryState
+        }
+        func handle(_ r: URLRequest) -> (Data, Int) {
+            let path = r.url!.path, method = r.httpMethod ?? "GET"
+            log.withLock { $0.append("\(method) \(path)") }
+            if let b = r.httpBody { bodies.withLock { $0.append(String(decoding: b, as: UTF8.self)) } }
+            #expect(r.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true)
+            func json(_ o: Any, _ s: Int = 200) -> (Data, Int) { (try! JSONSerialization.data(withJSONObject: o), s) }
+            switch (method, path) {
+            case ("GET", "/v1/apps"):
+                return json(["data": [["id": "1", "attributes": ["name": "Pocket Garden"]],
+                                      ["id": "2", "attributes": ["name": "Tide Log"]],
+                                      ["id": "3", "attributes": ["name": "No Hooks"]]]])
+            case ("GET", "/v1/apps/1/webhooks"):
+                return json(["data": [["id": "w1", "attributes": ["url": AscWebhookSyncTests.address]],
+                                      ["id": "other", "attributes": ["url": "https://elsewhere.example.com/hook"]]]])
+            case ("GET", "/v1/apps/2/webhooks"):
+                return json(["data": [["id": "w2", "attributes": ["url": AscWebhookSyncTests.address + "/"]]]])
+            case ("GET", "/v1/apps/3/webhooks"):
+                return json(["data": []])
+            case ("PATCH", let p) where p.hasPrefix("/v1/webhooks/"):
+                let id = String(p.dropFirst("/v1/webhooks/".count))
+                return failPatch.contains(id) ? json(["errors": [["title": "Forbidden"]]], 403) : json(["data": ["id": id]])
+            case ("POST", "/v1/webhookPings"):
+                return json(["data": ["id": "ping"]], 201)
+            case ("GET", let p) where p.hasSuffix("/deliveries"):
+                let id = p.split(separator: "/")[2]
+                let state = deliveryState[String(id)] ?? "SUCCEEDED"
+                return json(["data": [["attributes": ["createdDate": "2026-12-02T00:00:00Z", "deliveryState": state]]]])
+            default:
+                return json(["errors": [["title": "Not Found"]]], 404)
+            }
+        }
+    }
+
+    static func sync(_ fake: Fake) -> AscWebhookSync {
+        AscWebhookSync(credentials: creds, address: address, transport: { fake.handle($0) }, sleep: { _ in })
+    }
+
+    @Test func patchesPingsAndVerifiesOnlyMatchingWebhooks() async {
+        let fake = Fake()
+        let r = await Self.sync(fake).sync(secret: "s3cret-value", waitSeconds: 10)
+        #expect(r.ok)
+        #expect(r.rows.map(\.webhookID) == ["w1", "w2"])
+        #expect(r.rows.allSatisfy { $0.patched == true && $0.pinged == true && $0.delivery == "SUCCEEDED" })
+        let log = fake.log.withLock { $0 }
+        #expect(log.contains("PATCH /v1/webhooks/w1") && log.contains("PATCH /v1/webhooks/w2"))
+        #expect(!log.contains("PATCH /v1/webhooks/other"))
+        #expect(log.filter { $0 == "POST /v1/webhookPings" }.count == 2)
+        // The secret travels only in the PATCH body and never into the report.
+        let bodies = fake.bodies.withLock { $0 }
+        #expect(bodies.filter { $0.contains("s3cret-value") }.count == 2)
+        let saved = String(decoding: try! JSONEncoder().encode(r), as: UTF8.self)
+        #expect(!saved.contains("s3cret-value"))
+        #expect(!r.problems.joined().contains("s3cret-value"))
+    }
+
+    @Test func failedPatchOrDeliveryIsAProblem() async {
+        let fake = Fake(failPatch: ["w1"], deliveryState: ["w2": "FAILED"])
+        let r = await Self.sync(fake).sync(secret: "x", waitSeconds: 10)
+        #expect(!r.ok)
+        #expect(r.rows[0].patched == false && r.rows[0].pinged == nil)
+        #expect(r.rows[0].problem?.contains("HTTP 403") == true)
+        #expect(r.rows[1].delivery == "FAILED" && r.rows[1].problem != nil)
+        #expect(r.problems.count == 2 && r.problems[0].hasPrefix("Pocket Garden:"))
+        let log = fake.log.withLock { $0 }
+        #expect(log.filter { $0 == "POST /v1/webhookPings" }.count == 1)   // no ping after a failed PATCH
+    }
+
+    @Test func pendingDeliveryTimesOutAsAProblem() async {
+        let r = await Self.sync(Fake(deliveryState: ["w1": "PENDING"])).sync(secret: "x", waitSeconds: 10)
+        #expect(r.rows[0].problem?.contains("not delivered") == true)
+        #expect(r.rows[1].ok)
+    }
+
+    @Test func noMatchingWebhookIsAProblem() async {
+        let fake = Fake()
+        let s = AscWebhookSync(credentials: Self.creds, address: "https://nothing.example.com/asc",
+                               transport: { fake.handle($0) }, sleep: { _ in })
+        let r = await s.sync(secret: "x")
+        #expect(!r.ok && r.rows.isEmpty && r.problem != nil)
+    }
+
+    @Test func driftFlagsNewestFailedDeliveryWithoutWriting() async {
+        let fake = Fake(deliveryState: ["w2": "FAILED"])
+        let r = await Self.sync(fake).drift()
+        #expect(r.mode == .drift)
+        #expect(r.rows[0].ok && !r.rows[1].ok)
+        let log = fake.log.withLock { $0 }
+        #expect(!log.contains { $0.hasPrefix("PATCH") || $0.hasPrefix("POST") })
+    }
+
+    @Test func driftIsDueDaily() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        #expect(AscWebhookSync.driftDue(last: nil, now: now))
+        #expect(!AscWebhookSync.driftDue(last: now.addingTimeInterval(-3600), now: now))
+        #expect(AscWebhookSync.driftDue(last: now.addingTimeInterval(-86_401), now: now))
+    }
+
+    @Test func requestBodies() throws {
+        let patch = AscWebhookSync.patchBody(id: "w1", secret: "abc")
+        let data = try #require(patch["data"] as? [String: Any])
+        #expect(data["type"] as? String == "webhooks" && data["id"] as? String == "w1")
+        #expect((data["attributes"] as? [String: Any])?["secret"] as? String == "abc")
+        let ping = try #require(AscWebhookSync.pingBody(id: "w1")["data"] as? [String: Any])
+        #expect(ping["type"] as? String == "webhookPings")
+    }
+}

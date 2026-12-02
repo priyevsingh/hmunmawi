@@ -7,6 +7,11 @@ public enum ReleaseStage {
     public static let stageKind = "release.stage"
     public static let currentDedupeSuffix = "-current"
 
+    /// App Store stage alerts (in review, approved, sent back, live) are time-critical: they go out on Mac, iMessage
+    /// and ntfy at once, even during quiet hours. Every other alert keeps waiting until quiet hours end.
+    public static let quietHoursBypassKinds: Set<String> = [stageKind, "release.rejected"]
+    public static func bypassesQuietHours(kind: String) -> Bool { quietHoursBypassKinds.contains(kind) }
+
     public static let movingVersionStates: Set<String> = [
         "WAITING_FOR_REVIEW", "IN_REVIEW", "ACCEPTED",
         "PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE", "PROCESSING_FOR_DISTRIBUTION",

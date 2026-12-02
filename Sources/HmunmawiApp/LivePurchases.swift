@@ -192,6 +192,7 @@ final class LivePurchases {
             url = "https://\(Self.script).\(name).workers.dev"
             status = "Ready. Paste the address below into App Store Connect."
             start()
+            if !hasHookWorker { scheduleAscWebhookSync() }
         } catch {
             status = (error as? WireError)?.message ?? "Couldn't set it up: \(error.localizedDescription)"
         }
@@ -246,6 +247,7 @@ final class LivePurchases {
             try await upload(account: account, kv: kv, relayKey: relay, token: token, script: Self.hookScript, includeMigrations: includeMigrations)
             try await syncHookWorkerSecret(account: account, script: Self.hookScript, token: token, name: "RELAY_KEY", text: relay, defaultsKey: "HMAscProbeRelaySecretPutHTTP")
             try await syncHookWorkerSecret(account: account, script: Self.hookScript, token: token, name: "ASC_WEBHOOK_SECRET", text: ascWebhookSecret(), defaultsKey: "HMAscProbeAscWebhookSecretPutHTTP")
+            ascWebhookSecretSentToWorker = true
             defaults.removeObject(forKey: "HMAscProbeDeployCfError")
             defaults.removeObject(forKey: "HMAscProbeDeployCfErrorCode")
             hookAccount = account; hookKV = kv
@@ -267,6 +269,8 @@ final class LivePurchases {
                 defaults.set(verify ?? -1, forKey: "HMAscProbeEventsHTTPAfterDeploy")
             }
             status = "Webhook worker ready. The webhook address is below; Hmunmawi does not ask you to create it by hand."
+            // The worker now checks this secret: set the same one on every App Store Connect webhook, ping, verify.
+            scheduleAscWebhookSync()
             if deployAscEventQueueV2, let hookURL, let key = secret("hookRelayKey"),
                let caps = await AscWebhookStream.fetchCapabilities(baseURL: hookURL, relayKey: key),
                caps.asc_queue_v2 {
@@ -579,6 +583,7 @@ final class LivePurchases {
     func start() {
         guard deployed || hasHookWorker, poller == nil || poller?.isCancelled == true else { return }
         startAscStreamIfNeeded()
+        startAscWebhookDriftChecks()
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.collect()
@@ -939,6 +944,85 @@ final class LivePurchases {
             if kv.count == 2, kv[0] == bundle { return kv[1] }
         }
         return bundle.split(separator: ".").last.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? bundle
+    }
+
+    // MARK: App Store Connect webhooks (secret kept in step with the worker)
+
+    /// Set when the worker was just given ASC_WEBHOOK_SECRET in this run (for tests and the CLI).
+    private(set) var ascWebhookSecretSentToWorker = false
+    private var ascWebhookSyncTask: Task<Void, Never>?
+    private var ascWebhookDriftTask: Task<Void, Never>?
+
+    /// The last sync or daily check (no secret inside). Read from the defaults each time, so a run from the
+    /// command line shows up in the running app too.
+    var ascWebhookReport: AscWebhookSync.Report? {
+        defaults.data(forKey: AscWebhookSync.Report.defaultsKey).flatMap { try? JSONDecoder().decode(AscWebhookSync.Report.self, from: $0) }
+    }
+
+    private func saveAscWebhookReport(_ r: AscWebhookSync.Report) {
+        Self.storeAscWebhookReport(r)
+        ascWebhookReportChanged &+= 1
+    }
+
+    nonisolated static func storeAscWebhookReport(_ r: AscWebhookSync.Report) {
+        if let d = try? JSONEncoder().encode(r) { UserDefaults.standard.set(d, forKey: AscWebhookSync.Report.defaultsKey) }
+    }
+    /// Bumped on every new report so views that read `ascWebhookReport` refresh.
+    private(set) var ascWebhookReportChanged = 0
+
+    private func ascCredentials() -> AscWebhookSync.Credentials? {
+        func read(_ n: String) -> String? {
+            (try? keychain.secret(plugin: "appstoreconnect", name: n))??.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard let k = read("keyID"), let i = read("issuerID"), let p = read("privateKey"), !k.isEmpty, !i.isEmpty, !p.isEmpty else { return nil }
+        return AscWebhookSync.Credentials(keyID: k, issuerID: i, privateKey: p)
+    }
+
+    /// For the command line: the configured sync and the current secret, or nil when it can't run here.
+    func ascWebhookSyncAndSecret() -> (AscWebhookSync, String)? {
+        guard let sync = ascWebhookSync() else { return nil }
+        return (sync, ascWebhookSecret())
+    }
+
+    private func ascWebhookSync() -> AscWebhookSync? {
+        guard let address = ascWebhookAddress, let creds = ascCredentials() else { return nil }
+        return AscWebhookSync(credentials: creds, address: address)
+    }
+
+    private func scheduleAscWebhookSync() {
+        ascWebhookSyncTask?.cancel()
+        ascWebhookSyncTask = Task { [weak self] in _ = await self?.syncAscWebhooks() }
+    }
+
+    /// Puts the worker's ASC_WEBHOOK_SECRET on every App Store Connect webhook that points at the worker, pings each
+    /// and checks the delivery. Nil when there is no webhook worker or no App Store Connect key to do it with.
+    @discardableResult
+    func syncAscWebhooks(waitSeconds: Double = 90) async -> AscWebhookSync.Report? {
+        guard let sync = ascWebhookSync() else { return nil }
+        let report = await sync.sync(secret: ascWebhookSecret(), waitSeconds: waitSeconds)
+        saveAscWebhookReport(report)
+        return report
+    }
+
+    /// The daily check: the newest delivery of each webhook. A failure shows as a broken check (red) and a Mac alert.
+    @discardableResult
+    func checkAscWebhookDrift() async -> AscWebhookSync.Report? {
+        guard let sync = ascWebhookSync() else { return nil }
+        let report = await sync.drift()
+        saveAscWebhookReport(report)
+        return report
+    }
+
+    private func startAscWebhookDriftChecks() {
+        guard ascWebhookDriftTask == nil else { return }
+        ascWebhookDriftTask = Task { [weak self] in
+            while !Task.isCancelled {
+                if let self, AscWebhookSync.driftDue(last: self.defaults.object(forKey: "HMAscWebhookDriftAt") as? Date) {
+                    if await self.checkAscWebhookDrift() != nil { self.defaults.set(Date.now, forKey: "HMAscWebhookDriftAt") }
+                }
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
     }
 
     // MARK: Cloudflare API

@@ -14,6 +14,7 @@ struct HmunmawiApp: App {
         if Self.handleRebindSecrets() { exit(0) }
         if Self.handleVerifySecrets() { exit(0) }
         if Self.handleHookRelayProbe() { exit(0) }
+        if Self.handleAscWebhookSync() { exit(0) }
         // Test helpers for development builds only: a release build never approves or writes keys from the command line.
         #if DEBUG
         Self.handleSetSecret()
@@ -109,6 +110,43 @@ struct HmunmawiApp: App {
         for _ in 0..<600 where done.wait(timeout: .now()) == .timedOut {
             RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
         }
+        exit(code.withLock { $0 })
+    }
+
+    /// `Hmunmawi --asc-webhooks-sync` sets the current webhook secret on every App Store Connect webhook that points at
+    /// the hook worker, pings each and prints the delivery result; `--asc-webhooks-check` only reads the newest
+    /// deliveries. Never prints the secret. Exit 0 only when every webhook is fine.
+    private static func handleAscWebhookSync() -> Bool {
+        let args = CommandLine.arguments
+        let sync = args.contains("--asc-webhooks-sync")
+        guard sync || args.contains("--asc-webhooks-check") else { return false }
+        KeychainSecretStore.catalogURL = AppModel.defaultSupportDirectory().appending(path: SecretSourceCatalog.fileName)
+        Keychain.neverPrompt()
+        // Built here on the main thread; the network work runs off it while this thread waits.
+        guard let (worker, secret) = MainActor.assumeIsolated({ LivePurchases.shared.ascWebhookSyncAndSecret() }) else {
+            print("skipped: no webhook worker or no App Store Connect key")
+            exit(1)
+        }
+        let done = DispatchSemaphore(value: 0)
+        let code = Mutex<Int32>(1)
+        Task.detached {
+            let report: AscWebhookSync.Report? = sync ? await worker.sync(secret: secret) : await worker.drift()
+            if let report {
+                LivePurchases.storeAscWebhookReport(report)
+                print("mode \(report.mode.rawValue) ok \(report.ok) webhooks \(report.rows.count)")
+                if let p = report.problem { print("problem \(p)") }
+                for r in report.rows {
+                    let parts = ["app=\(r.app)", "webhook=\(r.webhookID)",
+                                 r.patched.map { "patched=\($0)" }, r.pinged.map { "pinged=\($0)" },
+                                 "delivery=\(r.delivery ?? "none")", r.problem.map { "problem=\($0)" }].compactMap { $0 }
+                    print(parts.joined(separator: " "))
+                }
+                code.withLock { $0 = report.ok ? 0 : 1 }
+            }
+            fflush(stdout)
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 300)
         exit(code.withLock { $0 })
     }
 
