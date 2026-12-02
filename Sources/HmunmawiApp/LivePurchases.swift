@@ -246,7 +246,7 @@ final class LivePurchases {
             }
             try await upload(account: account, kv: kv, relayKey: relay, token: token, script: Self.hookScript, includeMigrations: includeMigrations)
             try await syncHookWorkerSecret(account: account, script: Self.hookScript, token: token, name: "RELAY_KEY", text: relay, defaultsKey: "HMAscProbeRelaySecretPutHTTP")
-            try await syncHookWorkerSecret(account: account, script: Self.hookScript, token: token, name: "ASC_WEBHOOK_SECRET", text: ascWebhookSecret(), defaultsKey: "HMAscProbeAscWebhookSecretPutHTTP")
+            try await syncHookWorkerSecret(account: account, script: Self.hookScript, token: token, name: "ASC_WEBHOOK_SECRET", text: try requireAscWebhookSecret(), defaultsKey: "HMAscProbeAscWebhookSecretPutHTTP")
             ascWebhookSecretSentToWorker = true
             defaults.removeObject(forKey: "HMAscProbeDeployCfError")
             defaults.removeObject(forKey: "HMAscProbeDeployCfErrorCode")
@@ -327,16 +327,17 @@ final class LivePurchases {
         let modules = ["worker.mjs", "workerCore.mjs", "ascKvImport.mjs", "verify.mjs", "x509.mjs", "root.mjs", "ascRelayDO.mjs"]
         // Your apps' bundle ids (from "App names" above), so the worker refuses notifications for anyone else's app.
         let bundleIDs = Self.bundleIDs(appNames) ?? ""
+        let ascSecret = try requireAscWebhookSecret()   // the same permanent secret on every upload
         var bindings: [[String: Any]] = [
                 ["type": "kv_namespace", "name": "OUTBOX", "namespace_id": kv],
                 ["type": "secret_text", "name": "RELAY_KEY", "text": relayKey],
                 // The secret you give App Store Connect when you create a webhook (see ascWebhookSecret).
-                ["type": "secret_text", "name": "ASC_WEBHOOK_SECRET", "text": ascWebhookSecret()],
+                ["type": "secret_text", "name": "ASC_WEBHOOK_SECRET", "text": ascSecret],
         ]
         if !bundleIDs.isEmpty { bindings.append(["type": "plain_text", "name": "BUNDLE_IDS", "text": bundleIDs]) }
         let deployV2 = script == Self.hookScript && deployAscEventQueueV2
         var metadata = Self.hooksWorkerUploadMetadata(
-            kv: kv, relayKey: relayKey, ascSecret: ascWebhookSecret(), bundleIDs: bundleIDs, deployV2: deployV2,
+            kv: kv, relayKey: relayKey, ascSecret: ascSecret, bundleIDs: bundleIDs, deployV2: deployV2,
             includeMigrations: deployV2 && includeMigrations)
         if script != Self.hookScript {
             metadata = [
@@ -980,8 +981,8 @@ final class LivePurchases {
 
     /// For the command line: the configured sync and the current secret, or nil when it can't run here.
     func ascWebhookSyncAndSecret() -> (AscWebhookSync, String)? {
-        guard let sync = ascWebhookSync() else { return nil }
-        return (sync, ascWebhookSecret())
+        guard let sync = ascWebhookSync(), let secret = ascWebhookSecret() else { return nil }
+        return (sync, secret)
     }
 
     private func ascWebhookSync() -> AscWebhookSync? {
@@ -1004,7 +1005,13 @@ final class LivePurchases {
     @discardableResult
     func syncAscWebhooks(waitSeconds: Double = 90) async -> AscWebhookSync.Report? {
         guard let sync = ascWebhookSync() else { return nil }
-        let report = await sync.sync(secret: ascWebhookSecret(), waitSeconds: waitSeconds)
+        guard let secret = ascWebhookSecret() else {
+            let r = AscWebhookSync.Report(mode: .sync, at: .now, rows: [],
+                                          problem: "The App Store webhook secret can't be read from the Keychain; nothing was changed")
+            saveAscWebhookReport(r)
+            return r
+        }
+        let report = await sync.sync(secret: secret, waitSeconds: waitSeconds)
         saveAscWebhookReport(report)
         return report
     }
@@ -1034,13 +1041,26 @@ final class LivePurchases {
 
     /// The shared secret for App Store Connect webhooks (made once, kept in the Keychain). It goes to your worker when
     /// you deploy it, and you paste the same text into the webhook you create in App Store Connect.
-    func ascWebhookSecret() -> String {
-        if let s = secret("ascWebhookSecret"), !s.isEmpty { return s }
-        var bytes = [UInt8](repeating: 0, count: 24)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        let made = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-        try? keychain.setSecret(made, plugin: "live", name: "ascWebhookSecret")
-        return made
+    func ascWebhookSecret() -> String? {
+        // Permanent: reuse the Keychain value; make one only when none exists at all (first-time setup).
+        // Never rotated. An item that exists but can't be read now stops the caller; nothing is changed.
+        PermanentWebhookSecret.obtain(read: {
+            if let s = secret("ascWebhookSecret"), !s.isEmpty { return .value(s) }
+            return keychain.secretItemExists(plugin: "live", name: "ascWebhookSecret") ? .unreadable : .missing
+        }, save: { made in
+            guard !keychain.secretItemExists(plugin: "live", name: "ascWebhookSecret") else {
+                throw WireError("keychain", "The App Store webhook secret already exists.")
+            }
+            try keychain.setSecret(made, plugin: "live", name: "ascWebhookSecret")
+        })
+    }
+
+    /// The permanent secret, or an error that stops a deploy before anything on Cloudflare or Apple changes.
+    private func requireAscWebhookSecret() throws -> String {
+        guard let s = ascWebhookSecret() else {
+            throw WireError("keychain", "Hmunmawi can't read the App Store webhook secret in the Keychain right now, so nothing was changed. Open Settings → Permissions or restart Hmunmawi, then try again.")
+        }
+        return s
     }
 
     /// Where App Store Connect should send webhooks (only for a worker this app made).
@@ -1049,9 +1069,9 @@ final class LivePurchases {
     /// The request body for creating a webhook in App Store Connect (Apple's POST /v1/webhooks), kept here for
     /// reference. Hmunmawi itself does not send this from the app; webhooks are registered with the official API.
     func ascWebhookRequestBody(appID: String) -> String? {
-        guard let address = ascWebhookAddress else { return nil }
+        guard let address = ascWebhookAddress, let secret = ascWebhookSecret() else { return nil }
         let body: [String: Any] = ["data": ["type": "webhooks", "attributes": [
-            "enabled": true, "name": "Hmunmawi", "secret": ascWebhookSecret(), "url": address,
+            "enabled": true, "name": "Hmunmawi", "secret": secret, "url": address,
             "eventTypes": ReleaseStage.webhookEventTypes],
             "relationships": ["app": ["data": ["type": "apps", "id": appID]]]]]
         return (try? JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }

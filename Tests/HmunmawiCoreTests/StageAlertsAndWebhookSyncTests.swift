@@ -226,3 +226,37 @@ import Testing
         #expect(ping["type"] as? String == "webhookPings")
     }
 }
+
+/// The webhook secret is permanent: made once on first setup, reused by every deploy, Update worker and sync.
+@Suite struct PermanentWebhookSecretTests {
+    final class Box: @unchecked Sendable {
+        var value: String?; var unreadable = false; var saves = 0
+        func read() -> PermanentWebhookSecret.Read { unreadable ? .unreadable : value.map { .value($0) } ?? .missing }
+        func save(_ s: String) throws { guard value == nil else { throw CancellationError() }; value = s; saves += 1 }
+    }
+
+    @Test func existingSecretIsReusedOnEveryUpdateWorkerAndRedeploy() {
+        let box = Box(); box.value = "existing-secret"
+        // Setup, Update worker, an automatic redeploy, a webhook sync: always the same value, never a write.
+        let values = (0..<5).map { _ in PermanentWebhookSecret.obtain(read: box.read, save: box.save) }
+        #expect(values.allSatisfy { $0 == "existing-secret" })
+        #expect(box.saves == 0)
+    }
+
+    @Test func madeOnlyOnFirstSetupThenKept() {
+        let box = Box()
+        let first = PermanentWebhookSecret.obtain(read: box.read, save: box.save)
+        let again = PermanentWebhookSecret.obtain(read: box.read, save: box.save)
+        #expect(first != nil && first == again)
+        #expect(box.saves == 1)
+        #expect((first ?? "").count >= 32)
+    }
+
+    @Test func unreadableKeychainNeverMakesANewSecret() {
+        let box = Box(); box.value = "existing-secret"; box.unreadable = true
+        #expect(PermanentWebhookSecret.obtain(read: box.read, save: box.save) == nil)
+        #expect(box.saves == 0 && box.value == "existing-secret")
+        #expect(PermanentWebhookSecret.decide(.unreadable) == .refuse)
+        #expect(PermanentWebhookSecret.decide(.value("")) == .refuse)
+    }
+}
