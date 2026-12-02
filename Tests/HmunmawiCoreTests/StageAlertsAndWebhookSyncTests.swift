@@ -88,9 +88,13 @@ import Testing
         let log = Mutex<[String]>([])
         let bodies = Mutex<[String]>([])
         let failPatch: Set<String>
-        let deliveryState: [String: String]
-        init(failPatch: Set<String> = [], deliveryState: [String: String] = [:]) {
-            self.failPatch = failPatch; self.deliveryState = deliveryState
+        /// States of each webhook's successive pings ("w1": ["FAILED", "SUCCEEDED"]); default SUCCEEDED.
+        let deliveryState: [String: [String]]
+        /// Deliveries already there before any ping (an old failure must not count for a new ping).
+        let old: [String: String]
+        let pings = Mutex<[String: Int]>([:])
+        init(failPatch: Set<String> = [], deliveryState: [String: [String]] = [:], old: [String: String] = [:]) {
+            self.failPatch = failPatch; self.deliveryState = deliveryState; self.old = old
         }
         func handle(_ r: URLRequest) -> (Data, Int) {
             let path = r.url!.path, method = r.httpMethod ?? "GET"
@@ -114,11 +118,21 @@ import Testing
                 let id = String(p.dropFirst("/v1/webhooks/".count))
                 return failPatch.contains(id) ? json(["errors": [["title": "Forbidden"]]], 403) : json(["data": ["id": id]])
             case ("POST", "/v1/webhookPings"):
+                let body = String(decoding: r.httpBody ?? Data(), as: UTF8.self)
+                let id = ["w1", "w2"].first { body.contains("\"\($0)\"") } ?? "?"
+                pings.withLock { $0[id, default: 0] += 1 }
                 return json(["data": ["id": "ping"]], 201)
             case ("GET", let p) where p.hasSuffix("/deliveries"):
-                let id = p.split(separator: "/")[2]
-                let state = deliveryState[String(id)] ?? "SUCCEEDED"
-                return json(["data": [["attributes": ["createdDate": "2026-12-02T00:00:00Z", "deliveryState": state]]]])
+                let id = String(p.split(separator: "/")[2])
+                let n = pings.withLock { $0[id] ?? 0 }
+                var items: [[String: Any]] = old[id].map { [["id": "\(id)-old", "attributes": ["createdDate": "2026-12-02T00:00:00Z", "deliveryState": $0]]] } ?? []
+                for k in 0..<n {
+                    let states = deliveryState[id] ?? []
+                    let state = k < states.count ? states[k] : (states.last ?? "SUCCEEDED")
+                    items.append(["id": "\(id)-\(k)", "attributes": ["createdDate": "2026-12-02T00:0\(k + 1):00Z", "deliveryState": state,
+                                                                 "response": ["httpStatusCode": state == "FAILED" ? 401 : 200]]])
+                }
+                return json(["data": items])
             default:
                 return json(["errors": [["title": "Not Found"]]], 404)
             }
@@ -148,7 +162,7 @@ import Testing
     }
 
     @Test func failedPatchOrDeliveryIsAProblem() async {
-        let fake = Fake(failPatch: ["w1"], deliveryState: ["w2": "FAILED"])
+        let fake = Fake(failPatch: ["w1"], deliveryState: ["w2": ["FAILED"]])
         let r = await Self.sync(fake).sync(secret: "x", waitSeconds: 10)
         #expect(!r.ok)
         #expect(r.rows[0].patched == false && r.rows[0].pinged == nil)
@@ -156,11 +170,12 @@ import Testing
         #expect(r.rows[1].delivery == "FAILED" && r.rows[1].problem != nil)
         #expect(r.problems.count == 2 && r.problems[0].hasPrefix("Pocket Garden:"))
         let log = fake.log.withLock { $0 }
-        #expect(log.filter { $0 == "POST /v1/webhookPings" }.count == 1)   // no ping after a failed PATCH
+        #expect(r.rows[1].problem?.contains("HTTP 401") == true)
+        #expect(log.filter { $0 == "POST /v1/webhookPings" }.count == 2)   // w2 twice (one retry), none after a failed PATCH
     }
 
     @Test func pendingDeliveryTimesOutAsAProblem() async {
-        let r = await Self.sync(Fake(deliveryState: ["w1": "PENDING"])).sync(secret: "x", waitSeconds: 10)
+        let r = await Self.sync(Fake(deliveryState: ["w1": ["PENDING"]])).sync(secret: "x", waitSeconds: 10)
         #expect(r.rows[0].problem?.contains("not delivered") == true)
         #expect(r.rows[1].ok)
     }
@@ -174,12 +189,25 @@ import Testing
     }
 
     @Test func driftFlagsNewestFailedDeliveryWithoutWriting() async {
-        let fake = Fake(deliveryState: ["w2": "FAILED"])
+        let fake = Fake(old: ["w1": "SUCCEEDED", "w2": "FAILED"])
         let r = await Self.sync(fake).drift()
         #expect(r.mode == .drift)
         #expect(r.rows[0].ok && !r.rows[1].ok)
         let log = fake.log.withLock { $0 }
         #expect(!log.contains { $0.hasPrefix("PATCH") || $0.hasPrefix("POST") })
+    }
+
+    @Test func refusedPingRightAfterASecretChangeIsRetriedOnce() async {
+        let fake = Fake(deliveryState: ["w1": ["FAILED", "SUCCEEDED"]])
+        let r = await Self.sync(fake).sync(secret: "x", waitSeconds: 10)
+        #expect(r.ok)
+        #expect(fake.pings.withLock { $0 } == ["w1": 2, "w2": 1])
+    }
+
+    @Test func anOldFailedDeliveryDoesNotCountForANewPing() async {
+        let r = await Self.sync(Fake(old: ["w1": "FAILED", "w2": "FAILED"])).sync(secret: "x", waitSeconds: 10)
+        #expect(r.ok)
+        #expect(r.rows.allSatisfy { $0.delivery == "SUCCEEDED" })
     }
 
     @Test func driftIsDueDaily() {

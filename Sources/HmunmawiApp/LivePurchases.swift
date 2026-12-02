@@ -991,7 +991,12 @@ final class LivePurchases {
 
     private func scheduleAscWebhookSync() {
         ascWebhookSyncTask?.cancel()
-        ascWebhookSyncTask = Task { [weak self] in _ = await self?.syncAscWebhooks() }
+        ascWebhookSyncTask = Task { [weak self] in
+            // Cloudflare can serve the previous secret for a few seconds after it changes.
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled else { return }
+            _ = await self?.syncAscWebhooks()
+        }
     }
 
     /// Puts the worker's ASC_WEBHOOK_SECRET on every App Store Connect webhook that points at the worker, pings each

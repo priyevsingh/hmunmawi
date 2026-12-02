@@ -141,18 +141,35 @@ public struct AscWebhookSync: Sendable {
         return f.string(from: d)
     }
 
-    /// Delivery states created at or after `since`, newest first.
-    func deliveries(_ webhookID: String, since: Date) async throws -> [String] {
-        let q = "filter%5BcreatedDateGreaterThanOrEqualTo%5D=\(Self.iso(since).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&limit=50"
-        let body = try await call("GET", "/v1/webhooks/\(webhookID)/deliveries?\(q)")
-        let items = (body["data"] as? [[String: Any]] ?? []).compactMap { $0["attributes"] as? [String: Any] }
-        return items
-            .sorted { ($0["createdDate"] as? String ?? "") > ($1["createdDate"] as? String ?? "") }
-            .compactMap { $0["deliveryState"] as? String }
+    /// One delivery as Apple reports it (no payload, no secret).
+    public struct Delivery: Sendable, Equatable {
+        public var id: String
+        public var state: String
+        public var createdDate: String
+        public var httpStatus: Int?
     }
 
-    /// Sets `secret` on every matching webhook, pings each and waits (up to `waitSeconds`) for the ping's delivery.
-    public func sync(secret: String, waitSeconds: Double = 90) async -> Report {
+    /// Deliveries created at or after `since`, newest first.
+    func deliveries(_ webhookID: String, since: Date) async throws -> [Delivery] {
+        let q = "filter%5BcreatedDateGreaterThanOrEqualTo%5D=\(Self.iso(since).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&limit=50"
+        let body = try await call("GET", "/v1/webhooks/\(webhookID)/deliveries?\(q)")
+        return (body["data"] as? [[String: Any]] ?? []).compactMap { d -> Delivery? in
+            guard let id = d["id"] as? String, let a = d["attributes"] as? [String: Any],
+                  let state = a["deliveryState"] as? String else { return nil }
+            let http = ((a["response"] as? [String: Any])?["httpStatusCode"] as? NSNumber)?.intValue
+            return Delivery(id: id, state: state, createdDate: a["createdDate"] as? String ?? "", httpStatus: http)
+        }
+        .sorted { $0.createdDate > $1.createdDate }
+    }
+
+    static func refused(_ http: Int?) -> String {
+        "ping delivery failed (the worker refused it\(http.map { ", HTTP \($0)" } ?? ""))"
+    }
+
+    /// Sets `secret` on every matching webhook, pings each and waits (up to `waitSeconds`) for that ping's delivery.
+    /// Only deliveries that were not there before the ping count. A refused ping is tried once more after
+    /// `retryAfter` seconds: Cloudflare can serve the previous secret for a few seconds after it changes.
+    public func sync(secret: String, waitSeconds: Double = 90, retryAfter: Double = 20) async -> Report {
         let started = now()
         var rows: [Row]
         do { rows = try await matchingWebhooks() } catch {
@@ -161,7 +178,37 @@ public struct AscWebhookSync: Sendable {
         guard !rows.isEmpty else {
             return Report(mode: .sync, at: started, rows: [], problem: "No App Store Connect webhook points at \(address)")
         }
-        var pingedAt: [Int: Date] = [:]
+        // Apple timestamps deliveries; allow for clock difference, and ignore anything already there.
+        let since = started.addingTimeInterval(-300)
+        var seen: [Int: Set<String>] = [:]
+        var lastHTTP: [Int: Int] = [:]
+        func ping(_ i: Int) async {
+            seen[i] = Set(((try? await deliveries(rows[i].webhookID, since: since)) ?? []).map(\.id)).union(seen[i] ?? [])
+            do {
+                _ = try await call("POST", "/v1/webhookPings", json: Self.pingBody(id: rows[i].webhookID))
+                rows[i].pinged = true
+                rows[i].delivery = nil
+            } catch {
+                rows[i].pinged = false
+                rows[i].problem = "ping not sent (\(Self.describe(error)))"
+            }
+        }
+        func waitForDeliveries() async {
+            var waited = 0.0
+            while true {
+                var pending = false
+                for i in rows.indices where rows[i].pinged == true && rows[i].delivery != "SUCCEEDED" && rows[i].delivery != "FAILED" {
+                    do {
+                        let fresh = try await deliveries(rows[i].webhookID, since: since).filter { !(seen[i] ?? []).contains($0.id) }
+                        if fresh.contains(where: { $0.state == "SUCCEEDED" }) { rows[i].delivery = "SUCCEEDED" }
+                        else if let first = fresh.first { rows[i].delivery = first.state; lastHTTP[i] = first.httpStatus }
+                    } catch {}
+                    if rows[i].delivery != "SUCCEEDED" && rows[i].delivery != "FAILED" { pending = true }
+                }
+                if !pending || waited >= waitSeconds { break }
+                await sleep(5); waited += 5
+            }
+        }
         for i in rows.indices {
             do {
                 _ = try await call("PATCH", "/v1/webhooks/\(rows[i].webhookID)", json: Self.patchBody(id: rows[i].webhookID, secret: secret))
@@ -171,39 +218,19 @@ public struct AscWebhookSync: Sendable {
                 rows[i].problem = "secret not updated (\(Self.describe(error)))"
                 continue
             }
-            // Deliveries are timestamped by Apple; allow a little clock difference.
-            pingedAt[i] = now().addingTimeInterval(-120)
-            do {
-                _ = try await call("POST", "/v1/webhookPings", json: Self.pingBody(id: rows[i].webhookID))
-                rows[i].pinged = true
-            } catch {
-                rows[i].pinged = false
-                rows[i].problem = "ping not sent (\(Self.describe(error)))"
-            }
+            await ping(i)
         }
-        // Wait for each ping's delivery: SUCCEEDED (worker accepted the signature) or FAILED.
-        var waited = 0.0
-        while true {
-            var pending = false
-            for i in rows.indices where rows[i].pinged == true && rows[i].delivery != "SUCCEEDED" && rows[i].delivery != "FAILED" {
-                guard let since = pingedAt[i] else { continue }
-                do {
-                    let states = try await deliveries(rows[i].webhookID, since: since)
-                    if states.contains("SUCCEEDED") { rows[i].delivery = "SUCCEEDED" }
-                    else if let first = states.first { rows[i].delivery = first }
-                    if rows[i].delivery != "SUCCEEDED" && rows[i].delivery != "FAILED" { pending = true }
-                } catch {
-                    rows[i].delivery = nil
-                    pending = true
-                }
-            }
-            if !pending || waited >= waitSeconds { break }
-            await sleep(5); waited += 5
+        await waitForDeliveries()
+        let refused = rows.indices.filter { rows[$0].delivery == "FAILED" }
+        if !refused.isEmpty {
+            await sleep(retryAfter)
+            for i in refused { await ping(i) }
+            await waitForDeliveries()
         }
         for i in rows.indices where rows[i].pinged == true {
             switch rows[i].delivery {
-            case "SUCCEEDED": break
-            case "FAILED": rows[i].problem = "ping delivery failed (the worker refused it)"
+            case "SUCCEEDED": rows[i].problem = nil
+            case "FAILED": rows[i].problem = Self.refused(lastHTTP[i])
             default: rows[i].problem = "ping not delivered yet after \(Int(waitSeconds)) seconds"
             }
         }
@@ -223,9 +250,11 @@ public struct AscWebhookSync: Sendable {
         }
         for i in rows.indices {
             do {
-                let states = try await deliveries(rows[i].webhookID, since: started.addingTimeInterval(-Double(days) * 86_400))
-                rows[i].delivery = states.first
-                if states.first == "FAILED" { rows[i].problem = "newest delivery failed" }
+                let newest = try await deliveries(rows[i].webhookID, since: started.addingTimeInterval(-Double(days) * 86_400)).first
+                rows[i].delivery = newest?.state
+                if newest?.state == "FAILED" {
+                    rows[i].problem = "newest delivery failed\(newest?.httpStatus.map { " (HTTP \($0))" } ?? "")"
+                }
             } catch {
                 rows[i].problem = "deliveries not readable (\(Self.describe(error)))"
             }
