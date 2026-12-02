@@ -11,7 +11,7 @@
         },
         {
           "title": "App Store webhooks stay in step with your worker",
-          "detail": "Whenever Hmunmawi gives the webhook worker its secret, it also sets that secret on each App Store Connect webhook, pings it and checks the delivery. A daily check reads the newest deliveries, and any failure shows as App Store webhooks needing fixing.",
+          "detail": "Hmunmawi sets its permanent webhook secret (made once, never rotated) on each App Store Connect webhook, pings it and checks delivery, again daily. Failures show as App Store webhooks needing fixing.",
           "action": "page:today"
         }
       ]

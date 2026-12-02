@@ -918,7 +918,7 @@ private struct LiveSalesSection: View {
                                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             LabeledContent("Webhook address") { Text(hook).textSelection(.enabled).font(.callout.monospaced()) }
                             HStack {
-                                Button("Copy secret") { copyToClipboard(live.ascWebhookSecret()) }
+                                Button("Copy secret") { copyToClipboard(live.ascWebhookSecret() ?? "") }
                                 Menu("Copy request for…") {
                                     ForEach(WebhookApps.list(model), id: \.id) { app in
                                         Button(app.name) { if let b = live.ascWebhookRequestBody(appID: app.id) { copyToClipboard(b) } }

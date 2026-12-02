@@ -556,6 +556,8 @@ names (`bundle.id=Name`) first: the worker only takes your own apps' notificatio
 brings worker changes, it updates the worker by itself with the token you saved (address and keys stay the same);
 **Update worker**, next to Remove, does it on demand; if Cloudflare refused the saved token, Live sales says so and a field for a new one shows there. [How it works](ASC-WEBHOOK-RELAY.md#keeping-the-worker-up-to-date)
 
+**The App Store webhook secret is permanent.** Hmunmawi creates it once, the first time you set up the webhook worker, keeps it in your Mac's Keychain, and reuses the same secret every time the worker is updated or set up again (**Update worker**, a new version bringing worker changes, or a fresh setup). It is never rotated automatically or on a schedule. If the Keychain can't be read at that moment, Hmunmawi stops and changes nothing rather than making a new secret. If you ever reset it yourself (delete the Keychain item, then press **Update worker**), Hmunmawi makes a new one and updates Apple's webhooks for you: it sets the new secret on each one, pings it and checks the delivery.
+
 ![General: Your extras](images/guide/set-general-00.png)
 
 ![General: alerts, quiet hours, digest, sandbox, fix scripts](images/guide/set-general-01.png)

@@ -19,6 +19,8 @@ update, ping or delivery shows as a red **App Store webhooks** check with a Mac 
 `Hmunmawi --asc-webhooks-sync` (update, ping, verify) and `Hmunmawi --asc-webhooks-check` (read only); neither prints
 the secret.
 
+**The App Store webhook secret is permanent.** Hmunmawi creates it once, the first time you set up the webhook worker, keeps it in your Mac's Keychain, and reuses the same secret every time the worker is updated or set up again (**Update worker**, a new version bringing worker changes, or a fresh setup). It is never rotated automatically or on a schedule. If the Keychain can't be read at that moment, Hmunmawi stops and changes nothing rather than making a new secret. If you ever reset it yourself (delete the Keychain item, then press **Update worker**), Hmunmawi makes a new one and updates Apple's webhooks for you: it sets the new secret on each one, pings it and checks the delivery.
+
 The payload is a trigger. Hmunmawi re-reads that app and only then updates the launch track and, if the state
 changed, notifies. Settings does not ask you to paste a create request.
 

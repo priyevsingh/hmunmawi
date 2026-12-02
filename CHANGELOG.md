@@ -2,13 +2,14 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.7.19 (build 194), 2 Dec 2026
+## 1.7.19 (build 195), 2 Dec 2026
 
 **Changed**
 - **App Store stage alerts skip quiet hours:** `release.stage` (in review, approved, sent back, live) and `release.rejected` alerts are no longer parked until quiet hours end. The iMessage and ntfy jobs are queued at once and the Mac banner goes out at once (the Build kind switch, pause and the window-in-front rule still apply). Every other alert keeps the quiet-hours behaviour.
 
 **Added**
 - **App Store Connect webhooks follow the worker's secret:** whenever Hmunmawi sends `ASC_WEBHOOK_SECRET` to its webhook worker (deploy or Update worker), it sets the same secret on every App Store Connect webhook whose URL is the worker's `/asc` address (`PATCH /v1/webhooks/{id}`), pings each (`POST /v1/webhookPings`) and reads the delivery back (`GET /v1/webhooks/{id}/deliveries`). A failed update, ping or delivery shows as a red **App Store webhooks** check (and the Mac "needs fixing" alert) instead of webhooks silently going quiet (1 Dec 2026). A daily read-only check of the newest delivery per webhook does the same. `Hmunmawi --asc-webhooks-sync` and `--asc-webhooks-check` run them from Terminal. The secret is never logged or printed. After a worker update the sync waits 15 seconds, counts only deliveries made after its own ping, and pings a refused webhook once more after 20 seconds, because Cloudflare can serve the previous secret for a few seconds (build 193 showed two false failures on this Mac). A refused delivery names Apple's HTTP status.
+- **The App Store webhook secret is permanent:** it is made once at first setup, kept in the Keychain and reused by every deploy, **Update worker**, automatic worker update and webhook sync; nothing rotates it. Before, a Keychain read that failed for a moment (for example after a signing change) made and saved a brand-new secret, which the next deploy sent to the worker while Apple's webhooks kept the old one. Now a secret that exists but can't be read stops the deploy or sync and changes nothing; a new one is made only when none exists at all. A secret you reset yourself is still put on Apple's webhooks automatically.
 
 ## 1.7.18 (build 192), 2 Dec 2026
 
