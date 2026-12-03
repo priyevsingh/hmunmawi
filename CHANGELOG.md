@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.21 (build 197), 3 Dec 2026
+
+**Added**
+- **Failing checks on your website's repository:** with a GitHub repository set, the Vercel (0.1.1) and Cloudflare (0.3.2) connections also read the newest 50 workflow runs (`GET /repos/{owner}/{repo}/actions/runs`) and add `checks_read` and `checks_red` to `deploy.snapshot`. For each workflow and branch the newest finished run decides; only the production branch and branches with an open pull request count (GitHub lists a run's pull requests only while they are open, so a merged or closed branch never stays red). **Watch my services** tells each failing check once per commit and once when it stops failing (`checks=0` switches this part off; it never breaks quiet hours). A private repository needs Actions: Read on the connection's GitHub token; when GitHub refuses, it says so once. `hm services` lists the failing checks for agents. Shared rules: `RepoChecks` (HmunmawiPluginKit) and `RepoCheckWatch` (HmunmawiCore), with tests.
+
 ## 1.7.20 (build 196), 3 Dec 2026
 
 **Added**

@@ -658,9 +658,10 @@ private struct RoutineForm: View {
                     .font(.callout).foregroundStyle(.secondary)
             case .serviceWatch?:
                 Toggle("Sentry problems (crashes, website down, late jobs)", isOn: flag("issues"))
-                Toggle("Website deploys (Vercel)", isOn: flag("deploys"))
+                Toggle("Website deploys (Vercel, Cloudflare)", isOn: flag("deploys"))
+                Toggle("Failing checks on your website's repository (GitHub)", isOn: flag("checks"))
                 TextField("Minutes a new commit may wait for a deploy", text: param("behind"), prompt: Text("10")).input(.number, param("behind"))
-                Text("Every 15 minutes it reads what your Sentry and Vercel connections found: each new open Sentry problem once in plain words (a new crash, a website Sentry Uptime saw down, a job Sentry Crons saw late), and again when it closes. When production doesn't run your branch's newest commit (no deploy started, or the build failed), it tells you and puts a Redeploy in Log → Waiting: nothing deploys until you approve it. Sentry needs the event:read scope for problems.")
+                Text("Every 15 minutes it reads what your Sentry and Vercel connections found: each new open Sentry problem once in plain words (a new crash, a website Sentry Uptime saw down, a job Sentry Crons saw late), and again when it closes. When production doesn't run your branch's newest commit (no deploy started, or the build failed), it tells you and puts a Redeploy in Log → Waiting: nothing deploys until you approve it. When a check on your website's repository fails (GitHub Actions on the production branch or an open pull request), it tells you once per commit, and again when it stops failing. Sentry needs the event:read scope for problems; a private repository needs Actions: Read on the connection's GitHub token.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             case .heartbeat?:
                 TextField("Sentry DSN", text: param("dsn"), prompt: Text("https://…@o….ingest.sentry.io/…")).input(.url, param("dsn"))

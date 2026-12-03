@@ -175,6 +175,78 @@ public enum DeployWatch {
     }
 }
 
+/// A website repository's checks (GitHub Actions), read by the website connections into `deploy.snapshot`
+/// (`checks_read`, `checks_red`): for "Watch my services", each failing check is told once per commit and once when it
+/// stops failing. Only the production branch and open pull requests count (the connection filters).
+public enum RepoCheckWatch {
+    public struct Red: Sendable, Equatable {
+        public var workflow: String
+        public var branch: String
+        public var sha: String
+        public var pr: Int?
+        public var url: String?
+        public init(workflow: String, branch: String, sha: String, pr: Int? = nil, url: String? = nil) {
+            self.workflow = workflow; self.branch = branch; self.sha = sha; self.pr = pr; self.url = url
+        }
+        public var id: String { workflow + "|" + branch }
+    }
+
+    /// nil when the snapshot carries no checks (no repository set, or an older connection).
+    public static func parse(_ p: JSONValue) -> (readable: Bool, reds: [Red])? {
+        guard let read = p[path: "checks_read"] else { return nil }
+        guard read == .bool(true) else { return (false, []) }
+        let reds = (p[path: "checks_red"]?.array ?? []).compactMap { r -> Red? in
+            guard let w = r[path: "workflow"]?.string, let b = r[path: "branch"]?.string, let sha = r[path: "sha"]?.string else { return nil }
+            return Red(workflow: String(w.prefix(80)), branch: String(b.prefix(120)), sha: String(sha.prefix(40)),
+                       pr: r[path: "pr"]?.number.map { Int($0) }, url: r[path: "url"]?.string.flatMap(safeURL))
+        }
+        return (true, reds)
+    }
+
+    /// Only GitHub links go into a message.
+    static func safeURL(_ s: String) -> String? {
+        guard let u = URL(string: s), u.scheme == "https", u.host == "github.com" else { return nil }
+        return s
+    }
+
+    static func place(_ branch: String, _ pr: Int?) -> String {
+        pr.map { "pull request #\($0) (\(branch))" } ?? branch
+    }
+
+    /// What to tell for one project, given what was told before (`told`: "<project>|<workflow>|<branch>" -> "<sha>|<pr>",
+    /// plus "<project>|_unread" once the "can't read" line went out). Returns the lines and the new marks for this project.
+    public static func diff(project: String, told: [String: String], readable: Bool, reds: [Red]) -> (lines: [String], marks: [String: String]) {
+        let prefix = project + "|"
+        var mine = told.filter { $0.key.hasPrefix(prefix) }
+        var lines: [String] = []
+        let unreadKey = prefix + "_unread"
+        guard readable else {
+            if mine[unreadKey] == nil {
+                lines.append("ℹ️ \(project): GitHub didn't let Hmunmawi read the repository's checks. For a private repository, give the connection's GitHub token Actions: Read (fine-grained, read-only).")
+                mine[unreadKey] = "1"
+            }
+            return (lines, mine)   // nothing else changes while unreadable: no false "passes again"
+        }
+        mine[unreadKey] = nil
+        var now: [String: Red] = [:]
+        for r in reds { now[prefix + r.id] = r }
+        for (key, r) in now.sorted(by: { $0.key < $1.key }) {
+            let mark = r.sha + "|" + (r.pr.map(String.init) ?? "")
+            guard mine[key] != mark else { continue }
+            mine[key] = mark
+            lines.append("⚠️ \(project): the “\(r.workflow)” check failed on \(place(r.branch, r.pr)) at \(r.sha.prefix(7))." + (r.url.map { " \($0)" } ?? ""))
+        }
+        for key in mine.keys.sorted() where key != unreadKey && now[key] == nil {
+            let parts = key.dropFirst(prefix.count).split(separator: "|", maxSplits: 1).map(String.init)
+            let pr = mine[key]?.split(separator: "|", omittingEmptySubsequences: false).last.flatMap { Int($0) }
+            mine[key] = nil
+            guard parts.count == 2 else { continue }
+            lines.append("✅ \(project): “\(parts[0])” is no longer failing on \(place(parts[1], pr))" + (pr == nil ? "." : " (fixed, merged or closed)."))
+        }
+        return (lines, mine)
+    }
+}
+
 /// Sentry Crons check-ins for "Mac-alive heartbeat": a monitor that expects a check-in every few minutes, so Sentry
 /// tells you when this Mac or Hmunmawi stops (asleep, off, crashed). Built from the project's DSN.
 public enum Heartbeat {

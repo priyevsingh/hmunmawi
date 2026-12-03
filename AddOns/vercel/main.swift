@@ -38,7 +38,14 @@ struct Vercel: HmunmawiPlugin {
                     if let c = d[path: "createdAt"]?.number { payload["head_deploy_at"] = .number(c) }
                 }
             }
-            let key = ["production_sha", "production_state", "head_sha", "head_deploy_state"].map { payload[$0]?.string ?? "-" }.joined(separator: "|")
+            // The repository's checks (GitHub Actions) on the branch and open pull requests, for "Watch my services".
+            var checks = "none"
+            if let repo = project.repo {
+                let reds = await RepoChecks.fetch(core, repo: repo, branch: project.branch)
+                payload.merge(RepoChecks.payload(reds)) { _, new in new }
+                checks = RepoChecks.signature(reds)
+            }
+            let key = (["production_sha", "production_state", "head_sha", "head_deploy_state"].map { payload[$0]?.string ?? "-" } + [checks]).joined(separator: "|")
             events.append(PluginEvent(kind: "deploy.snapshot", app: siteName, payload: .object(payload), occurredAt: ms,
                                       dedupeKey: "deploy-\(project.id)-\(key)-\(Int(now.timeIntervalSince1970 / 3600))"))
 

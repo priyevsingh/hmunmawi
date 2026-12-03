@@ -1,12 +1,12 @@
 {
   "id": "vercel",
   "name": "Vercel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "protocol": 1,
   "executable": "vercel-addon",
   "emits": ["section.snapshot", "deploy.snapshot"],
   "actions": ["vercel.redeploy"],
-  "summary": "Reads your website's visitors and page views from Vercel Web Analytics every 3 hours, and every 15 minutes whether production is running your branch's newest commit. Redeploy only runs after you approve it.",
+  "summary": "Reads your website's visitors and page views from Vercel Web Analytics every 3 hours, and every 15 minutes whether production is running your branch's newest commit and which of the repository's checks are failing. Redeploy only runs after you approve it.",
   "poll": { "everySeconds": 900 },
   "permissions": {
     "hosts": ["api.vercel.com", "api.github.com"],
@@ -20,6 +20,6 @@
     { "key": "repo", "label": "GitHub repository (optional, owner/name) to warn when production is behind your branch", "type": "text" },
     { "key": "branch", "label": "Production branch (optional; empty = the one Vercel has set, usually main)", "type": "text" },
     { "key": "apiToken", "label": "Access token (Vercel → Account Settings → Tokens → Create, scoped to the team that owns the project)", "type": "secret", "required": true },
-    { "key": "githubToken", "label": "GitHub token (optional; only for a private repository: fine-grained, read-only Contents on that repository)", "type": "secret", "required": false }
+    { "key": "githubToken", "label": "GitHub token (optional; only for a private repository: fine-grained, read-only Contents and Actions on that repository; Actions lets Watch my services see failing checks)", "type": "secret", "required": false }
   ]
 }

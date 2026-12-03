@@ -32,11 +32,12 @@ The Search Console and Bing add-ons only read: submitting pages or sitemaps to s
 **Vercel** (`AddOns/vercel`). Settings: project name or ID (or a comma-separated list of project names/IDs for multiple sites), Team ID (optional, `team_…`), the website name to show,
 a GitHub repository (`owner/name`, optional; read from the project's Git link when empty), the production branch
 (optional; Vercel's own when empty), an access token (Vercel → Account Settings → Tokens, scoped to the team that owns
-the project) and an optional GitHub token (fine-grained, read-only Contents, only for a private repository; **Find my key** can pull this from `gh` CLI's Keychain entry or `.env`). In Settings → Connections → Vercel, **Detect from repo…** fills Project ID, GitHub repo, and production branch automatically from `.vercel/project.json` and `.git/config`.
+the project) and an optional GitHub token (fine-grained, read-only Contents and Actions, only for a private repository; Actions lets it read failing checks; **Find my key** can pull this from `gh` CLI's Keychain entry or `.env`). In Settings → Connections → Vercel, **Detect from repo…** fills Project ID, GitHub repo, and production branch automatically from `.vercel/project.json` and `.git/config`.
 Hosts: `api.vercel.com` and `api.github.com`; each token may only go to its own host (`secretHosts`).
 - Every 15 minutes: for each project, the newest production deploy (`GET /v9/projects/{id}`, `GET /v7/deployments?target=production`),
   the branch's newest commit from GitHub (`GET /repos/{owner}/{repo}/commits/{branch}`, no token for a public repo)
-  and any deploy for that commit (`GET /v7/deployments?sha=…`), as separate `deploy.snapshot` events.
+  and any deploy for that commit (`GET /v7/deployments?sha=…`), as separate `deploy.snapshot` events. With a GitHub repository set, the same
+  event carries the repository's failing checks (see **Repository checks** below).
 - Every 3 hours: visitors and page views for 7 and 28 days and visitors per day per project, from Vercel Web Analytics
   (`GET /v1/query/web-analytics/visits/count` and `/visits/aggregate?by=day`), as cards on the Reach page (`vercel-visitors-<id>`). A plan or
   project without Web Analytics only skips this card.
@@ -44,9 +45,9 @@ Hosts: `api.vercel.com` and `api.github.com`; each token may only go to its own 
   `gitSource`; refused if the branch moved since you approved), or rebuilds a given deployment (`deploymentId`). It
   runs only after the owner's OK in Log → Waiting (put there by Watch my services or `hm deploy-redeploy`).
 
-**Cloudflare** (`AddOns/cloudflare`, 0.3.0). Also, with the Account ID set, every 15 minutes it counts today's Workers requests (all Workers of the account, UTC day) against the free plan's 100,000 a day and emits `quota.snapshot`; the app puts it in the request-limit list (key needs Account → Account Analytics → Read; without it the row says so). Settings: Account ID, Zone ID and website name (visitors), and for deploy status the Worker
+**Cloudflare** (`AddOns/cloudflare`, 0.3.2). Also, with the Account ID set, every 15 minutes it counts today's Workers requests (all Workers of the account, UTC day) against the free plan's 100,000 a day and emits `quota.snapshot`; the app puts it in the request-limit list (key needs Account → Account Analytics → Read; without it the row says so). Settings: Account ID, Zone ID and website name (visitors), and for deploy status the Worker
 name (`name` in wrangler.jsonc; comma-separated for several sites), a GitHub repository (`owner/name`, optional), the production branch (optional, `main` when empty),
-the API token (Analytics Read, plus Account → Workers Scripts → Read for deploys) and an optional GitHub token (private repository only). Hosts:
+the API token (Analytics Read, plus Account → Workers Scripts → Read for deploys) and an optional GitHub token (private repository only: fine-grained, read-only Contents and Actions). Hosts:
 `api.cloudflare.com` and `api.github.com`; each token may only go to its own host (`secretHosts`). Read-only.
 - Every 15 minutes, per Worker: the newest deployment (`GET /accounts/{account}/workers/scripts/{script}/deployments`, first item = the one serving traffic:
   `id`, `created_on`, `annotations["workers/message"]`) and the branch's newest commit from GitHub, as a `deploy.snapshot` with `provider: "cloudflare"`.
@@ -54,6 +55,14 @@ the API token (Analytics Read, plus Account → Workers Scripts → Read for dep
   the branch's newest commit counts as running it; an older deploy means "behind" after the grace period. A Worker deployment has no building or failed
   state, so a build that failed in CI shows as "behind", and the warning points to the GitHub Actions run (no Redeploy: nothing to approve).
 - Every 3 hours: the visitors card (zone analytics) and the token expiry check, as before.
+
+**Repository checks** (both website connections, `RepoChecks` in HmunmawiPluginKit). With a GitHub repository set, each deploy read also reads the
+newest 50 workflow runs (`GET /repos/{owner}/{repo}/actions/runs?per_page=50`; token first, then without one for a public repository). For each
+workflow and branch the newest finished run decides; only the production branch and branches with an open pull request count (GitHub lists a run's
+pull requests only while they are open, so a merged or closed branch never stays red). A failed, timed-out or start-up-failed run is red. The
+`deploy.snapshot` gets `checks_read` (false when GitHub refused: a private repository and a token without Actions: Read) and `checks_red`
+(`workflow`, `branch`, `sha`, `pr`, `url`; at most 10). **Watch my services** tells each red check once per commit and once when it stops failing;
+`hm services` lists them for agents.
 
 **Sentry** (0.2.0). Every 30 minutes. Strictly **read-only**: besides sessions and crash-free rate, it reads your unresolved issues of the
 last 14 days (`GET /api/0/organizations/{org}/issues/?query=is:unresolved`, up to 50) as one `issues.snapshot`
