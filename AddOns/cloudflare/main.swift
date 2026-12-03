@@ -170,9 +170,16 @@ struct CloudflareVisitors: HmunmawiPlugin {
                 url: "https://api.cloudflare.com/client/v4/accounts/\(account)/workers/scripts/\(script)/deployments?per_page=5", headers: headers))
             let latest = CloudflareDeploy.latest(from: try Self.checkedDeploy(r, script: script))
             let head = repo == nil ? nil : await Self.head(core, repo: repo!, branch: branch)
-            let payload = CloudflareDeploy.payload(project: label, script: script, branch: branch, latest: latest, repo: repo,
+            var payload = CloudflareDeploy.payload(project: label, script: script, branch: branch, latest: latest, repo: repo,
                                                    headSHA: head?.sha, headAt: head?.at, checkedAtMs: ms)
-            let key = ["production_sha", "production_id", "head_sha"].map { payload[$0]?.string ?? "-" }.joined(separator: "|")
+            // The repository's checks (GitHub Actions) on the branch and open pull requests, for "Watch my services".
+            var checks = "none"
+            if let repo {
+                let reds = await RepoChecks.fetch(core, repo: repo, branch: branch)
+                payload.merge(RepoChecks.payload(reds)) { _, new in new }
+                checks = RepoChecks.signature(reds)
+            }
+            let key = (["production_sha", "production_id", "head_sha"].map { payload[$0]?.string ?? "-" } + [checks]).joined(separator: "|")
             out.append(PluginEvent(kind: "deploy.snapshot", app: label, payload: .object(payload), occurredAt: ms,
                                    dedupeKey: "deploy-cloudflare-\(script)-\(key)-\(Int(now.timeIntervalSince1970 / 3600))"))
         }

@@ -2,6 +2,16 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.21",
+      "items": [
+        {
+          "title": "Failing checks on your website's repository",
+          "detail": "Watch my services now tells you once when a GitHub check fails on your site's production branch or an open pull request, and again when it stops failing. A private repository needs Actions: Read on the connection's GitHub token.",
+          "action": "page:automations"
+        }
+      ]
+    },
+    {
       "version": "1.7.20",
       "items": [
         {

@@ -795,7 +795,7 @@ final class Routines {
                 guard Heartbeat.validSlug(v) else { return fail("slug is a monitor name: lowercase letters, digits, - or _ (up to 50).") }
                 p["slug"] = v
             }
-            for flag in ["issues", "deploys", "jobs", "long"] {
+            for flag in ["issues", "deploys", "checks", "jobs", "long"] {
                 if let v = args[flag] {
                     guard v == "0" || v == "1" else { return fail("\(flag) is 1 or 0.") }
                     p[flag] = v

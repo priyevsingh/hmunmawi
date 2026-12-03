@@ -57,12 +57,27 @@ extension Routines {
             }
             st["deploys"] = told
         }
+        let urgent = lines.contains { $0.hasPrefix("⚠️") }   // a broken deploy may break quiet hours; a failing check waits
+
+        // Repository checks (GitHub Actions) on the production branch and open pull requests, read by the website
+        // connections: each failing check once per commit, and once when it stops failing.
+        if r.params?["checks"] != "0" {
+            var told = st["checks"] as? [String: String] ?? [:]
+            for e in model.snapshots("deploy.snapshot") {
+                guard let project = e.payload[path: "project"]?.string, let c = RepoCheckWatch.parse(e.payload) else { continue }
+                let d = RepoCheckWatch.diff(project: project, told: told, readable: c.readable, reds: c.reds)
+                told = told.filter { !$0.key.hasPrefix(project + "|") }.merging(d.marks) { _, new in new }
+                lines += d.lines
+                if c.readable { notes.append("\(project): \(c.reds.count) failing check\(c.reds.count == 1 ? "" : "s")") }
+            }
+            st["checks"] = told
+        }
 
         guard !lines.isEmpty else {
             d.set(st, forKey: stateKey)
-            return (true, notes.isEmpty ? "Nothing to watch yet: connect Sentry (with event:read), Vercel or Cloudflare (with a Worker name) in Settings → Connections." : notes.joined(separator: "; ") + ".")
+            return (true, notes.isEmpty ? "Nothing to watch yet: connect Sentry (with event:read), Vercel or Cloudflare (with a Worker name and a GitHub repository) in Settings → Connections." : notes.joined(separator: "; ") + ".")
         }
-        let sent = await tell(r, text: lines.joined(separator: "\n"), key: key, urgent: lines.contains { $0.hasPrefix("⚠️") })
+        let sent = await tell(r, text: lines.joined(separator: "\n"), key: key, urgent: urgent)
         if sent.ok {   // remembered (and the Redeploy parked) only once told, so a failed send tries again without duplicates
             d.set(st, forKey: stateKey)
             for p in redeploys { _ = await model.parkAgentRequest(command: "deploy-redeploy", args: p.args, agent: r.title, reason: p.reason, summary: p.summary) }

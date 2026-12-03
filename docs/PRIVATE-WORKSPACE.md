@@ -421,6 +421,16 @@ there is one, else `/usr/bin/python3`, from the workspace folder, with these arg
   see it on the Automations map.
 - **Your OK:** decide which kinds of change may merge after a pass and which always wait for you, and write that
   in your workspace's AGENTS.md.
+- **When a check goes red:** the built-in **Watch my services** routine already tells you once when a check fails on
+  your site's production branch or an open pull request, and once when it stops failing (set the GitHub repository on
+  the Vercel or Cloudflare connection; a private repository needs Actions: Read on its token). To go further, a
+  workspace script run as a **Run my script** routine can sort what failed (a missing translation, a title that is too
+  long, generated files out of date) and fix the mechanical kinds on branches your own jobs opened: merge the main
+  branch in, rebuild, push. It hands anything that needs writing to one AI job and never merges by itself. Its open
+  problems can reach the app through the script feed as "needs a look" items that clear when the checks are green.
+- **Keep the main branch safe:** checks that run only on pull requests never see a push straight to the main branch.
+  A local `pre-push` hook in your site's clone can build the exact commit being pushed to main and refuse it when the
+  build or your head checks would fail; branch pushes go straight through.
 
 ### Articles on a schedule
 
