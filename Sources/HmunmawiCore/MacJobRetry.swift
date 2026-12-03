@@ -168,6 +168,36 @@ public enum MacJobRetry {
         return state
     }
 
+    /// `ASC_PAUSED_UNTIL=2026-12-03T01:52:00Z` as the last line of a hub job's log: only Apple's hourly App Store
+    /// Connect limit stopped it (asc_budget.py, shared with QuotaLedger). Ignored when more than 2 hours old.
+    public static func ascPausedUntil(_ logs: [String], now: Date = .now) -> Date? {
+        for log in logs {
+            guard let last = log.split(whereSeparator: \.isNewline).last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+                  let r = last.range(of: "ASC_PAUSED_UNTIL=") else { continue }
+            let stamp = String(last[r.upperBound...].prefix { !$0.isWhitespace })
+            guard let until = ISO8601DateFormatter().date(from: stamp), until > now.addingTimeInterval(-7200) else { continue }
+            return until
+        }
+        return nil
+    }
+
+    /// Apple's limit: one retry a minute after the hour resets, instead of 1, 5, 15 and 30 minutes (3 Dec 2026: four
+    /// quick full-refresh reruns spent the rest of the hour). None when the next scheduled slot comes first.
+    public static func recordRateLimited(label: String, until: Date, now: Date, nextSlot: Date?, previous: State?) -> State {
+        var s = previous ?? State(label: label, failedAt: now)
+        s.reason = "Apple's hourly App Store Connect limit; one retry after it resets"
+        s.nextSlotAt = nextSlot
+        let fire = max(until.addingTimeInterval(60), now)
+        if let slot = nextSlot, fire >= slot {
+            s.exhausted = true; s.nextRetryAt = nil
+            return s
+        }
+        s.attempts = max(s.attempts, delays.count - 1)
+        s.nextRetryAt = fire
+        s.exhausted = false
+        return s
+    }
+
     /// Whether a retry should be started now (and the state after that start).
     public static func shouldStartRetry(_ state: State, now: Date = .now) -> (go: Bool, state: State) {
         var s = state

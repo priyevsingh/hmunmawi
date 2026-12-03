@@ -2,6 +2,17 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.20 (build 196), 3 Dec 2026
+
+**Added**
+- **App Store webhook failures reach your phone:** a failed webhook sync or daily drift check now raises an `asc.webhooks.failed` event, and a new rule, **App Store webhooks stop working** (`tpl-asc-webhooks-failed`, added once, iMessage and ntfy when set up, at most every 6 hours), sends it to iMessage and ntfy as well as the red **App Store webhooks** check and the Mac alert. No secret is in the event.
+- **Shared App Store Connect budget:** Hmunmawi and the workspace scripts share `~/Library/Application Support/Hmunmawi/asc-budget.json`. Apple's `X-Rate-Limit` (`user-hour-lim` / `user-hour-rem`) is recorded by both; a 429 (until Retry-After, else an hour) or fewer than max(50, limit/10) requests left pauses both, so one side can't spend the hour for the other (3 Dec 2026: the hub used all 3,500 requests and Hmunmawi's checks hit 429).
+
+**Fixed**
+- **ntfy 429:** a rate-limited ntfy push waits as long as Retry-After asks (at most 15 seconds) and sends again, up to 3 tries, so one 429 neither loses the alert nor turns ntfy red. The ntfy health check treats a 429 as reachable.
+- **Job retries and Apple's hourly limit:** a Mac job whose log ends with `ASC_PAUSED_UNTIL=<time>` (only Apple's hourly limit stopped it) gets one retry a minute after that time, or none when its next slot comes first, instead of retries at 1, 5, 15 and 30 minutes, which reran the full App Store refresh four times on 3 Dec 2026.
+- **`Hmunmawi --hook-relay-probe` held the main thread for 60 seconds:** its wait loop never stopped after the probe finished (64.8 s for a probe that answered at once). It now returns as soon as the probe is done (60-second cap kept).
+
 ## 1.7.19 (build 195), 2 Dec 2026
 
 **Changed**

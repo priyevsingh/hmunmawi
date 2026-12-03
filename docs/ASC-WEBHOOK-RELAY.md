@@ -136,3 +136,7 @@ SQLite **storage** billing on Paid plans begins no earlier than 2026-01-07; Free
 - [ ] Confirm `GET /asc/capabilities` returns `asc_queue_v2: true` and the current `code_version`
 - [ ] Confirm Mac logs show stream connected; Worker metrics show **zero** KV `list` on normal path
 - [ ] Run bounded KV import once; verify oldest backlog event is still deliverable
+
+## Alerts when webhooks break (1.7.20)
+
+A failed webhook sync or daily check raises `asc.webhooks.failed`. The rule **App Store webhooks stop working** (`tpl-asc-webhooks-failed`, added once) sends it to iMessage and ntfy, as well as the red **App Store webhooks** check and the Mac alert. A 429 from ntfy.sh is retried after Retry-After (at most 15 seconds, 3 tries in all). App Store Connect calls share one hourly budget with workspace scripts in `~/Library/Application Support/Hmunmawi/asc-budget.json`.

@@ -136,7 +136,9 @@ enum MacJobRoutine {
                 }
                 continue
             }
-            let recorded = MacJobRetry.record(label: label, ok: false, soft: soft, reason: reason, now: now,
+            let recorded = MacJobRetry.ascPausedUntil(logs, now: now).map {
+                MacJobRetry.recordRateLimited(label: label, until: $0, now: now, nextSlot: nextSlot(label), previous: states[label])
+            } ?? MacJobRetry.record(label: label, ok: false, soft: soft, reason: reason, now: now,
                                               nextSlot: nextSlot(label), previous: states[label])
             var state = recorded
             if let current = state {

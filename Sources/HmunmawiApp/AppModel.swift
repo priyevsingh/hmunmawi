@@ -316,6 +316,18 @@ final class AppModel {
                     UserDefaults.standard.set(true, forKey: "HMStageAlertRulesAdded")
                 }
             }
+            // A failed App Store webhook sync or daily check also goes to iMessage and ntfy (added once; deleting it is respected).
+            if !UserDefaults.standard.bool(forKey: AscWebhookAlert.defaultsKey) {
+                let imessage = config.plugins["imessage"]?.isEmpty == false
+                let ntfy = config.plugins["ntfy"]?.isEmpty == false
+                if imessage || ntfy || !freshInstall {
+                    if !config.rules.contains(where: { $0.id == AscWebhookAlert.ruleID }) {
+                        config.rules.append(AscWebhookAlert.rule(imessage: imessage, ntfy: ntfy))
+                        try? config.save(to: configURL)
+                    }
+                    UserDefaults.standard.set(true, forKey: AscWebhookAlert.defaultsKey)
+                }
+            }
             if !UserDefaults.standard.bool(forKey: "HMWeeklyDigestAdded"), !freshInstall || config.plugins["imessage"]?.isEmpty == false {
                 if !config.rules.contains(where: { $0.id == "tpl-weekly-digest" }) {
                     var r = RuleTemplates.notify("tpl-weekly-digest", "story.weekly", "imessage")
