@@ -91,7 +91,7 @@ import HmunmawiProtocol
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { done.signal() }
         let start = Date()
         #expect(MainLoopWait.pump(timeout: 60) { done.wait(timeout: .now()) == .success })
-        #expect(Date().timeIntervalSince(start) < 3)
+        #expect(Date().timeIntervalSince(start) < 15)   // far below the 60-second cap; a busy CI runner took 3.3 s
         #expect(!MainLoopWait.pump(timeout: 0.2) { false })
     }
 }
