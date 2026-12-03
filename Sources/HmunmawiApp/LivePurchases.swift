@@ -1013,16 +1013,25 @@ final class LivePurchases {
         }
         let report = await sync.sync(secret: secret, waitSeconds: waitSeconds)
         saveAscWebhookReport(report)
+        await alertIfBroken(report)
         return report
     }
 
-    /// The daily check: the newest delivery of each webhook. A failure shows as a broken check (red) and a Mac alert.
+    /// The daily check: the newest delivery of each webhook. A failure shows as a broken check (red), a Mac alert,
+    /// and iMessage + ntfy through the "App Store webhooks stop working" rule.
     @discardableResult
     func checkAscWebhookDrift() async -> AscWebhookSync.Report? {
         guard let sync = ascWebhookSync() else { return nil }
         let report = await sync.drift()
         saveAscWebhookReport(report)
+        await alertIfBroken(report)
         return report
+    }
+
+    /// A failed sync or daily check goes to your phone too (AscWebhookAlert), not only the red check and a Mac banner.
+    private func alertIfBroken(_ report: AscWebhookSync.Report) async {
+        guard let event = AscWebhookAlert.event(for: report) else { return }
+        await onEvents?([event])
     }
 
     private func startAscWebhookDriftChecks() {

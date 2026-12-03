@@ -66,6 +66,8 @@ public final class QuotaLedger: @unchecked Sendable {
         let ledger = QuotaLedger()
         ledger.persistURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appending(path: "Hmunmawi/quota-ledger.json")
+        ledger.sharedBudgetURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appending(path: "Hmunmawi/\(AscSharedBudget.fileName)")
         return ledger
     }()
     private let lock = NSLock()
@@ -73,6 +75,9 @@ public final class QuotaLedger: @unchecked Sendable {
     private var calls: [String: [Date]] = [:]
 
     public init() {}
+
+    /// The App Store Connect budget file shared with the hub (asc_budget.py). Nil in tests unless set.
+    public var sharedBudgetURL: URL?
 
     /// Tests leave this nil so a throwaway ledger never writes to the real Application Support folder.
     private var persistURL: URL?
@@ -124,6 +129,10 @@ public final class QuotaLedger: @unchecked Sendable {
 
     /// Seconds to wait before the next App Store Connect check when the remaining budget is tight or a 429 just arrived.
     public func tightness(host: String = "api.appstoreconnect.apple.com", now: Date = .now) -> TimeInterval? {
+        if host.lowercased() == AscSharedBudget.host, let url = sharedBudgetURL,
+           let until = AscSharedBudget.pausedUntil(at: url, now: now) {
+            return max(60, until.timeIntervalSince(now))
+        }
         let r = lock.withLock { latest[host.lowercased()] }
         if let t = r?.lastTooMany, now.timeIntervalSince(t) < 900 { return 900 }
         if let rem = r?.remaining, let lim = r?.limit, lim > 0, rem < max(50, lim / 10) { return 900 }
@@ -146,6 +155,10 @@ public final class QuotaLedger: @unchecked Sendable {
             }
             r.callsLastHour = times.count; r.seen = now
             latest[host] = r
+        }
+        if host == AscSharedBudget.host, let url = sharedBudgetURL {
+            AscSharedBudget.record(at: url, limit: parsed?.limit, remaining: parsed?.remaining, status: status,
+                                   retryAfter: lower["retry-after"], now: now)
         }
         persist(now: now)
     }
@@ -211,5 +224,65 @@ public extension QuotaReading {
         guard let t = lastTooMany, now.timeIntervalSince(t) < 3600 else { return nil }
         let minutes = max(1, Int(now.timeIntervalSince(t) / 60))
         return "Said \u{201C}too many requests\u{201D} \(minutes) minute\(minutes == 1 ? "" : "s") ago. It slows down on its own."
+    }
+}
+
+
+/// One small file the hub (asc_budget.py) and Hmunmawi both read and write, so a pause either takes stops both
+/// (3 Dec 2026: the hub spent Apple's 3,500 requests an hour and Hmunmawi's checks hit 429 too). Same rules on both
+/// sides: a 429 pauses until Retry-After (else an hour); fewer than max(50, limit/10) left pauses for an hour.
+public enum AscSharedBudget {
+    public static let host = "api.appstoreconnect.apple.com"
+    public static let fileName = "asc-budget.json"
+    public static let pauseSeconds: TimeInterval = 3600
+
+    public static func lowMark(_ limit: Int) -> Int { max(50, limit / 10) }
+
+    private static func read(_ url: URL) -> [String: Any] {
+        guard let d = try? Data(contentsOf: url), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return o
+    }
+
+    private static func date(_ any: Any?) -> Date? { (any as? String).flatMap { ISO8601DateFormatter().date(from: $0) } }
+
+    public static func pausedUntil(at url: URL, now: Date = .now) -> Date? {
+        guard let until = date(read(url)["paused_until"]), until > now else { return nil }
+        return until
+    }
+
+    /// Records one answer. Returns the pause end when this answer starts or extends a pause.
+    @discardableResult
+    public static func record(at url: URL, limit: Int?, remaining: Int?, status: Int, retryAfter: String?, now: Date = .now) -> Date? {
+        var pause: Date?
+        var reason: String?
+        if status == 429 {
+            pause = QuotaHeaders.retryAfter(retryAfter, now: now) ?? now.addingTimeInterval(pauseSeconds)
+            reason = "Apple answered 429 (hourly request limit reached)"
+        } else if let limit, let remaining, limit > 0, remaining < lowMark(limit) {
+            pause = now.addingTimeInterval(pauseSeconds)
+            reason = "only \(remaining) of \(limit) requests left this hour"
+        }
+        var state = read(url)
+        let existing = date(state["paused_until"])
+        // Plain readings at most every 30 seconds; a pause is written at once.
+        if pause == nil, existing == nil, state["writer"] as? String == "hmunmawi",
+           let seen = date(state["seen"]), now.timeIntervalSince(seen) < 30, now >= seen { return nil }
+        let iso = ISO8601DateFormatter()
+        if let limit { state["limit"] = limit }
+        if let remaining { state["remaining"] = remaining }
+        state["seen"] = iso.string(from: now)
+        state["writer"] = "hmunmawi"
+        if let pause, existing.map({ $0 < pause }) ?? true {
+            state["paused_until"] = iso.string(from: pause)
+            state["reason"] = reason
+        } else if pause == nil, let existing, existing <= now {
+            state.removeValue(forKey: "paused_until"); state.removeValue(forKey: "reason")
+        }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys, .prettyPrinted]) {
+            try? data.write(to: url, options: .atomic)
+        }
+        guard let pause else { return nil }
+        return max(pause, existing ?? pause)
     }
 }

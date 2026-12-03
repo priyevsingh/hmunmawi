@@ -198,6 +198,7 @@ public enum EventText {
         case "quota.high": return event.payload[path: "title"]?.string ?? "A service is near its request limit"
         case "rating.drop": return event.payload[path: "title"]?.string ?? "\(app): rating fell"
         case "asc.webhook": return event.payload[path: "title"]?.string ?? "An App Store Connect update"
+        case AscWebhookAlert.kind: return event.payload[path: "title"]?.string ?? "App Store webhooks need a look"
         case "release.stage": return event.payload[path: "title"]?.string ?? "An App Store version update"
         case "mail.reply": return "Email: \(event.payload[path: "subject"]?.string ?? "new message")"
         case "outreach.due": return "Follow up with \(event.payload[path: "outlet"]?.string ?? "an outlet")"

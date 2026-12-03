@@ -6,7 +6,8 @@ struct Ntfy: HmunmawiPlugin {
     /// test alert reaches your phone; real sends are recorded by the app as they happen.
     func poll(core: Core) async throws -> [PluginEvent] {
         let response = try await core.http(HTTPRequestSpec(url: "https://ntfy.sh/v1/health"))
-        guard (200..<300).contains(response.status) else {
+        // A 429 means ntfy.sh answered and is only busy for a moment: not a broken connection.
+        guard (200..<300).contains(response.status) || response.status == 429 else {
             throw WireError("ntfy_unreachable", "ntfy.sh answered \(response.status); alerts may not get through")
         }
         if let body = response.body, let json = try? JSONValue.parse(body), json[path: "healthy"] == .bool(false) {
@@ -37,12 +38,15 @@ struct Ntfy: HmunmawiPlugin {
            click.count < 300, !click.contains(where: { $0 == "\n" || $0 == "\r" }) {
             headers["Click"] = click
         }
-        let response = try await core.http(HTTPRequestSpec(
-            method: "POST", url: "https://ntfy.sh/\(topic)", headers: headers, body: message))
+        let request = HTTPRequestSpec(method: "POST", url: "https://ntfy.sh/\(topic)", headers: headers, body: message)
+        // ntfy.sh limits bursts with 429: wait as Retry-After asks (capped) and send again, so one 429 neither
+        // loses the alert nor turns ntfy red.
+        let (response, tries) = try await PushRetry.run { try await core.http(request) }
         guard (200..<300).contains(response.status) else {
-            throw WireError("ntfy_failed", "ntfy answered \(response.status)")
+            throw WireError(response.status == 429 ? "ntfy_busy" : "ntfy_failed",
+                            "ntfy answered \(response.status)\(tries > 1 ? " after \(tries) tries" : "")")
         }
-        return .object(["sent": .bool(true)])
+        return .object(["sent": .bool(true), "tries": .number(Double(tries))])
     }
 }
 

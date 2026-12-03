@@ -204,6 +204,7 @@ enum RuleText {
         .init(kind: "expiry.status", name: "Expiry check (daily)"),
         .init(kind: "usage.status", name: "AI & subscription usage check"),
         .init(kind: "ci.build", name: "An Xcode Cloud build finishes"),
+        .init(kind: AscWebhookAlert.kind, name: "App Store webhooks stop working"),
     ]
 
     static func name(_ kind: String) -> String { triggers.first { $0.kind == kind }?.name ?? kind }

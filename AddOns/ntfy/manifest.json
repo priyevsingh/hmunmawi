@@ -1,7 +1,7 @@
 {
   "id": "ntfy",
   "name": "ntfy push",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "protocol": 1,
   "executable": "ntfy-addon",
   "emits": [],

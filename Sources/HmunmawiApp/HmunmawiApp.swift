@@ -107,9 +107,10 @@ struct HmunmawiApp: App {
             code.withLock { $0 = result }
             done.signal()
         }
-        for _ in 0..<600 where done.wait(timeout: .now()) == .timedOut {
-            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
-        }
+        // The main-actor probe needs this thread's run loop, so pump it in short slices and stop as soon as the
+        // probe is done. The old `for … where` loop never broke out: every run held the main thread for the full
+        // 60 seconds even after the probe had finished (3 Dec 2026: 64.8 s for a probe that answered at once).
+        MainLoopWait.pump(timeout: 60) { done.wait(timeout: .now()) == .success }
         exit(code.withLock { $0 })
     }
 
