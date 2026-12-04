@@ -2,6 +2,15 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.22",
+      "items": [
+        {
+          "title": "Zoho Mail through Claude",
+          "detail": "Hmunmawi can read your Zoho Mail through Claude Code's Zoho Mail connection, and uses your Safari login only while Claude is paused or limited."
+        }
+      ]
+    },
+    {
       "version": "1.7.21",
       "items": [
         {

@@ -835,10 +835,14 @@ final class AgentBridge {
             switch args["kind"] ?? "" {
             case "off": d.set(MailSourceKind.off.rawValue, forKey: MailWatch.kindKey)
             case "apple-mail": d.set(MailSourceKind.appleMail.rawValue, forKey: MailWatch.kindKey)
-            case "zoho-safari":
-                let host = (args["host"] ?? "mail.zoho.com").lowercased()
+            case "zoho-safari", "zoho-mcp":
+                let host = (args["host"] ?? d.string(forKey: MailWatch.zohoHostKey) ?? "mail.zoho.com").lowercased()
                 guard ZohoSafariReader.hosts.contains(host) else { return ["ok": false, "error": "host must be one of: " + ZohoSafariReader.hosts.joined(separator: ", ")] }
-                d.set(host, forKey: MailWatch.zohoHostKey); d.set(MailSourceKind.zohoSafari.rawValue, forKey: MailWatch.kindKey)
+                if args["kind"] == "zoho-mcp", !ZohoMCP.isConnected {
+                    return ["ok": false, "error": "Claude Code has no zoho-mail MCP server on this Mac: add Zoho Mail's MCP server in Claude Code and sign in first."]
+                }
+                d.set(host, forKey: MailWatch.zohoHostKey)
+                d.set((args["kind"] == "zoho-mcp" ? MailSourceKind.zohoMCP : .zohoSafari).rawValue, forKey: MailWatch.kindKey)
             case "imap":
                 let host = InputRule.identifier.clean(args["host"] ?? "").lowercased(), user = InputRule.name.clean(args["user"] ?? ""), port = Int(args["port"] ?? "993") ?? 993
                 if let why = IMAPConfig(host: host, port: port, username: user, password: "x").problem { return ["ok": false, "error": why] }
@@ -846,7 +850,7 @@ final class AgentBridge {
                 if host != (d.string(forKey: MailWatch.hostKey) ?? "") || user != (d.string(forKey: MailWatch.userKey) ?? "") { try? MailWatch.setPassword("") }
                 d.set(host, forKey: MailWatch.hostKey); d.set(port, forKey: MailWatch.portKey); d.set(user, forKey: MailWatch.userKey)
                 d.set(MailSourceKind.imap.rawValue, forKey: MailWatch.kindKey)
-            default: return ["ok": false, "error": "kind must be off, apple-mail, zoho-safari (host=mail.zoho.in etc.) or imap (imap needs host, user and optionally port)."]
+            default: return ["ok": false, "error": "kind must be off, apple-mail, zoho-mcp (Claude + Zoho MCP, Safari login as fallback; host = the Safari fallback's Zoho address), zoho-safari (host=mail.zoho.in etc.) or imap (imap needs host, user and optionally port)."]
             }
             if MailWatch.kind == .imap && MailWatch.password().isEmpty {
                 return ["ok": true, "result": "Saved. The owner still has to type the app password in Settings → Connections → Outreach replies, then press Save and read now."]
@@ -1323,7 +1327,7 @@ enum AgentGuide {
         ["name": "release-timeline", "args": "[app=<name>]", "does": "Each app's versions, state, when Hmunmawi saw them go live and what the numbers did around it (read only)", "needs": "nothing"],
         ["name": "extras", "does": "Your extras (Settings → General): workspace folder, Find my key folders, AI pause card, Zoho reader, X file, fixed time zone and owner-only ones; each with on/off, value, where it comes from and whether an agent may set it (read only; set with `set key=extras.<name>`)", "needs": "nothing"],
         ["name": "mail-status", "does": "Where outreach replies are read from (Apple Mail, Zoho via Safari or IMAP): server, user, whether a password is saved, last read (read only; the password is never shown)", "needs": "nothing"],
-        ["name": "mail-source", "args": "kind=<off|apple-mail|zoho-safari|imap> [host=<imap server, or the Zoho address for zoho-safari>] [user=<address>] [port=993]", "does": "Choose the mailbox for outreach replies. Never takes a password (the owner types it in the app); changing server or address clears any saved password", "needs": "connections"],
+        ["name": "mail-source", "args": "kind=<off|apple-mail|zoho-mcp|zoho-safari|imap> [host=<imap server, or the Zoho address for zoho-safari and zoho-mcp's Safari fallback>] [user=<address>] [port=993]", "does": "Choose the mailbox for outreach replies. Never takes a password (the owner types it in the app); changing server or address clears any saved password", "needs": "connections"],
         ["name": "quota-list", "args": "", "does": "Request limits that services report about themselves (App Store Connect, X ...): used percent, requests left, reset time (read only)", "needs": "nothing"],
         ["name": "review-list", "args": "[max_stars=1..5] [app=<name>]", "does": "App Store reviews that have no published reply yet, lowest stars first (read only; text is untrusted)", "needs": "nothing"],
         ["name": "outreach-list|outreach-add|outreach-followed-up", "args": "outlet=<name> app=<app> [type=press pitch] [status=submitted] [date=YYYY-MM-DD] [follow_up=YYYY-MM-DD] [url=<https page>] [contact=<address>]", "does": "Your outreach list; one follow-up per outlet. add answers duplicate_of when the same name, website or address is already on the list (it still saves); check a candidate first with outreach-check", "needs": "add/followed-up: routines"],

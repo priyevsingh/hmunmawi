@@ -4,15 +4,17 @@ import HmunmawiCore
 
 /// Outbound mail sender for owner-approved outreach emails:
 ///   1. SMTP (SMTPS port 465 / STARTTLS port 587, credentials in the app-owned `"mail"` Keychain area)
-///   2. Zoho Mail via Safari (`SafariAuto.Session` on `mail.zoho.*`, for Zoho free plans without SMTP)
-///   3. `mailto:` fallback when neither is configured (opens the draft in the user's mail app)
+///   2. Zoho Mail through Claude Code's Zoho Mail MCP connection (`ZohoMCP`), the Safari login only as its fallback
+///   3. Zoho Mail via Safari (`SafariAuto.Session` on `mail.zoho.*`, for Zoho free plans without SMTP)
+///   4. `mailto:` fallback when none is configured (opens the draft in the user's mail app)
 enum MailSendTransport: String, CaseIterable, Identifiable {
-    case auto, smtp, zohoSafari, mailto
+    case auto, smtp, zohoMCP, zohoSafari, mailto
     var id: Self { self }
     var title: String {
         switch self {
-        case .auto: "Automatic (SMTP, else Zoho Safari)"
+        case .auto: "Automatic (SMTP, else Zoho Mail)"
         case .smtp: "SMTP (465 / 587)"
+        case .zohoMCP: "Zoho Mail (Claude + Zoho MCP)"
         case .zohoSafari: "Zoho Mail (your Safari login)"
         case .mailto: "Open in Mail app (mailto:)"
         }
@@ -52,7 +54,18 @@ enum MailSender {
     }
 
     static var isConfigured: Bool {
-        smtpConfig.problem == nil || MailWatch.kind == .zohoSafari || transport == .zohoSafari
+        smtpConfig.problem == nil || MailWatch.kind.isZoho || transport == .zohoSafari || transport == .zohoMCP
+    }
+
+    /// The Zoho route this send takes, or nil when it isn't a Zoho send: the transport you chose, or for Automatic
+    /// (without SMTP) the way your reply watch reads Zoho.
+    static func zohoRoute(_ t: MailSendTransport, smtpReady: Bool) -> MailSourceKind? {
+        switch t {
+        case .zohoMCP: return .zohoMCP
+        case .zohoSafari: return .zohoSafari
+        case .auto where !smtpReady && MailWatch.kind.isZoho: return MailWatch.kind
+        default: return nil
+        }
     }
 
     static var modeDescription: String {
@@ -60,8 +73,10 @@ enum MailSender {
         if (t == .auto || t == .smtp), smtpConfig.problem == nil {
             return "SMTP (\(smtpConfig.host):\(smtpConfig.port))"
         }
-        if t == .zohoSafari || (t == .auto && MailWatch.kind == .zohoSafari) {
-            return "Zoho Mail (Safari)"
+        switch zohoRoute(t, smtpReady: false) {
+        case .zohoMCP: return "Zoho Mail (Claude + MCP, Safari if Claude is paused)"
+        case .zohoSafari: return "Zoho Mail (Safari)"
+        default: break
         }
         return "Mail app (mailto:)"
     }
@@ -92,16 +107,27 @@ enum MailSender {
             }
         }
 
-        if chosen == .zohoSafari || (chosen == .auto && MailWatch.kind == .zohoSafari) {
+        let route = zohoRoute(chosen, smtpReady: false)
+        var mcpNote = ""
+        if route == .zohoMCP {
+            let from = UserDefaults.standard.string(forKey: Outreach.ownKey).flatMap { SMTPConfig.isSingleEmail($0) ? $0 : nil }
+            guard let from else { return (false, "zoho-mcp", "Add your own address (Settings → Connections → Outreach) so Zoho knows which address sends.") }
+            switch await ZohoMCP.send(to: cleanTo, subject: subject, body: body, from: from, inReplyTo: inReplyTo) {
+            case .success: return (true, "zoho-mcp", "Sent via Zoho Mail (Claude + Zoho MCP).")
+            case .failure(let f) where !f.allowsFallback: return (false, "zoho-mcp", f.reason)
+            case .failure(let f): mcpNote = f.reason + " "   // nothing was sent: the Safari login sends it instead
+            }
+        }
+        if route == .zohoMCP || route == .zohoSafari {
             if let deferNote = Permissions.shared.deferIfNeeded([.safari]) {
-                return (false, "zoho", deferNote)
+                return (false, "zoho", mcpNote + deferNote)
             }
             let zohoHost = UserDefaults.standard.string(forKey: MailWatch.zohoHostKey) ?? "mail.zoho.com"
             do {
                 try await ZohoSafariSender.send(host: zohoHost, to: cleanTo, subject: subject, body: body)
-                return (true, "zoho", "Sent via Zoho Mail (Safari).")
+                return (true, "zoho", mcpNote.isEmpty ? "Sent via Zoho Mail (Safari)." : mcpNote + "Sent via your Safari login instead.")
             } catch {
-                return (false, "zoho", (error as? WireError)?.message ?? error.localizedDescription)
+                return (false, "zoho", mcpNote + ((error as? WireError)?.message ?? error.localizedDescription))
             }
         }
 

@@ -50,7 +50,7 @@ final class Permissions {
         case .outreachReplies:
             switch MailWatch.kind {
             case .appleMail: needs.append(.mail)
-            case .zohoSafari: needs.append(.safari)
+            case .zohoSafari, .zohoMCP: needs.append(.safari)   // the MCP route falls back to the Safari login
             default: break
             }
         case .replyIdeas, .unfollowList:
@@ -104,7 +104,7 @@ final class Permissions {
         }
 
         let usesIMessage = model?.addOns.contains { $0.id == "imessage" && $0.approved } ?? false
-        let usesSafariLogin = MailWatch.kind == .zohoSafari
+        let usesSafariLogin = MailWatch.kind.isZoho
         let usesMail = MailWatch.kind == .appleMail
         let usesCalendar = MyRoutines.read().contains { $0.params?["calendar"] == "1" }
         let owner = OwnerConfig.current

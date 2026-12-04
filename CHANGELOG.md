@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.22 (build 198), 4 Dec 2026
+
+**Added**
+- **Zoho Mail through Claude (MCP):** a new mail source, `zoho-mcp`. The reply watch reads Zoho Mail through Claude Code's Zoho Mail MCP connection (one short Haiku run about every 30 minutes, only Zoho's mail tools allowed), and an approved send is checked against the approved text before it goes out. Your Safari login stays as the fallback while Claude is paused, limited or the connection needs signing in. A workspace's `zoho_mail_mcp` switch shows in Settings → Jobs.
+
 ## 1.7.21 (build 197), 3 Dec 2026
 
 **Added**
