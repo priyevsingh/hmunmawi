@@ -57,6 +57,7 @@ public enum SwitchFile {
         Known(path: ["instagram_warmup"], label: "Instagram warm-up sessions", help: "Daily warm-up sessions for a new Instagram account.", group: detailsGroup, defaultValue: true, core: false),
         Known(path: ["warmed_up", "reddit"], label: "Reddit account warmed up", help: "On: no karma-building or warm-up comments, only real post ideas.", group: warmupGroup, defaultValue: false, core: true),
         Known(path: ["warmed_up", "discord"], label: "Discord account warmed up", help: "On: no join, rules, intro or warm-up reply steps; joined servers get post ideas.", group: warmupGroup, defaultValue: false, core: true),
+        Known(path: ["zoho_mail_mcp"], label: "Zoho Mail through Claude (MCP)", help: "Your Mac's mail job reads Zoho with Claude Code's Zoho Mail connection, and uses your Safari login only while Claude is paused. Off: Safari login only.", group: otherGroup, defaultValue: true, core: false),
         Known(path: ["warmed_up", "instagram"], label: "Instagram account warmed up", help: "On: no warm-up ladder or sessions, only real Reels and carousels.", group: warmupGroup, defaultValue: false, core: true),
     ]
 

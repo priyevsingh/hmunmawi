@@ -42,4 +42,29 @@ import Testing
         #expect(!MailSourceKind.offered(current: .off, owner: OwnerConfig(), extras: false).contains(.zohoSafari))
         #expect(MailSourceKind.offered(current: .off, owner: OwnerConfig(), extras: true).contains(.zohoSafari))
     }
+
+    @Test func zohoMCPOfferedOnlyWithClaudeCodeConnection() {
+        #expect(!MailSourceKind.offered(current: .off, owner: OwnerConfig(), extras: false, mcp: false).contains(.zohoMCP))
+        #expect(MailSourceKind.offered(current: .off, owner: OwnerConfig(), extras: false, mcp: true).contains(.zohoMCP))
+        // Already picked stays offered, so Settings never shows a blank choice.
+        #expect(MailSourceKind.offered(current: .zohoMCP, owner: OwnerConfig(), extras: false, mcp: false).contains(.zohoMCP))
+        #expect(MailSourceKind.zohoMCP.isZoho && MailSourceKind.zohoSafari.isZoho && !MailSourceKind.imap.isZoho)
+    }
+
+    @MainActor @Test func zohoSendRoute() {
+        #expect(MailSender.zohoRoute(.zohoMCP, smtpReady: true) == .zohoMCP)
+        #expect(MailSender.zohoRoute(.zohoSafari, smtpReady: false) == .zohoSafari)
+        #expect(MailSender.zohoRoute(.smtp, smtpReady: false) == nil)
+        #expect(MailSender.zohoRoute(.mailto, smtpReady: false) == nil)
+        #expect(MailSender.zohoRoute(.auto, smtpReady: true) == nil)   // Automatic prefers a working SMTP server
+    }
+
+    @Test func zohoMCPSwitchIsKnown() {
+        let known = SwitchFile.catalog.first { $0.path == ["zoho_mail_mcp"] }
+        #expect(known?.defaultValue == true)
+    }
+
+    @MainActor @Test func zohoMCPScriptShipsWithTheApp() {
+        #expect(ZohoMCP.scriptURL != nil)
+    }
 }

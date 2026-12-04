@@ -1261,8 +1261,16 @@ private struct MailSourceSection: View {
                     if permissions.mail != .granted { Button("Allow") { Task { await permissions.askMail() } } }
                 }
             }
-            if kind == .zohoSafari {
-                Picker("Zoho address you sign in at", selection: $zohoHost) {
+            if kind == .zohoMCP {
+                Text("Hmunmawi asks Claude Code to read your Zoho Mail through its Zoho Mail MCP connection: one short Claude run (Haiku, only Zoho's mail tools allowed) about every 30 minutes, and one per email you approve to send, which is checked against your approved text before it goes out. Messages stay unread; nothing is moved or deleted. Only while Claude is paused at its session or weekly limit, or the Zoho connection needs signing in again in Claude Code (/mcp), does your Safari login below do the work instead.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if !ZohoMCP.isConnected {
+                    Text("Claude Code on this Mac has no zoho-mail MCP server yet, so your Safari login does the work until you add one.")
+                        .font(.callout).foregroundStyle(Brand.caution)
+                }
+            }
+            if kind.isZoho {
+                Picker(kind == .zohoMCP ? "Safari fallback: Zoho address you sign in at" : "Zoho address you sign in at", selection: $zohoHost) {
                     ForEach(ZohoSafariReader.hosts, id: \.self) { Text($0).tag($0) }
                 }
                 HStack {
@@ -1272,8 +1280,8 @@ private struct MailSourceSection: View {
                     Spacer()
                     if permissions.safari != .granted { Button("Allow") { Task { await permissions.askSafari() } } }
                 }
-                Text("For Zoho's free plan (no IMAP). Hmunmawi opens Zoho's page in a background Safari tab, with the login Safari already has, reads senders and subjects, and reads message text only for threads matching your outreach list (leaving unread status untouched). It never sees your password, and sends only when you explicitly approve an email in Log → Waiting. In Safari, turn on Develop → Allow JavaScript from Apple Events. Zoho doesn't publish this page's layout, so a Zoho redesign can stop it working; the note below tells you if so.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if kind == .zohoSafari { Text("For Zoho's free plan (no IMAP). Hmunmawi opens Zoho's page in a background Safari tab, with the login Safari already has, reads senders and subjects, and reads message text only for threads matching your outreach list (leaving unread status untouched). It never sees your password, and sends only when you explicitly approve an email in Log → Waiting. In Safari, turn on Develop → Allow JavaScript from Apple Events. Zoho doesn't publish this page's layout, so a Zoho redesign can stop it working; the note below tells you if so.")
+                    .font(.footnote).foregroundStyle(.secondary) }
             }
             if kind == .imap {
                 Menu("Fill in the server for…") {

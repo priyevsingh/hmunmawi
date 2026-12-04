@@ -6,14 +6,28 @@ import SwiftUI
 /// working beside this. Both sources are read-only and list-level: sender, subject, dates, message ids. Nothing is
 /// sent, moved, flagged or deleted, and no message text is read.
 enum MailSourceKind: String, CaseIterable, Identifiable {
-    case off, appleMail, imap, zohoSafari
+    case off, appleMail, imap, zohoMCP, zohoSafari
     var id: String { rawValue }
-    var title: String { switch self { case .off: "Off"; case .appleMail: "Apple Mail"; case .imap: "Other mail (IMAP)"; case .zohoSafari: "Zoho Mail (your Safari login)" } }
-    /// The choices offered: the Zoho Safari reader only when Your extras (or an owner settings file) switch it on, or
-    /// when it is already picked.
-    static func offered(current: MailSourceKind, owner: OwnerConfig = .current, extras: Bool? = nil) -> [MailSourceKind] {
+    var title: String {
+        switch self {
+        case .off: "Off"; case .appleMail: "Apple Mail"; case .imap: "Other mail (IMAP)"
+        case .zohoMCP: "Zoho Mail (Claude + Zoho MCP)"; case .zohoSafari: "Zoho Mail (your Safari login)"
+        }
+    }
+    /// Reads Zoho Mail, either way (the MCP route falls back to the Safari login).
+    var isZoho: Bool { self == .zohoMCP || self == .zohoSafari }
+    /// The choices offered: the Zoho Safari reader only when Your extras (or an owner settings file) switch it on, the
+    /// Claude + Zoho MCP reader only when Claude Code has a Zoho Mail MCP server; either one also when already picked.
+    static func offered(current: MailSourceKind, owner: OwnerConfig = .current, extras: Bool? = nil, mcp: Bool? = nil) -> [MailSourceKind] {
         let zoho = extras ?? Extras.current.zohoMail.on
-        return allCases.filter { $0 != .zohoSafari || owner.offersZoho || zoho || current == .zohoSafari }
+        let hasMCP = mcp ?? ZohoMCP.isConnected
+        return allCases.filter {
+            switch $0 {
+            case .zohoSafari: owner.offersZoho || zoho || current == .zohoSafari
+            case .zohoMCP: hasMCP || current == .zohoMCP
+            default: true
+            }
+        }
     }
 }
 
@@ -55,8 +69,13 @@ enum MailWatch {
         let source = kind
         guard source != .off else { return "" }
         let last = UserDefaults.standard.double(forKey: lastKey)
-        if !force, Date.now.timeIntervalSince1970 - last < 600 { return note }
+        let interval: TimeInterval = source == .zohoMCP ? ZohoMCP.readInterval : 600
+        if !force, Date.now.timeIntervalSince1970 - last < interval { return note }
+        // One reader is enough: when your own Mac job already reads Zoho and feeds the mail in (the script feed), the
+        // routine leaves it to that job instead of spending a second Claude run. "Read now" still reads at once.
+        if source == .zohoMCP, !force, let fed = macJobFeedNote() { UserDefaults.standard.set(fed, forKey: noteKey); return fed }
         let result: Result<[MailRow], Error>
+        var via = source.title
         switch source {
         case .appleMail:
             if let note = Permissions.shared.deferIfNeeded([.mail]) { return note }
@@ -78,6 +97,20 @@ enum MailWatch {
         case .zohoSafari:
             result = await ZohoSafariReader.read(host: UserDefaults.standard.string(forKey: zohoHostKey) ?? "mail.zoho.com",
                                                  matching: { Self.matchesOutreach(from: $0.from, subject: $0.subject, matchers: matchers) })
+        case .zohoMCP:
+            switch await ZohoMCP.readRows(matching: { Self.matchesOutreach(from: $0.from, subject: $0.subject, matchers: matchers) }, ownList: Outreach.own) {
+            case .success(let rows):
+                result = .success(rows)
+            case .failure(let f):
+                // Claude paused, out of usage or the Zoho connection signed out: the Safari login reads this time.
+                if let note = Permissions.shared.deferIfNeeded([.safari]) {
+                    result = .failure(WireError("mail", f.reason + " " + note))
+                } else {
+                    via = "your Safari login (\(f.reason.trimmingCharacters(in: CharacterSet(charactersIn: ".")))"
+                    result = await ZohoSafariReader.read(host: UserDefaults.standard.string(forKey: zohoHostKey) ?? "mail.zoho.com",
+                                                         matching: { Self.matchesOutreach(from: $0.from, subject: $0.subject, matchers: matchers) })
+                }
+            }
         case .off: return ""
         }
         UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: lastKey)
@@ -85,12 +118,23 @@ enum MailWatch {
         switch result {
         case .success(let rows):
             let added = await model.ingestMail(rows)
-            message = "Read \(rows.count) message\(rows.count == 1 ? "" : "s") from \(source.title) (\(added) new)."
+            message = "Read \(rows.count) message\(rows.count == 1 ? "" : "s") from \(via) (\(added) new)."
         case .failure(let e):
             message = (e as? IMAPError)?.message ?? (e as? WireError)?.message ?? "Couldn't read the mail: \(e.localizedDescription)"
         }
         UserDefaults.standard.set(message, forKey: noteKey)
         return message
+    }
+
+    /// When the owner's own Mac job (`scripts/zoho_mail_watch.py` in the workspace) has refreshed its mail ledger in the
+    /// last 45 minutes, a note saying it does the reading; nil when there is no such job or it has stopped.
+    static func macJobFeedNote(now: Date = .now) -> String? {
+        guard let hub = OwnerConfig.current.hubURL,
+              FileManager.default.fileExists(atPath: hub.appending(path: "scripts/zoho_mail_watch.py").path),
+              let modified = (try? FileManager.default.attributesOfItem(atPath: hub.appending(path: "data/mail/inbox.json").path))?[.modificationDate] as? Date,
+              now.timeIntervalSince(modified) < 45 * 60 else { return nil }
+        let f = DateFormatter(); f.dateStyle = .none; f.timeStyle = .short
+        return "Your Mac's mail job reads Zoho every 30 min (Claude + Zoho MCP; your Safari login only while Claude is paused), last at \(f.string(from: modified)). Its mail reaches Hmunmawi through the script feed."
     }
 
     struct OutreachMatchers: Sendable {

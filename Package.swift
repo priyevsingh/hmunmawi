@@ -36,7 +36,7 @@ let package = Package(
         .executableTarget(
             name: "HmunmawiApp",
             dependencies: ["HmunmawiCore", .product(name: "Sparkle", package: "Sparkle")],
-            resources: [.copy("Resources/ai_policy.py"), .copy("Resources/portal.css"), .copy("Resources/portal-nav.css"), .copy("Resources/portal-nav.js")]
+            resources: [.copy("Resources/ai_policy.py"), .copy("Resources/zoho_mcp.py"), .copy("Resources/portal.css"), .copy("Resources/portal-nav.css"), .copy("Resources/portal-nav.js")]
         ),
         .executableTarget(name: "hmunmawi-cli"),
         .executableTarget(name: "hm-test-plugin", dependencies: ["HmunmawiPluginKit"], path: "Tests/TestPlugin"),

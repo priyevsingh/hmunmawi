@@ -45,6 +45,9 @@ public struct OwnerConfig: Codable, Sendable, Equatable {
     /// The JSON switch file your scripts read (Settings → Jobs), inside `hubRoot` (relative) or anywhere (absolute).
     /// Unset: Hmunmawi looks for `config/hmunmawi-switches.json`, then `config/social_channels.json`, in `hubRoot`.
     public var switchFile: String?
+    /// Claude Code's config folder (CLAUDE_CONFIG_DIR) for the short Claude runs Hmunmawi starts, such as Zoho Mail
+    /// through Claude Code's Zoho Mail MCP connection, so they use the right Claude login. Unset: Claude Code's default.
+    public var claudeConfigDir: String?
 
     public init(enabled: Bool = false) { self.enabled = enabled }
 
@@ -106,6 +109,7 @@ public struct OwnerConfig: Codable, Sendable, Equatable {
         return URL(fileURLWithPath: full)
     }
     public var hubURL: URL? { enabled ? Self.expand(hubRoot) : nil }
+    public var claudeConfigURL: URL? { enabled ? Self.expand(claudeConfigDir) : nil }
     public var keyFolderURL: URL? { enabled ? Self.expand(keyFolder) : nil }
     public var reposURL: URL? { enabled ? Self.expand(reposFolder) : nil }
     public var ntfyRelayLogURL: URL? { enabled ? Self.expand(ntfyRelayLog) : nil }
