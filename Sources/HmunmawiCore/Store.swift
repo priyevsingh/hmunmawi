@@ -7,6 +7,7 @@ public actor Store {
     static let genesisHash = String(repeating: "0", count: 64)
     static let retryBaseMillis: Millis = 30_000
     static let retryCapMillis: Millis = 3_600_000
+    static let busyRetryMillis: Millis = 300_000
     /// Events older than this never send an alert (see ingest).
     static let alertMaxAgeMillis: Millis = 48 * 3_600_000
     /// Events the app records for its own logic (a routine ran fine): never in the activity log, never a rule trigger.
@@ -327,8 +328,12 @@ public actor Store {
         try db.transaction {
             guard let current = try job(jobID), current.state == .running else { return }
             let t = now()
-            if current.attempts < current.maxAttempts {
-                let delay = min(Self.retryBaseMillis << Millis(current.attempts - 1), Self.retryCapMillis)
+            // ntfy.sh answering 429 means nothing was sent, so waiting and sending again can't text twice: such an
+            // alert gets up to 6 tries 5 minutes apart even though alerts are otherwise tried once.
+            let busy = error.hasPrefix("ntfy_busy")
+            if current.attempts < current.maxAttempts || (busy && current.attempts < 6) {
+                let delay = busy ? Self.busyRetryMillis
+                    : min(Self.retryBaseMillis << Millis(current.attempts - 1), Self.retryCapMillis)
                 try db.execute("""
                     UPDATE jobs SET state = 'queued', run_after = ?, last_error = ?, owner = NULL, updated_at = ?
                     WHERE id = ?
