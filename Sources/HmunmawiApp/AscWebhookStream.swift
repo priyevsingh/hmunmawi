@@ -176,8 +176,18 @@ final class AscWebhookStream {
     }
 
     private func sendTransportPing(_ ws: URLSessionWebSocketTask) async throws {
+        // URLSession can call the pong handler twice (for example when the socket is cancelled right after a
+        // ping); a second resume of a checked continuation traps and quits the app (crash 5 Dec 2026), so only
+        // the first answer counts.
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock()
+            private var fired = false
+            func first() -> Bool { lock.lock(); defer { lock.unlock() }; if fired { return false }; fired = true; return true }
+        }
+        let once = Once()
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             ws.sendPing { error in
+                guard once.first() else { return }
                 if let error { cont.resume(throwing: error) }
                 else { cont.resume() }
             }

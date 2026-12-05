@@ -2,6 +2,12 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.23 (build 199), 5 Dec 2026
+
+**Fixed**
+- **Crash on the App Store webhook connection:** the keep-alive ping's callback could fire twice (for example when the socket was cancelled just after a ping), and the second resume of its checked continuation quit the app (`AscWebhookStream.sendTransportPing`, 5 Dec 2026). Only the first answer now counts.
+- **An ntfy alert that got HTTP 429 was lost:** alerts are tried once, so a rate-limited ntfy send (after its three quick tries) was marked failed and never sent; the daily sales report held over quiet hours missed ntfy on 2 and 5 Dec 2026. A 429 means nothing was sent, so such an alert now gets up to 6 tries 5 minutes apart. Other failures are still tried once.
+
 ## 1.7.22 (build 198), 4 Dec 2026
 
 **Added**
