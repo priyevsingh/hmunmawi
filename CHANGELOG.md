@@ -2,6 +2,17 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.24 (build 200), 7 Dec 2026
+
+**Added**
+- **Two-finger horizontal trackpad swipe between tabs:** swipe left or right across the main window to switch between Today, Apps, Log, and Automations (`TrackpadSwipeHandler` in `MainView.swift`).
+
+**Fixed**
+- **Tab switching and expanded list performance:** added an `mtime`-based in-memory cache for `Outreach.items()` so SwiftUI renders no longer re-read and re-parse `outreach.json` on every switch, kept only the active tab in the AppKit layout tree, and wrapped expanded **Listings** and **Outreach follow-ups** lists in bounded `ScrollView` + `LazyVStack` containers.
+- **Outreach ordering, detail clipping, and Settings `ESC`:** newest outreach entries now appear first in both `OutreachEditor` and **Log → Listings**, long URLs in `ListingDetail` truncate cleanly instead of clipping the sheet edges, and pressing `ESC` now dismisses **Settings**.
+- **Clearer Next steps and non-blocking `Save`/`Approve`:** deduplicated repeated status lines, renamed **Copy brief** / **Not useful** to **Copy prompt** / **Hide 30d** with tooltips, and moved `checkNowIfReady` into a background `Task` in `AppModel.save` so **Approve** / **Save** never spin waiting on multi-minute polls.
+- **Tighter `Find my key` filtering:** narrowed App Store Connect `Issuer ID` and `Key ID` hints, excluded `*Safe Storage*` Keychain entries, and excluded `AuthKey_SIWA_*` keys from `.p8` matches.
+
 ## 1.7.23 (build 199), 5 Dec 2026
 
 **Fixed**

@@ -35,6 +35,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 /// a toolbar's ">>" overflow menu (10 toolbar tabs did not fit at the old width).
 struct SettingsView: View {
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     /// Remembered pane; agents can open one with `hm set settings.tab projects`.
     @AppStorage("HMSettingsTab") private var tab = "general"
     /// Sidebar width and the narrowest a pane may get; the window's minimum is the two together.
@@ -65,6 +66,7 @@ struct SettingsView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .buttonStyle(.pill)   // same button look as the main window (rows that need another style set their own)
+        .onExitCommand { dismiss() }
         .task { await model.load() }
     }
 
@@ -87,6 +89,7 @@ struct SettingsView: View {
 /// Choices that apply to the whole app.
 private struct GeneralSettings: View {
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var money = Money.shared
 
     var body: some View {
@@ -201,6 +204,7 @@ private struct WordingSection: View {
 /// Quiet hours for alerts, and the sandbox connections run in.
 private struct AlertsAndSafetySection: View {
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var q = QuietHours.standard
     @State private var sandbox = true
     @AppStorage("HMDigestWeekday") private var digestDay = 2
@@ -280,6 +284,7 @@ private struct AlertsAndSafetySection: View {
 /// Self-healing: one fix script per kind of problem, picked here (so it's yours and runs without asking again).
 private struct SelfHealingRows: View {
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     static let kinds: [(id: String, name: String)] = [("disk.low", "Disk space runs low"), ("site.down", "The website is down"),
                                                        ("job.failed", "A Mac job fails"), ("crash.spike", "Crashes jump")]
     var body: some View {
@@ -460,6 +465,7 @@ private struct AISection: View {
 private struct ConnectionsForm: View {
     @MainActor static var lastAddOnsRead = Date.distantPast
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Form {
@@ -511,6 +517,7 @@ extension ConnectionsForm {
 struct AddOnSection: View {
     let row: AddOnRow
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var values: [String: String] = [:]
     /// What is saved now, so Save is only on after a change, and says "Saved" when it's done.
     @State private var saved: [String: String] = [:]
@@ -869,6 +876,7 @@ private struct AboutPane: View {
 /// or a worker in your own Cloudflare account (seconds, even while the Mac sleeps).
 private struct LiveSalesSection: View {
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var history = AppleHistory.shared
     @State private var live = LivePurchases.shared
     @State private var mode = UserDefaults.standard.string(forKey: "HMLiveMode") ?? "daily"
@@ -1235,6 +1243,7 @@ private struct ReceiptDrop: View {
 private struct MailSourceSection: View {
     let permissions: Permissions
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @AppStorage(MailWatch.kindKey) private var kindRaw = MailSourceKind.off.rawValue
     @AppStorage(MailWatch.hostKey) private var host = ""
     @AppStorage(MailWatch.zohoHostKey) private var zohoHost = "mail.zoho.com"
@@ -1353,6 +1362,7 @@ enum WebhookApps {
 /// Settings → General: save your data as a spreadsheet or JSON file, wherever you choose. Nothing leaves the Mac.
 private struct ExportSection: View {
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var dataset = DataExport.Dataset.reviews
     @State private var days = 90
     @State private var asJSON = false

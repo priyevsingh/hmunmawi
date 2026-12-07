@@ -391,57 +391,65 @@ struct NextSteps: View {
         let recorded = actions.action(for: s.id)
         HStack(alignment: .top, spacing: 12) {
             IconBadge(symbol: s.symbol, tint: s.tint, size: 30)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 if let worded = wording[s.id] {
-                    Kit.glow(worded, tint: Brand.caution).font(.body).fixedSize(horizontal: false, vertical: true)
+                    Kit.glow(worded, tint: Brand.caution).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Kit.glow(s.title, tint: Brand.caution).font(.body).fixedSize(horizontal: false, vertical: true)
+                    Kit.glow(s.title, tint: Brand.caution).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                     Text(s.why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(s.action).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
                 if s.kind == .storePage {
-                    Text("Suggestion only, nothing changes in App Store Connect.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    Text("Suggestion only · no changes in App Store Connect")
+                        .font(.footnote).foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if PlaybookMode.isAdviceOnly(s.kind) {
                     Text(recorded?.phaseLabel ?? "Advice only")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.tertiary)
                 } else {
-                    Text(recorded?.phaseLabel ?? "Suggested")
-                        .font(.callout).foregroundStyle(.secondary)
-                    if let line = recorded?.activityLine, !line.isEmpty {
-                        Text(line)
-                            .font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    let phase = recorded?.phaseLabel ?? "Suggested"
+                    let rawLine = recorded?.activityLine ?? ""
+                    let uniqueParts = rawLine.components(separatedBy: " · ")
+                        .map { $0.trimmingCharacters(in: .whitespaces) }
+                        .filter { !$0.isEmpty && $0 != phase }
+                    let deduped = uniqueParts.reduce(into: [String]()) { acc, part in
+                        if !acc.contains(part) { acc.append(part) }
                     }
-                    if let wait = recorded?.waitLine, !wait.isEmpty {
-                        Text(wait).font(.callout).foregroundStyle(Brand.caution)
-                            .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Text(([phase] + deduped).joined(separator: " · "))
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if let wait = recorded?.waitLine, !wait.isEmpty {
+                            Text("· \(wait)")
+                                .font(.footnote).foregroundStyle(Brand.caution)
+                        }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                Button(copiedBriefID == s.id ? "Copied" : "Copy brief") {
+                Button(copiedBriefID == s.id ? "Copied" : "Copy prompt") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(Playbook.taskBrief(for: s), forType: .string)
                     copiedBriefID = s.id
-                }.buttonStyle(.pill)
+                }
+                .buttonStyle(.pill)
+                .help("Copy a task prompt for an AI agent or your notes.")
                 if PlaybookMode.mode(for: s.kind) == .ask && !PlaybookMode.isAdviceOnly(s.kind)
                     && recorded == nil {
                     Button("Do this") { Task { await PlaybookRunner.enqueueAsk(s, model: model) } }
                         .buttonStyle(.pill)
                 }
-                Button("Not useful") { withAnimation(.smooth) { store.notUseful(s) } }.buttonStyle(.pill)
+                Button("Hide 30d") { withAnimation(.smooth) { store.notUseful(s) } }
+                    .buttonStyle(.pill)
+                    .help("Hide for 30 days and show fewer like it.")
                 if !PlaybookMode.isAdviceOnly(s.kind) {
                     Button("Done") { doneChoice = "live"; doneNote = ""; doneDate = .now; doneItem = s }
                         .buttonStyle(.pillProminent)
+                        .help("Mark as already live or scheduled.")
                 }
             }
             .controlSize(.small)
-            .help(PlaybookMode.isAdviceOnly(s.kind)
-                  ? "Not useful: hides it for 30 days and shows fewer like it."
-                  : "Done: only after the work was performed or planned. Not useful: hides it for 30 days and shows fewer like it.")
         }
     }
 

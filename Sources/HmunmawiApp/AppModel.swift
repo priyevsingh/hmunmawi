@@ -1441,7 +1441,7 @@ final class AppModel {
             errorText = "Couldn't save: \(plainError(error))"
         }
         await refreshAddOns()
-        await checkNowIfReady(row.id)
+        Task { await checkNowIfReady(row.id) }
     }
 
     /// Local sources the app reads itself: the X file a bot or Mac job writes (every 20 s, only when it

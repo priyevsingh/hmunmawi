@@ -334,6 +334,7 @@ struct InboxPage: View {
     static func listings(_ model: AppModel) -> [OItem] {
         if Outreach.file != nil {
             return Outreach.items()
+                .reversed()
                 .filter { !$0.expectsReply && ProjectStore.shared.shows($0.app) }
                 .sorted { $0.date > $1.date }
         }
@@ -454,11 +455,25 @@ struct InboxPage: View {
                 VStack(alignment: .leading, spacing: 16) {
                 GlassPanel(title: "Outreach follow-ups", count: outreach.count, symbol: "megaphone.fill", tint: Brand.Category.users) {
                     if outreach.isEmpty { LogRow(title: "No follow-ups due") }
-                    ForEach(Array((expandFollowUps ? outreach : Array(outreach.prefix(12))).enumerated()), id: \.element.id) { i, f in
-                        if i > 0 { Divider() }
-                        LogRow(title: f.outlet, detail: f.app,
-                               trailing: "\(f.late ? "overdue since" : "due") \(Self.shortDate(f.due))",
-                               trailingTint: f.late ? Brand.caution : Brand.secondaryText)
+                    if expandFollowUps {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(outreach.enumerated()), id: \.element.id) { i, f in
+                                    if i > 0 { Divider() }
+                                    LogRow(title: f.outlet, detail: f.app,
+                                           trailing: "\(f.late ? "overdue since" : "due") \(Self.shortDate(f.due))",
+                                           trailingTint: f.late ? Brand.caution : Brand.secondaryText)
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 360)
+                    } else {
+                        ForEach(Array(outreach.prefix(12).enumerated()), id: \.element.id) { i, f in
+                            if i > 0 { Divider() }
+                            LogRow(title: f.outlet, detail: f.app,
+                                   trailing: "\(f.late ? "overdue since" : "due") \(Self.shortDate(f.due))",
+                                   trailingTint: f.late ? Brand.caution : Brand.secondaryText)
+                        }
                     }
                     if outreach.count > 12 {
                         Button(expandFollowUps ? "Show fewer follow-ups" : "And \(outreach.count - 12) more") {
@@ -476,9 +491,21 @@ struct InboxPage: View {
                 .sheetFlow(isPresented: $showOutreach) { AnyView(OutreachSheet(model: model).buttonStyle(.pill)) }
                 GlassPanel(title: "Listings", count: listings.count, symbol: "list.bullet.rectangle", tint: Brand.Category.users) {
                     if listings.isEmpty { LogRow(title: "No directory listings yet") }
-                    ForEach(Array((expandListings ? listings : Array(listings.prefix(Self.listingsCollapsedLimit))).enumerated()), id: \.element.id) { i, row in
-                        if i > 0 { Divider() }
-                        ListingRow(item: row) { showListing = row }
+                    if expandListings {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(listings.enumerated()), id: \.element.id) { i, row in
+                                    if i > 0 { Divider() }
+                                    ListingRow(item: row) { showListing = row }
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 360)
+                    } else {
+                        ForEach(Array(listings.prefix(Self.listingsCollapsedLimit).enumerated()), id: \.element.id) { i, row in
+                            if i > 0 { Divider() }
+                            ListingRow(item: row) { showListing = row }
+                        }
                     }
                     if listings.count > Self.listingsCollapsedLimit {
                         Button(expandListings ? "Show fewer listings" : "And \(listings.count - Self.listingsCollapsedLimit) more") {
