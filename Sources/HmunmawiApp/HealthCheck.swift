@@ -159,7 +159,18 @@ struct HealthCheck: View {
             "Apple's webhooks no longer reach Hmunmawi, so stage alerts may be late. Deploying the webhook worker again (Settings → Live sales) puts the secret on every webhook and pings each one.",
             report.problems.joined(separator: "\n"),
         ]
-        let failing = report.problem != nil ? "Not checked" : "\(report.rows.filter { !$0.ok }.count) failing"
+        let failing: String
+        if let p = report.problem {
+            if p.contains("HTTP 401") || p.contains("sign") || p.contains("Keychain") {
+                failing = "Auth error"
+            } else if p.localizedCaseInsensitiveContains("network") {
+                failing = "Offline"
+            } else {
+                failing = "Check failed"
+            }
+        } else {
+            failing = "\(report.rows.filter { !$0.ok }.count) failing"
+        }
         return Check(id: "asc-webhooks", symbol: "antenna.radiowaves.left.and.right", title: "App Store webhooks",
                      value: failing, apps: report.rows.filter { !$0.ok }.map(\.app), level: .bad, detail: info)
     }

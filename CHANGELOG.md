@@ -2,6 +2,17 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.25 (build 201), 7 Dec 2026
+
+**Added**
+- **One-click `Approve` in the Menu Bar panel:** waiting items in `MenuBarPanel` now include an inline `Approve` button (`model.approve(w.job)`) so pending approvals can be cleared without opening the Log window.
+- **Self-healing App Store webhook drift recovery:** classified drift failures into transient, delivery-failed, and permanent cases (`AscWebhookSync.runDriftWithRecovery`), retrying transient errors once after settling, auto-syncing failed deliveries at most once per day, re-checking hourly after failures instead of locking out for 24 hours, aligning `LivePurchases.catchUpAfterWake()` with `AppModel`'s 20-second wake settle window, and logging recoveries as `heal.asc.webhooks`.
+
+**Fixed**
+- **Wake-time App Store Connect `HTTP 401` and stale Health status:** backdated ASC JWT `iat` by `30s` (`exp = issuedAt + 1140`) in `AppStoreConnectToken.make()` to absorb wake clock skew, wired `ascWebhookReport?.at` into `AppModel.refreshOnce()`'s `eventsSignature`, and updated `HealthCheck.ascWebhooksCheck` to show `"Auth error"`, `"Offline"`, or `"Check failed"` instead of `"Not checked"`.
+- **Idle subprocess churn and main-thread `launchctl` stalls:** throttled `PlaybookActionStore.refreshFromHub()` behind a `300s` cooldown and skipped hub/outreach subprocess syncs in Demo, read-only, and unit-test modes; moved `JobControl.launchctl` off `@MainActor` onto `Task.detached`; attached `FileHandle.nullDevice` to `standardInput` across `JobControl`, `AppModel.healIfNeeded`, and `Backups.run`; and resolved three `#NoUsage` warnings in `LivePurchases`.
+- **Today animations and card clarity:** replaced per-row `Task.sleep` allocations in `Glass` `Arrival` with pure SwiftUI `.onAppear` animation delays, trimmed `Cinema.OpeningTitle` duration from `~3.0s` to `~1.1s`, moved `StoryCards.noteShown` out of `FrontPage.headline` `body` into `.task(id:)`, and tucked static definitions behind `InfoTip` on `StoryColumn` (`MoneyStory`, `ReachStory`, `HealthStory`).
+
 ## 1.7.24 (build 200), 7 Dec 2026
 
 **Added**

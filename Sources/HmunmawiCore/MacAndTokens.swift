@@ -17,11 +17,12 @@ enum AppStoreConnectToken {
         } catch {
             throw WireError("bad_key", "The App Store Connect private key could not be read; paste the whole .p8 file")
         }
-        let issuedAt = Int(now.timeIntervalSince1970)
+        // Backdate iat by 30 s so minor system clock skew ahead of Apple's edge on Mac wake does not trigger spurious 401s.
+        let issuedAt = Int(now.timeIntervalSince1970) - 30
         let header = try JSONSerialization.data(withJSONObject: ["alg": "ES256", "kid": keyID, "typ": "JWT"],
                                                 options: [.sortedKeys])
         let payload = try JSONSerialization.data(withJSONObject: ["iss": issuerID, "iat": issuedAt,
-                                                                  "exp": issuedAt + 1200, "aud": "appstoreconnect-v1"],
+                                                                  "exp": issuedAt + 1140, "aud": "appstoreconnect-v1"],
                                                  options: [.sortedKeys])
         let signingInput = base64URL(header) + "." + base64URL(payload)
         let signature = try key.signature(for: Data(signingInput.utf8))

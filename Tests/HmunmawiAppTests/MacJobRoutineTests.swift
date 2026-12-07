@@ -40,4 +40,10 @@ import Testing
         for k in ["StartInterval", "StartCalendarInterval", "RunAtLoad", "WatchPaths"] { #expect(MacJobRoutine.scheduleKeys.contains(k)) }
         #expect(!MacJobRoutine.scheduleKeys.contains("ProgramArguments"))
     }
+    @Test func playbookRefreshRespectsCooldown() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(PlaybookActionStore.refreshDue(last: nil, now: now))
+        #expect(!PlaybookActionStore.refreshDue(last: now.addingTimeInterval(-120), now: now))
+        #expect(PlaybookActionStore.refreshDue(last: now.addingTimeInterval(-300), now: now))
+    }
 }
