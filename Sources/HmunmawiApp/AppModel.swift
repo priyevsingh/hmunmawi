@@ -570,8 +570,10 @@ final class AppModel {
             refreshAgain = false
             await refreshOnce()
         } while refreshAgain
-        Task { await Outreach.syncFromOrigin() }
-        Task { await PlaybookActionStore.shared.refreshFromHub() }
+        if !isDemo && runsEngine && !TestProfile.runningUnitTests {
+            Task { await Outreach.syncFromOrigin() }
+            Task { await PlaybookActionStore.shared.refreshFromHub() }
+        }
     }
 
     private func refreshOnce() async {
@@ -791,6 +793,7 @@ final class AppModel {
                     let p = Process()
                     p.executableURL = URL(fileURLWithPath: "/bin/bash")
                     p.arguments = [path]
+                    p.standardInput = FileHandle.nullDevice
                     p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
                     do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
                 }.value

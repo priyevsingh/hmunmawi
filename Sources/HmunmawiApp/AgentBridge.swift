@@ -1054,7 +1054,11 @@ final class AgentBridge {
             guard MacJobRoutine.isOwnJob(label, prefixes: model.value("prefixes", for: "macjobs")) else {
                 return ["ok": false, "error": "Only jobs whose names start with your Mac jobs prefixes can be run or paused."]
             }
-            let msg = command == "job-run" ? JobControl.runNow(label) : command == "job-pause" ? JobControl.pause(label) : JobControl.resume(label, plist: nil)
+            let msg = switch command {
+            case "job-run": await JobControl.runNow(label)
+            case "job-pause": await JobControl.pause(label)
+            default: await JobControl.resume(label, plist: nil)
+            }
             await model.recordJobAction(command, label: label)
             return ["ok": true, "result": msg]
         case "approve", "skip":

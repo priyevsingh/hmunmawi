@@ -9,20 +9,20 @@ enum JobControl {
     private static var domain: String { "gui/\(getuid())" }
 
     /// Starts the job now (if it's already running, nothing happens).
-    static func runNow(_ label: String) -> String {
-        launchctl(["kickstart", "\(domain)/\(label)"]) ? "Started. Its result shows here after the next check." : "macOS didn't start it."
+    static func runNow(_ label: String) async -> String {
+        await launchctl(["kickstart", "\(domain)/\(label)"]) ? "Started. Its result shows here after the next check." : "macOS didn't start it."
     }
 
     /// Stops it from running on its schedule until you resume it (survives restarts).
-    static func pause(_ label: String) -> String {
-        _ = launchctl(["disable", "\(domain)/\(label)"])
-        _ = launchctl(["bootout", "\(domain)/\(label)"])
+    static func pause(_ label: String) async -> String {
+        _ = await launchctl(["disable", "\(domain)/\(label)"])
+        _ = await launchctl(["bootout", "\(domain)/\(label)"])
         return "Paused. It won't run until you resume it."
     }
 
-    static func resume(_ label: String, plist: String?) -> String {
-        _ = launchctl(["enable", "\(domain)/\(label)"])
-        if let plist { _ = launchctl(["bootstrap", domain, plist]) }
+    static func resume(_ label: String, plist: String?) async -> String {
+        _ = await launchctl(["enable", "\(domain)/\(label)"])
+        if let plist { _ = await launchctl(["bootstrap", domain, plist]) }
         return "Resumed. It runs again on its schedule."
     }
 
@@ -34,15 +34,18 @@ enum JobControl {
     }
 
     @discardableResult
-    private static func launchctl(_ args: [String]) -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        p.arguments = args
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return false }
-        p.waitUntilExit()
-        return p.terminationStatus == 0
+    private static func launchctl(_ args: [String]) async -> Bool {
+        await Task.detached {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            p.arguments = args
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do { try p.run() } catch { return false }
+            p.waitUntilExit()
+            return p.terminationStatus == 0
+        }.value
     }
 }
 
@@ -105,13 +108,17 @@ struct JobMenu: View {
 
     private func perform() {
         guard let label = run.label, let action = confirm else { return }
-        let text = switch action {
-        case .run: JobControl.runNow(label)
-        case .pause: JobControl.pause(label)
-        case .resume: JobControl.resume(label, plist: run.plist)
-        }
-        result = text
         confirm = nil
-        Task { await model.recordJobAction("\(button.lowercased()): \(run.title)", label: label) }
+        let plist = run.plist
+        let actionLabel = "\(button.lowercased()): \(run.title)"
+        Task {
+            let text = switch action {
+            case .run: await JobControl.runNow(label)
+            case .pause: await JobControl.pause(label)
+            case .resume: await JobControl.resume(label, plist: plist)
+            }
+            result = text
+            await model.recordJobAction(actionLabel, label: label)
+        }
     }
 }

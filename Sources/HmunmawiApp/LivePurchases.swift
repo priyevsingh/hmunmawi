@@ -730,7 +730,7 @@ final class LivePurchases {
             return
         }
         var complete = false
-        for op in 0..<Self.kvImportListOpsPerStartup where !complete {
+        for _ in 0..<Self.kvImportListOpsPerStartup where !complete {
             guard let url = URL(string: base + "/asc/import/kv?budget=1&kv_cursor=resume") else { return }
             var request = URLRequest(url: url, timeoutInterval: 60)
             request.httpMethod = "POST"
@@ -796,7 +796,7 @@ final class LivePurchases {
         } else {
             defaults.set(keychainPresence("relayKey").rawValue, forKey: "HMAscProbePurchaseRelayKey")
         }
-        if let base = hookURL, defaults.string(forKey: "HMAscProbeHookRelayKey") == nil {
+        if hookURL != nil, defaults.string(forKey: "HMAscProbeHookRelayKey") == nil {
             defaults.set(keychainPresence("hookRelayKey").rawValue, forKey: "HMAscProbeHookRelayKey")
         }
     }
@@ -928,9 +928,7 @@ final class LivePurchases {
         if let facts = i["facts"], let data = try? JSONSerialization.data(withJSONObject: facts), let v = try? JSONValue.parse(String(decoding: data, as: UTF8.self)) { p["facts"] = v }
         let given = i["at"] as? Double
         let at = Int64(safe: given ?? Date.now.timeIntervalSince1970 * 1000)
-        // Fallback key from the item itself, never from the time we read it (that made each re-read a new alert).
-        let tx = (i["transactionId"] as? String) ?? (i["originalTransactionId"] as? String) ?? given.map { String(Int64(safe: $0)) } ?? ""
-
+        // Timestamp from the item itself; dedupe key uses the immutable event uuid.
         return Event(source: "live", kind: kind, app: app, payload: .object(p), occurredAt: at, dedupeKey: "scriptfeed:asn-\(uuid)")
     }
 
