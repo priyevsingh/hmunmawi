@@ -42,6 +42,9 @@ struct FakeMac: MacAbilities {
         #expect(header[path: "kid"] == .string("KEY123"))
         let payload = try JSONValue.parse(String(decoding: try #require(decodeBase64URL(parts[1])), as: UTF8.self))
         #expect(payload[path: "aud"] == .string("appstoreconnect-v1"))
+        let iat = try #require(payload[path: "iat"]?.number)
+        let exp = try #require(payload[path: "exp"]?.number)
+        #expect(exp - iat == 1140)
 
         let signature = try P256.Signing.ECDSASignature(rawRepresentation: try #require(decodeBase64URL(parts[2])))
         #expect(key.publicKey.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8)))

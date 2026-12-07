@@ -200,11 +200,13 @@ final class AppModel {
 
     func catchUpAfterWake() async {
         guard let engine, let liveStore else { return }
+        LivePurchases.shared.noteWake()
         try? await liveStore.appendAudit(actor: "app", action: "heal.caught_up", subject: "after sleep")
         // Wi-Fi usually needs a few seconds after a wake; checking at once made every add-on fail and back off.
         try? await Task.sleep(for: .seconds(20))
         await engine.pollEverything()
         await refresh()
+        await LivePurchases.shared.catchUpAfterWake()
     }
 
     func load() async {
@@ -598,7 +600,8 @@ final class AppModel {
             }
             let jobStates = HealthCheck.macJobStates(), jobsReadAt = HealthCheck.macReadAt()
             let failingJobs = jobStates.filter { $0.value == "failed" }.keys.sorted().joined(separator: ",")
-            let signature = "\(failingJobs)|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")"
+            let webhookAt = LivePurchases.shared.ascWebhookReport?.at.timeIntervalSince1970 ?? 0
+            let signature = "\(failingJobs)|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
             var iw = insightWindow
@@ -1497,6 +1500,10 @@ final class AppModel {
 
     func startLivePurchases() {
         LivePurchases.shared.onEvents = { [weak self] in await self?.ingestLocal($0) }
+        LivePurchases.shared.onHealed = { [weak self] subject in
+            try? await self?.liveStore?.appendAudit(actor: "app", action: "heal.asc.webhooks", subject: subject)
+            await self?.refresh()
+        }
         LivePurchases.shared.applyAscEvents = { [weak self] events in
             guard let self, let liveStore else { throw AscWebhookStream.StreamError.applyFailed }
             for e in events {

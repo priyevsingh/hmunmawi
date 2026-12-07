@@ -868,6 +868,8 @@ final class LivePurchases {
 
     /// Set by the app model: stores new events like any other source.
     var onEvents: (([Event]) async -> Void)?
+    /// Set by the app model: records an audit entry when webhook drift recovery repairs an issue on its own.
+    var onHealed: (@MainActor (String) async -> Void)?
 
     /// Apple's notification → the same event the rest of the app shows (ticker, sale moment, Money).
     func event(_ i: [String: Any]) -> Event? {
@@ -953,6 +955,7 @@ final class LivePurchases {
     private(set) var ascWebhookSecretSentToWorker = false
     private var ascWebhookSyncTask: Task<Void, Never>?
     private var ascWebhookDriftTask: Task<Void, Never>?
+    private var lastWakeAt: Date?
 
     /// The last sync or daily check (no secret inside). Read from the defaults each time, so a run from the
     /// command line shows up in the running app too.
@@ -1004,21 +1007,22 @@ final class LivePurchases {
     /// and checks the delivery. Nil when there is no webhook worker or no App Store Connect key to do it with.
     @discardableResult
     func syncAscWebhooks(waitSeconds: Double = 90) async -> AscWebhookSync.Report? {
-        guard let sync = ascWebhookSync() else { return nil }
-        guard let secret = ascWebhookSecret() else {
-            let r = AscWebhookSync.Report(mode: .sync, at: .now, rows: [],
-                                          problem: "The App Store webhook secret can't be read from the Keychain; nothing was changed")
-            saveAscWebhookReport(r)
-            return r
-        }
-        let report = await sync.sync(secret: secret, waitSeconds: waitSeconds)
+        guard let report = await runAscWebhookSyncRaw(waitSeconds: waitSeconds) else { return nil }
         saveAscWebhookReport(report)
         await alertIfBroken(report)
         return report
     }
 
-    /// The daily check: the newest delivery of each webhook. A failure shows as a broken check (red), a Mac alert,
-    /// and iMessage + ntfy through the "App Store webhooks stop working" rule.
+    private func runAscWebhookSyncRaw(waitSeconds: Double = 90) async -> AscWebhookSync.Report? {
+        guard let sync = ascWebhookSync() else { return nil }
+        guard let secret = ascWebhookSecret() else {
+            return AscWebhookSync.Report(mode: .sync, at: .now, rows: [],
+                                         problem: "The App Store webhook secret can't be read from the Keychain; nothing was changed")
+        }
+        return await sync.sync(secret: secret, waitSeconds: waitSeconds)
+    }
+
+    /// Reads the newest delivery of each webhook (pure read-only check).
     @discardableResult
     func checkAscWebhookDrift() async -> AscWebhookSync.Report? {
         guard let sync = ascWebhookSync() else { return nil }
@@ -1026,6 +1030,47 @@ final class LivePurchases {
         saveAscWebhookReport(report)
         await alertIfBroken(report)
         return report
+    }
+
+    /// Scheduled daily check with bounded recovery:
+    /// retries transient wake/API errors once after settling, runs at most one auto-sync/day on failed deliveries,
+    /// and re-checks hourly whenever a check fails instead of locking out for 24 hours.
+    @discardableResult
+    private func runScheduledAscWebhookDriftCheck() async -> AscWebhookSync.Report? {
+        guard let sync = ascWebhookSync() else { return nil }
+        let autoSyncDue = AscWebhookSync.driftDue(last: defaults.object(forKey: "HMAscWebhookAutoSyncAt") as? Date)
+        let outcome = await AscWebhookSync.runDriftWithRecovery(
+            drift: { @Sendable in await sync.drift() },
+            sync: { @Sendable [weak self] in await self?.runAscWebhookSyncRaw(waitSeconds: 90) },
+            autoSyncDue: autoSyncDue
+        )
+        if outcome.didAutoSync { defaults.set(Date.now, forKey: "HMAscWebhookAutoSyncAt") }
+        saveAscWebhookReport(outcome.report)
+        defaults.set(Date.now, forKey: "HMAscWebhookDriftAt")
+        if outcome.healed {
+            let reason = outcome.didAutoSync
+                ? "auto-synced ASC webhook secret after failed delivery"
+                : "re-verified ASC webhooks after transient error"
+            await onHealed?(reason)
+        }
+        await alertIfBroken(outcome.report)
+        return outcome.report
+    }
+
+    /// Records a wake transition immediately so any timer tick waits for Wi-Fi to settle.
+    func noteWake() {
+        lastWakeAt = .now
+    }
+
+    /// Re-arms the durable ASC webhook stream and runs any due or previously-failed drift check after sleep wake.
+    func catchUpAfterWake() async {
+        noteWake()
+        guard deployed || hasHookWorker else { return }
+        startAscStreamIfNeeded()
+        if AscWebhookSync.driftDue(last: defaults.object(forKey: "HMAscWebhookDriftAt") as? Date,
+                                   lastOK: ascWebhookReport?.ok) {
+            _ = await runScheduledAscWebhookDriftCheck()
+        }
     }
 
     /// A failed sync or daily check goes to your phone too (AscWebhookAlert), not only the red check and a Mac banner.
@@ -1038,8 +1083,15 @@ final class LivePurchases {
         guard ascWebhookDriftTask == nil else { return }
         ascWebhookDriftTask = Task { [weak self] in
             while !Task.isCancelled {
-                if let self, AscWebhookSync.driftDue(last: self.defaults.object(forKey: "HMAscWebhookDriftAt") as? Date) {
-                    if await self.checkAscWebhookDrift() != nil { self.defaults.set(Date.now, forKey: "HMAscWebhookDriftAt") }
+                if let self {
+                    if let w = self.lastWakeAt, Date.now.timeIntervalSince(w) < 25 {
+                        try? await Task.sleep(for: .seconds(25))
+                    }
+                    if !Task.isCancelled,
+                       AscWebhookSync.driftDue(last: self.defaults.object(forKey: "HMAscWebhookDriftAt") as? Date,
+                                               lastOK: self.ascWebhookReport?.ok) {
+                        _ = await self.runScheduledAscWebhookDriftCheck()
+                    }
                 }
                 try? await Task.sleep(for: .seconds(3600))
             }

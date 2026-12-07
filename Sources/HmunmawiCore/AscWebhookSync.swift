@@ -267,4 +267,69 @@ public struct AscWebhookSync: Sendable {
         guard let last else { return true }
         return now.timeIntervalSince(last) >= every
     }
+
+    /// Re-checks after 1 hour when the previous report failed, and every 24 hours when healthy.
+    public static func driftDue(last: Date?, lastOK: Bool?, now: Date = .now,
+                                every: TimeInterval = 86_400, retryEvery: TimeInterval = 3600) -> Bool {
+        let interval = (lastOK == false) ? retryEvery : every
+        return driftDue(last: last, now: now, every: interval)
+    }
+
+    public enum FailureKind: Sendable, Equatable {
+        case transient, deliveryFailed, permanent
+    }
+
+    public struct RecoveryOutcome: Sendable, Equatable {
+        public var report: Report
+        public var didAutoSync: Bool
+        public var healed: Bool
+        public init(report: Report, didAutoSync: Bool, healed: Bool) {
+            self.report = report; self.didAutoSync = didAutoSync; self.healed = healed
+        }
+    }
+
+    public static func classify(_ report: Report) -> FailureKind? {
+        guard !report.ok else { return nil }
+        if let p = report.problem {
+            if p.hasPrefix("No App Store Connect webhook") || p.contains("couldn't sign") || p.contains("Keychain") {
+                return .permanent
+            }
+            if p.contains("network error") || p.contains("HTTP 401") || p.contains("HTTP 429") || p.contains("HTTP 5") {
+                return .transient
+            }
+            return .permanent
+        }
+        if report.rows.contains(where: { $0.delivery == "FAILED" }) {
+            return .deliveryFailed
+        }
+        return .transient
+    }
+
+    /// Bounded recovery around a read-only `drift()` check:
+    /// - transient errors: settle briefly and verify once before alerting
+    /// - failed deliveries: run at most one idempotent `sync()` when `autoSyncDue` is true
+    /// - permanent config issues: surface immediately with zero retries
+    public static func runDriftWithRecovery(
+        drift: @Sendable () async -> Report,
+        sync: @Sendable () async -> Report?,
+        autoSyncDue: Bool,
+        sleep: @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
+        settleSeconds: Double = 20
+    ) async -> RecoveryOutcome {
+        let first = await drift()
+        guard !first.ok else { return RecoveryOutcome(report: first, didAutoSync: false, healed: false) }
+        switch classify(first) {
+        case .transient:
+            await sleep(settleSeconds)
+            let second = await drift()
+            return RecoveryOutcome(report: second, didAutoSync: false, healed: second.ok)
+        case .deliveryFailed:
+            if autoSyncDue, let synced = await sync() {
+                return RecoveryOutcome(report: synced, didAutoSync: true, healed: synced.ok)
+            }
+            return RecoveryOutcome(report: first, didAutoSync: false, healed: false)
+        case .permanent, nil:
+            return RecoveryOutcome(report: first, didAutoSync: false, healed: false)
+        }
+    }
 }
