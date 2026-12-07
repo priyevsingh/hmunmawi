@@ -87,7 +87,7 @@ struct OutreachEditor: View {
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(Array(entries.enumerated()), id: \.offset) { n, e in
+                        ForEach(Array(entries.reversed().enumerated()), id: \.offset) { n, e in
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("\(e.outlet) · \(e.app)").font(.body.weight(.medium))

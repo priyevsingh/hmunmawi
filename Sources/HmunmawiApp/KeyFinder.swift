@@ -234,6 +234,14 @@ enum KeyFinder {
         if (addOn == "vercel" || addOn == "cloudflare") && field == "githubToken" {
             return ["GITHUB", "GH_TOKEN"]
         }
+        // App Store Connect fields are distinct: don't mix Issuer ID, Key ID, or unrelated "App Store" entries.
+        if addOn == "appstoreconnect" {
+            switch field {
+            case "issuerID": return ["ASC_ISSUER_ID", "ISSUER_ID"]
+            case "keyID": return ["ASC_KEY_ID", "KEY_ID"]
+            default: break
+            }
+        }
         var words = base[addOn] ?? [addOn.uppercased()]
         let f = field.uppercased()
         if f.contains("ISSUER") { words += ["ISSUER", "ISSUER_ID"] }
@@ -371,7 +379,8 @@ enum KeyFinder {
             while let f = e.nextObject() as? URL {
                 n += 1; if n > 15_000 { break }
                 if e.level > 6 { e.skipDescendants(); continue }
-                guard f.pathExtension == "p8", f.lastPathComponent.hasPrefix("AuthKey_") else { continue }
+                guard f.pathExtension == "p8", f.lastPathComponent.hasPrefix("AuthKey_"),
+                      !f.lastPathComponent.hasPrefix("AuthKey_SIWA_") else { continue }
                 guard seen.insert(f.path).inserted else { continue }
                 let path = f.path
                 let ref = SecretSourceRef(path: path, kind: .wholeFile, field: "")
@@ -426,6 +435,7 @@ enum KeyFinder {
                     let core = h.trimmingCharacters(in: CharacterSet(charactersIn: "_"))
                     return core.count <= 3 ? words.contains("_\(core)_") : text.contains(core)
                 }),
+                !text.contains("SAFE_STORAGE"),
                 !service.hasPrefix("io.github.priyevsingh.Hmunmawi") else { continue }
                 let svc = service, acct = account, internet = (cls == kSecClassInternetPassword)
                 out.append(Match(label: [label.isEmpty ? svc : label, acct].filter { !$0.isEmpty }.joined(separator: " · "), source: "Keychain", sourceRef: nil,
