@@ -364,10 +364,21 @@ struct MenuBarPanel: View {
         if !model.waiting.isEmpty {
             section("Waiting for you") {
                 ForEach(model.waiting.prefix(3)) { w in
-                    Button { open("log") } label: {
-                        Label(w.title, systemImage: "hand.raised.fill").font(.callout).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Button { open("log") } label: {
+                            Label(w.title, systemImage: "hand.raised.fill")
+                                .font(.callout)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        Button("Approve") {
+                            Task { await model.approve(w.job) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.plain)
                 }
                 if model.waiting.count > 3 { Text("and \(model.waiting.count - 3) more in Log").font(.caption).foregroundStyle(.secondary) }
             }
