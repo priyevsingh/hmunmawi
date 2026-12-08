@@ -17,7 +17,7 @@ final class SearchHealthStore {
     private(set) var busy: Set<String> = []
     private(set) var notes: [String: String] = [:]
     /// The one Safari tab a fix opened (at most one at a time).
-    private(set) var safari: (key: String, site: String, issue: String, fix: SearchHealthFix, window: Int, tab: Int)?
+    private(set) var safari: (key: String, site: String, issue: String, fix: SearchHealthFix, window: Int, tab: Int, tag: String)?
     private var modified: Date?
 
     var chosenFile: String? {
@@ -95,7 +95,8 @@ final class SearchHealthStore {
 
     func openSafari(site: String, issue: String, fix: SearchHealthFix) async {
         let k = Self.key(site, issue)
-        guard safari == nil, let url = fix.startURL, let src = SafariFix.openScript(url) else {
+        let tag = SafariFix.newTag()
+        guard safari == nil, let url = fix.startURL, let src = SafariFix.openScript(url, tag: tag) else {
             notes[k] = safari != nil ? "Finish the open Safari fix first." : "That page isn't one Hmunmawi opens."
             return
         }
@@ -106,12 +107,18 @@ final class SearchHealthStore {
             notes[k] = "Safari didn't open the tab: \(e.message). Nothing else was touched."
         case .success(let out):
             guard let h = SafariFix.parseHandle(out) else { notes[k] = "Safari didn't say which tab it opened; check Safari."; return }
-            safari = (k, site, issue, fix, h.window, h.tab)
+            safari = (k, site, issue, fix, h.window, h.tab, tag)
             notes[k] = "Opened one new Safari tab. Follow the steps there; change only what they say."
             await setStatus(site: site, issue: issue, kind: "safari", state: "running", detail: "tab open: \(fix.label)")
-            try? await Task.sleep(for: .seconds(5))
-            if case .success(let now) = await Self.osa(SafariFix.urlScript(window: h.window, tab: h.tab)), SafariFix.needsYou(now) {
-                notes[k] = "Safari wants a sign-in or a check. Hmunmawi stopped: sign in yourself in that tab, then follow the steps (or Stop)."
+            // Poll past cold SSO / multi-hop sign-in redirects (~30 s) before assuming it landed cleanly.
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .seconds(3))
+                guard safari?.key == k else { break }
+                if case .success(let now) = await Self.osa(SafariFix.urlScript(window: h.window, tab: h.tab, tag: tag)),
+                   SafariFix.needsYou(now) {
+                    notes[k] = "Safari wants a sign-in or a check. Hmunmawi stopped: sign in yourself in that tab, then follow the steps (or Stop)."
+                    break
+                }
             }
         }
     }
@@ -120,7 +127,7 @@ final class SearchHealthStore {
     func finishSafari(done: Bool) async {
         guard let s = safari else { return }
         safari = nil
-        let closed = await Self.osa(SafariFix.closeScript(window: s.window, tab: s.tab))
+        let closed = await Self.osa(SafariFix.closeScript(window: s.window, tab: s.tab, tag: s.tag))
         let leftOpen = (try? closed.get()) == "left"
         notes[s.key] = (done ? "Marked done." : "Stopped.") + (leftOpen ? " The tab had moved to another page, so it was left open for you." : " Closed the tab.")
         await setStatus(site: s.site, issue: s.issue, kind: "safari", state: done ? "done" : "failed",
@@ -167,6 +174,14 @@ private func shTint(_ status: String?) -> Color {
 
 private func shSeverityTint(_ s: String) -> Color {
     switch s { case "high": Brand.bad; case "moderate": Brand.caution; default: .secondary }
+}
+
+private func shFixStatusTint(_ st: SearchHealthFixStatus) -> Color {
+    if st.state == "failed" { return Brand.bad }
+    if st.state == "done", case .object(let o)? = st.detail, o["recheck"]?.string == "cleared" {
+        return Brand.good
+    }
+    return Brand.caution
 }
 
 /// Today page card: each of the project's websites with its search health and the top problems. Opens the detail
@@ -220,7 +235,7 @@ struct SearchHealthCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("•").foregroundStyle(shSeverityTint(i.severity))
                     Text(i.title).font(.caption).lineLimit(1)
-                    if let st = i.fixStatus { Text("· " + st.line).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    if let st = i.fixStatus { Text("· " + st.line).font(.caption).foregroundStyle(shFixStatusTint(st)).lineLimit(1) }
                 }
             }
         }
@@ -321,7 +336,7 @@ struct SearchHealthDetail: View {
                 if let c = i.count, c > 1 { Text("\(c) pages").font(.caption).foregroundStyle(.secondary) }
             }
             if let p = i.plain { Text(p).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            if let st = i.fixStatus { Text("Fix: " + st.line).font(.caption).foregroundStyle(st.state == "failed" ? Brand.bad : Brand.good) }
+            if let st = i.fixStatus { Text("Fix: " + st.lineWithTime).font(.caption).foregroundStyle(shFixStatusTint(st)) }
             if let n = store.notes[k] { Text(n).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
                 ForEach(i.fixPaths, id: \.self) { f in fixButton(site, i, f) }
