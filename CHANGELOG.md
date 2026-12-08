@@ -2,6 +2,11 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.27 (build 203), 8 Dec 2026
+
+**Fixed**
+- **Search Health startup visibility:** load `search_health.json` inside `SearchHealthStore.init()` and render a zero-height placeholder in `SearchHealthCard` when no site report is loaded yet so the 60-second `.task` refresh loop stays mounted (`SearchHealthCard.swift`).
+
 ## 1.7.26 (build 202), 8 Dec 2026
 
 **Fixed**
