@@ -2,6 +2,12 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.26 (build 202), 8 Dec 2026
+
+**Fixed**
+- **Search Health status clarity and timestamps:** stop painting still-open, deferred, queued, or running Search Health fixes green (`shFixStatusTint` shows green only when `recheck` is `"cleared"`), and show the fix timestamp (`fixStatus.lineWithTime`) on open issues in `SearchHealthDetail` (`SearchHealthCard.swift`).
+- **Safe Safari fix tab tracking across redirects:** tag Search Health Safari tabs via `window.name` (`SafariFix.newTag` / `openScript` / `urlScript` / `closeScript`) instead of relying solely on window/tab index, and extend sign-in redirect polling to 30 seconds (`SearchHealth.swift`, `SearchHealthCard.swift`).
+
 ## 1.7.25 (build 201), 7 Dec 2026
 
 **Added**
