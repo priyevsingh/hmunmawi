@@ -20,6 +20,8 @@ final class SearchHealthStore {
     private(set) var safari: (key: String, site: String, issue: String, fix: SearchHealthFix, window: Int, tab: Int, tag: String)?
     private var modified: Date?
 
+    private init() { reload() }
+
     var chosenFile: String? {
         get {
             // A test profile may name the file in its environment (screenshots, fresh-user checks).
@@ -214,6 +216,8 @@ struct SearchHealthCard: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Choose file…") { SearchHealthDetail.choose() }.buttonStyle(.pill)
                 }
+            } else {
+                Color.clear.frame(height: 0)
             }
         }
         .task {
