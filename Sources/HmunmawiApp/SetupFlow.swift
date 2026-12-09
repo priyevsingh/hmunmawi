@@ -22,9 +22,7 @@ import SwiftUI
 
     static func permissionsReady(_ model: AppModel, _ permissions: Permissions) -> Bool {
         let usesIMessage = model.addOns.contains { $0.id == "imessage" && $0.approved }
-        return permissions.files == .granted
-            && permissions.keychain != .denied
-            && (!usesIMessage || permissions.messages == .granted)
+        return permissions.keychain != .denied && (!usesIMessage || permissions.messages == .granted)
     }
 }
 
@@ -34,7 +32,7 @@ struct SetupFlow: View {
     var start = 0
     let done: () -> Void
     @State private var step = 0
-    private let titles = ["Welcome", "App Store Connect", "Permissions", "Menu bar & alerts", "More sources"]
+    private let titles = ["Welcome", "App Store Connect", "Alerts & Preview"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -50,13 +48,7 @@ struct SetupFlow: View {
                 switch step {
                 case 0: Welcome()
                 case 1: ConnectASC(model: model)
-                case 2: VStack(alignment: .leading, spacing: 10) {
-                    Text("Allow these once").font(.title)
-                    Text("Each one says why and whether it's already on. You grant each once; Hmunmawi never pops up a system box in the middle of a job.").foregroundStyle(.secondary)
-                    ScrollView { PermissionsList(permissions: permissions) }.frame(maxHeight: 480)
-                }
-                case 3: StayInTheLoop()
-                default: MoreSources()
+                default: AlertsAndPreview(model: model, permissions: permissions)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,7 +65,7 @@ struct SetupFlow: View {
         }
         .padding(28)
         .frame(width: 640)
-        .onAppear { step = start }
+        .onAppear { step = min(max(0, start), titles.count - 1) }
     }
 }
 
@@ -84,7 +76,7 @@ private struct Welcome: View {
             Text("Welcome to Hmunmawi").font(.largeTitle)
             Text("hmoon-MAH-wee · Mizo for \(Text("\u{201C}beautiful place\u{201D}").foregroundStyle(Kit.vibrant(Brand.Category.web)))")
                 .font(.title3)
-            Text("Your apps, money, reviews and Mac jobs in one calm place, running by itself. Setup takes about 3 minutes. Until your own numbers arrive, you'll see sample ones so nothing looks empty.")
+            Text("Track your app's downloads, reviews, builds and earnings in one calm Mac app. Connect App Store Connect in under 3 minutes - until your own numbers arrive, sample data shows how everything works.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -98,7 +90,7 @@ private struct ConnectASC: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Connect App Store Connect").font(.title)
-            Text("Do you already have an App Store Connect API key, for example one your scripts or tools use?")
+            Text("Use your App Store Connect Team Key (Admin role), or click Find my key to look for an existing .p8 key on this Mac.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Picker("Key", selection: $path) {
                 Text("I already have one").tag("have")
@@ -106,25 +98,25 @@ private struct ConnectASC: View {
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             if path == "have" {
-                Label("Paste its Issuer ID and Key ID and choose its .p8 file below. Tip: a key just for Hmunmawi lets you switch it off without touching your other tools.",
+                Label("Allow App Store Connect below, then paste its Issuer ID and Key ID and choose its .p8 file. Vendor Number is needed for daily sales & payouts (optional for free apps).",
                       systemImage: "lightbulb")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Label("Tip: press \u{201C}Find my key\u{201D} next to a field and Hmunmawi looks in your Keychain, your .env files and Downloads for it.", systemImage: "key.viewfinder")
+                Label("Tip: press \u{201C}Find my key\u{201D} next to a field and Hmunmawi looks in your Keychain, Downloads, and .env files.", systemImage: "key.viewfinder")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
             VStack(alignment: .leading, spacing: 8) {
                 Step(n: 1, text: "Open Users and Access → Integrations → **Team Keys**. First time? Only the Account Holder can turn on API access.") {
                     Link("Open App Store Connect", destination: URL(string: "https://appstoreconnect.apple.com/access/integrations/api")!)
                 }
-                Step(n: 2, text: "Press **+** and give it any name you'll recognise later (like \u{201C}Hmunmawi\u{201D}). Pick the role **Admin**: the one role that can read everything Hmunmawi uses (sales, payments, reviews, offer codes). Use a *team* key: personal keys can't read sales.")
+                Step(n: 2, text: "Press **+** and name it \u{201C}Hmunmawi\u{201D}. Pick the role **Admin** so it can read sales, payments, reviews, and builds. Use a *team* key: personal keys can't read sales.")
                 Step(n: 3, text: "Copy the **Issuer ID** (above the table) and the **Key ID**, and download the **.p8** file. Apple lets you download it only once.")
-                Step(n: 4, text: "Your **vendor number** is at the top left of Payments and Financial Reports.") {
+                Step(n: 4, text: "Your **vendor number** (top left of Payments and Financial Reports) is needed for paid sales - leave it blank if your app is free with no Paid Apps agreement.") {
                     Link("Open Payments and Financial Reports", destination: URL(string: "https://appstoreconnect.apple.com/itc/payments_and_financial_reports")!)
                 }
             }
             }
             if let row = SetupState.ascRow(model) {
-                Form { AddOnSection(row: row, model: model) }.formStyle(.grouped).frame(height: 350).scrollContentBackground(.hidden)
+                Form { AddOnSection(row: row, model: model) }.formStyle(.grouped).frame(minHeight: 240, maxHeight: 330).scrollContentBackground(.hidden)
                 AccessResults(model: model)
             }
         }
@@ -169,7 +161,12 @@ struct AccessResults: View {
     @ViewBuilder private func item(_ p: JSONValue, _ key: String, _ title: String, fix: String) -> some View {
         switch p[path: key]?.string {
         case "ok": line(title, ok: true)
-        case "no_vendor": line(title, ok: false, fix: "Add your vendor number above")
+        case "no_vendor":
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+                Text(title)
+                Text("Optional for free apps - add Vendor Number later when selling paid apps or IAP").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         case "role": line(title, ok: false, fix: fix)
         case nil: EmptyView()
         default: line(title, ok: false, fix: "Couldn't check right now; try again")
@@ -185,53 +182,49 @@ struct AccessResults: View {
     }
 }
 
-/// Offers the menu bar icon and Mac notifications (both on by default; notifications start quietly).
-private struct StayInTheLoop: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Keep an eye on things without the window").font(.title)
-            Text("Close the window any time: Hmunmawi keeps watching in the background. The menu bar icon shows how everything is, and Mac notifications tell you about sales, refunds, bad reviews and anything broken.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Form { MenuBarBasics(); NotificationChoices() }.formStyle(.grouped).frame(height: 380).scrollContentBackground(.hidden)
-        }
-    }
-}
-
-private struct MoreSources: View {
-    @Environment(\.openWindow) private var openWindow
-    private let sources: [(String, String, String)] = [
-        ("chart.line.uptrend.xyaxis", "PostHog", "Who uses your apps each day"),
-        ("ant.fill", "Sentry", "Crashes and hangs, with the culprit"),
-        ("magnifyingglass", "Search Console and Bing", "How people find your website"),
-        ("play.rectangle.fill", "YouTube and X", "Your channel; X with Grok Bot or your Safari login"),
-        ("message.fill", "iMessage or ntfy", "Alerts on your phone when it matters"),
-        ("calendar.badge.clock", "Your Mac's jobs", "Scheduled scripts on this Mac, if you have any"),
-    ]
+/// Step 3: menu bar & notifications, optional key-folder permission, and a live preview of discovered apps.
+private struct AlertsAndPreview: View {
+    let model: AppModel
+    let permissions: Permissions
 
     var body: some View {
+        let apps = model.snapshots("app.snapshot").compactMap(\.app)
+        let coming = ComingSoon.releases(model).map(\.app)
+        let discovered = Array(Set(apps + coming)).sorted()
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add more when you like").font(.title)
-            Text("All optional. Each one adds a piece of the story; connect any of them now or later in Settings.")
+            Text("Menu bar, alerts & your app").font(.title)
+            Text("Hmunmawi watches quietly from the menu bar even when you close the window. Everything else (RevenueCat, Sentry, websites, ntfy) is optional in Settings → Connections later.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(sources, id: \.1) { s in
-                    HStack(spacing: 10) {
-                        Image(systemName: s.0).foregroundStyle(Color.accentColor).frame(width: 24)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(s.1).font(.body)
-                            Text(s.2).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
+            if SetupState.ascConnected(model) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.good)
+                    if !discovered.isEmpty {
+                        Text("Connected to App Store Connect: \(discovered.joined(separator: ", ")). Reviews and builds load now; daily sales arrive tomorrow morning.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("App Store Connect is connected. Your app's reviews, builds, and next-morning daily sales will appear on Today and Apps shortly.")
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.06)))
+                }
+                .font(.callout)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Brand.good.opacity(0.08)))
+            }
+            Form {
+                MenuBarBasics()
+                NotificationChoices()
+                if permissions.files != .granted {
+                    Section("Optional folder access (for Find my key)") {
+                        HStack {
+                            Text("Grant Downloads & Documents access only if you want Find my key or local scripts to scan files automatically.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Allow folders") { Task { await permissions.grant(.filesAndFolders) } }.buttonStyle(.pill)
+                        }
+                    }
                 }
             }
-            Button("Open Connections") {
-                UserDefaults.standard.set("connections", forKey: "HMSettingsTab")
-                openWindow(id: "settings")
-            }
-            .buttonStyle(.pill)
+            .formStyle(.grouped).frame(height: 330).scrollContentBackground(.hidden)
         }
     }
 }
@@ -248,8 +241,7 @@ struct SetupChecklist: View {
         if !hidden && !SetupState.complete(model, permissions) {
             let items: [(String, Bool, Int)] = [
                 ("Connect App Store Connect", SetupState.ascConnected(model), 1),
-                ("Allow permissions", SetupState.permissionsReady(model, permissions), 2),
-                ("Look at more sources (optional)", sourcesSeen, 4),
+                ("Review alerts & finish setup", sourcesSeen, 2),
             ]
             let done = items.filter(\.1).count
             KitCard {

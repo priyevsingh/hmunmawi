@@ -291,14 +291,14 @@ final class AppModel {
             Routines.shared.seedIfNeeded(freshInstall: freshInstall)
             Routines.shared.start(model: self)
             KeepAwake.shared.start()
-            // The weekly digest rule is switched on once for you (Monday 9 am by iMessage); deleting it is respected.
-            // Only once iMessage is set up (a new install without it adds the digest later from Automations; no text is sent before then).
-            if !UserDefaults.standard.bool(forKey: "HMOfficialSalesAlertAdded"), !freshInstall || config.plugins["imessage"]?.isEmpty == false || config.plugins["ntfy"]?.isEmpty == false {
+            // The weekly digest & sales alert rules switch on once you connect iMessage or ntfy (never silently on Launch #2 without either).
+            let hasIMessage = config.plugins["imessage"]?.isEmpty == false
+            let hasNtfy = config.plugins["ntfy"]?.isEmpty == false
+            if !UserDefaults.standard.bool(forKey: "HMOfficialSalesAlertAdded"), hasIMessage || hasNtfy {
                 if !config.rules.contains(where: { $0.id == "tpl-official-sales-day" }) {
                     var actions = [RuleAction]()
-                    if config.plugins["imessage"]?.isEmpty == false { actions.append(RuleAction(action: "notify", resource: "imessage")) }
-                    if config.plugins["ntfy"]?.isEmpty == false { actions.append(RuleAction(action: "notify", resource: "ntfy")) }
-                    if actions.isEmpty { actions = [RuleAction(action: "notify", resource: "imessage")] }
+                    if hasIMessage { actions.append(RuleAction(action: "notify", resource: "imessage")) }
+                    if hasNtfy { actions.append(RuleAction(action: "notify", resource: "ntfy")) }
                     let r = Rule(id: "tpl-official-sales-day", name: "Official daily sales report", when: OfficialSalesReport.kind,
                                  actions: actions, priority: 2, cooldownSeconds: 20 * 3600, approval: .auto, dryRun: false, enabled: true)
                     config.rules.append(r)
@@ -306,31 +306,23 @@ final class AppModel {
                 }
                 UserDefaults.standard.set(true, forKey: "HMOfficialSalesAlertAdded")
             }
-            if !UserDefaults.standard.bool(forKey: "HMStageAlertRulesAdded") {
+            if !UserDefaults.standard.bool(forKey: "HMStageAlertRulesAdded"), hasIMessage || hasNtfy {
                 let have = Set(config.rules.map(\.id))
-                let imessage = config.plugins["imessage"]?.isEmpty == false
-                let ntfy = config.plugins["ntfy"]?.isEmpty == false
-                if imessage || ntfy || !freshInstall {
-                    for r in StageAlertPrefs.rules(imessage: imessage, ntfy: ntfy) where !have.contains(r.id) {
-                        config.rules.append(r)
-                    }
-                    try? config.save(to: configURL)
-                    UserDefaults.standard.set(true, forKey: "HMStageAlertRulesAdded")
+                for r in StageAlertPrefs.rules(imessage: hasIMessage, ntfy: hasNtfy) where !have.contains(r.id) {
+                    config.rules.append(r)
                 }
+                try? config.save(to: configURL)
+                UserDefaults.standard.set(true, forKey: "HMStageAlertRulesAdded")
             }
             // A failed App Store webhook sync or daily check also goes to iMessage and ntfy (added once; deleting it is respected).
-            if !UserDefaults.standard.bool(forKey: AscWebhookAlert.defaultsKey) {
-                let imessage = config.plugins["imessage"]?.isEmpty == false
-                let ntfy = config.plugins["ntfy"]?.isEmpty == false
-                if imessage || ntfy || !freshInstall {
-                    if !config.rules.contains(where: { $0.id == AscWebhookAlert.ruleID }) {
-                        config.rules.append(AscWebhookAlert.rule(imessage: imessage, ntfy: ntfy))
-                        try? config.save(to: configURL)
-                    }
-                    UserDefaults.standard.set(true, forKey: AscWebhookAlert.defaultsKey)
+            if !UserDefaults.standard.bool(forKey: AscWebhookAlert.defaultsKey), hasIMessage || hasNtfy {
+                if !config.rules.contains(where: { $0.id == AscWebhookAlert.ruleID }) {
+                    config.rules.append(AscWebhookAlert.rule(imessage: hasIMessage, ntfy: hasNtfy))
+                    try? config.save(to: configURL)
                 }
+                UserDefaults.standard.set(true, forKey: AscWebhookAlert.defaultsKey)
             }
-            if !UserDefaults.standard.bool(forKey: "HMWeeklyDigestAdded"), !freshInstall || config.plugins["imessage"]?.isEmpty == false {
+            if !UserDefaults.standard.bool(forKey: "HMWeeklyDigestAdded"), hasIMessage {
                 if !config.rules.contains(where: { $0.id == "tpl-weekly-digest" }) {
                     var r = RuleTemplates.notify("tpl-weekly-digest", "story.weekly", "imessage")
                     r.name = "The weekly digest"
@@ -588,7 +580,9 @@ final class AppModel {
             let recent = w.rows
             let all: [StoredEvent] = Self.oneSourcePerDay(recent.filter { $0.occurredAt > nowMs - 8 * TodayBuilder.day }
                 .reversed())
-            ProjectStore.shared.suggest(from: all)
+            let salesRowsForProjects = (try? await store.events(kind: "revenue.daily", since: Millis(Date.now.addingTimeInterval(-15 * 86_400).timeIntervalSince1970 * 1000))) ?? []
+            let nativeForProjects = NativeApps.snapshots(events: all + salesRowsForProjects, short: { ComingSoon.shortName($0) })
+            ProjectStore.shared.suggest(from: all + nativeForProjects)
             // The selected project only (all projects when none is picked).
             let fresh = all.filter { ProjectStore.shared.shows($0.app) }
             // Every 20 s this runs; when no event came in, nothing the screens draw from is replaced, so SwiftUI

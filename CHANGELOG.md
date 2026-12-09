@@ -2,6 +2,24 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.0 (build 204), 9 Dec 2026
+
+**In plain English**
+- **Simpler 3-step setup for your first iOS app:** Setup puts App Store Connect keys in one clear card, treats Vendor Number as optional for free apps, and keeps optional website/script add-ons tucked out of the way until you need them.
+- **Accurate post-release crash-free rates:** "How vX.Y.Z did" cards now match App Store Connect instead of over-counting days when Apple revises a report.
+- **Better AI agent onboarding and docs:** New Quickstart and Agent Setup guides with setup screenshots and a `hm doctor` health check let Claude Code, Cursor, or Codex verify setup in one command.
+
+**Added**
+- **1-App Quickstart & AI Agent Setup docs with diagrams and screenshots:** added `docs/QUICKSTART.md`, `docs/AGENT-SETUP.md`, Mermaid onboarding/handoff diagrams, 5 clean-profile screenshots under `docs/images/setup/`, top-of-README Quickstart callout, and `hm doctor` / redacted install prompts in `.github/ISSUE_TEMPLATE/bug_report.yml`.
+- **Two-layer release notes rule:** documented mandatory `**In plain English**` summaries alongside technical `**Added**`/`**Fixed**` sections in `docs/RELEASING.md` while keeping `Resources/WhatsNew.json` and `CHANGELOG.md` in sync.
+- **`hm doctor` CLI check & structured `hm status` fields:** added read-only `hm doctor` command across `AgentBridge` and `hmunmawi-cli`, machine-readable `missing_fields` + `next_step` hints in `hm status`, synced `docs/HM-COMMANDS.md`, and updated `MCPToolListTests`.
+- **Progressive disclosure in Settings & Apps:** collapsed secondary website/social/workspace connections behind `"More connections"` in `SettingsView`, hid the 1-app chip bar in `TodayStory`, added a `"Sample data"` pill in `TodayStory`, and surfaced an App Store fallback note in `FrontPage` `ReachStory`.
+
+**Fixed**
+- **Inflated post-release crash-free session counts:** deduplicated `crash.daily`, `revenue.daily`, and `subscription.events` by day (newest `(occurredAt, id)` wins) in `ReleaseReport.make()` (`SubscriptionTruth.swift`) and labelled the crash-free footnote `(app-wide)`, verified by `releaseReportDeduplicatesRevisedCrashDays()` in `SubscriptionTruthTests`.
+- **3-step onboarding & free-app friendliness:** streamlined `SetupFlow` to 3 steps (`Welcome`, `App Store Connect`, `Alerts & Preview`), kept `filesAndFolders` permission optional when pasting keys directly (synced with `PRIVACY.md`), and showed `no_vendor` as an informational note for free apps instead of failing checks.
+- **First-run defaults & clean 1-app state:** stopped Launch #2 from seeding `imessage` rules when neither `imessage` nor `ntfy` is configured (`AppModel`), moved `ProjectStore.shared.suggest` after `NativeApps.snapshots`, gated unconfigured `HealthCheck` rows (`Crash-free`, `Mac jobs`, `Website`), seeded non-ASC starter `Routines` (`site-watch`, `post-drafts`, `outreach-replies`) off on Day 1, and removed hardcoded owner defaults in `MoneyPlan`, `ReleaseSubscribersApp`, and `ReleaseSubscribersSheet`.
+
 ## 1.7.27 (build 203), 8 Dec 2026
 
 **Fixed**

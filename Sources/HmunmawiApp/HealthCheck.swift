@@ -184,23 +184,29 @@ struct HealthCheck: View {
         let look = JobFailures.needingLook(latest(model, JobFailures.attentionKind, within: 1),
                                            successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
         let trend = crashTrend(model), worstRate = trend.last?.1
+        let approved = Set(model.addOns.filter(\.approved).map(\.id))
+        let hasJobStates = !Self.macJobStates().isEmpty
         var out: [Check] = []
 
-        var crash = InfoModel(icon: .symbol("checkmark.shield.fill"), tint: Brand.Category.users, title: "Crash-free sessions",
-                              subtitle: "From Sentry sessions, lowest of your apps each day. App Store Connect stays the official release-quality number.")
-        crash.facts = crashes.compactMap { e in
-            crash.fact("app.fill", e.app ?? "App", e.payload[path: "crashed"]?.number.map { $0 == 0 ? "No crashes" : "\(Int(safe: $0)) crashed sessions" })
+        if !crashes.isEmpty || approved.contains("sentry") {
+            var crash = InfoModel(icon: .symbol("checkmark.shield.fill"), tint: Brand.Category.users, title: "Crash-free sessions",
+                                  subtitle: "From Sentry sessions, lowest of your apps each day. App Store Connect stays the official release-quality number.")
+            crash.facts = crashes.compactMap { e in
+                crash.fact("app.fill", e.app ?? "App", e.payload[path: "crashed"]?.number.map { $0 == 0 ? "No crashes" : "\(Int(safe: $0)) crashed sessions" })
+            }
+            crash.points = trend
+            out.append(Check(id: "crash", symbol: crashing.isEmpty ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill",
+                             title: "Crash-free",
+                             value: worstRate.map { String(format: "%.1f%%", $0) } ?? (crashing.isEmpty ? "All apps" : "\(crashing.count) crashed"),
+                             apps: crashes.compactMap(\.app), level: crashing.isEmpty ? .good : .bad, detail: crash))
         }
-        crash.points = trend
-        out.append(Check(id: "crash", symbol: crashing.isEmpty ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill",
-                         title: "Crash-free",
-                         value: worstRate.map { String(format: "%.1f%%", $0) } ?? (crashing.isEmpty ? "All apps" : "\(crashing.count) crashed"),
-                         apps: crashes.compactMap(\.app), level: crashing.isEmpty ? .good : .bad, detail: crash))
 
-        var jobs = InfoModel(icon: .symbol("gearshape.2.fill"), tint: Brand.Category.users, title: "Mac jobs")
-        jobs.paragraphs = [failed.isEmpty ? "Every watched routine ran fine today." : failed.map { EventText.describe($0) }.joined(separator: "\n")]
-        out.append(Check(id: "jobs", symbol: "gearshape.2.fill", title: "Mac jobs",
-                         value: failed.isEmpty ? "All ran" : failed.count == 1 ? "\(failed[0].app.map { MacJobRoutine.shortName($0) } ?? "1") failed" : "\(failed.count) failed", level: failed.isEmpty ? .good : .bad, detail: jobs))
+        if !failed.isEmpty || approved.contains("macjobs") || hasJobStates {
+            var jobs = InfoModel(icon: .symbol("gearshape.2.fill"), tint: Brand.Category.users, title: "Mac jobs")
+            jobs.paragraphs = [failed.isEmpty ? "Every watched routine ran fine today." : failed.map { EventText.describe($0) }.joined(separator: "\n")]
+            out.append(Check(id: "jobs", symbol: "gearshape.2.fill", title: "Mac jobs",
+                             value: failed.isEmpty ? "All ran" : failed.count == 1 ? "\(failed[0].app.map { MacJobRoutine.shortName($0) } ?? "1") failed" : "\(failed.count) failed", level: failed.isEmpty ? .good : .bad, detail: jobs))
+        }
 
         if !look.isEmpty {
             var info = InfoModel(icon: .symbol("exclamationmark.bubble.fill"), tint: Brand.caution, title: "Needs a look")
@@ -213,10 +219,12 @@ struct HealthCheck: View {
                              apps: look.compactMap(\.app), level: .caution, detail: info))
         }
 
-        var site = InfoModel(icon: .symbol("globe"), tint: Brand.Category.users, title: "Website")
-        site.paragraphs = [down.isEmpty ? "All pages loading. Checked every few minutes." : (down.first.map { EventText.describe($0) } ?? "")]
-        out.append(Check(id: "site", symbol: "globe", title: "Website", value: down.isEmpty ? "Up" : "Down",
-                         level: down.isEmpty ? .good : .bad, detail: site))
+        if !down.isEmpty || !approved.isDisjoint(with: ["vercel", "cloudflare", "searchconsole", "bing"]) {
+            var site = InfoModel(icon: .symbol("globe"), tint: Brand.Category.users, title: "Website")
+            site.paragraphs = [down.isEmpty ? "All pages loading. Checked every few minutes." : (down.first.map { EventText.describe($0) } ?? "")]
+            out.append(Check(id: "site", symbol: "globe", title: "Website", value: down.isEmpty ? "Up" : "Down",
+                             level: down.isEmpty ? .good : .bad, detail: site))
+        }
 
         let account = model.snapshots("account.snapshot").first?.payload
         if let c = dateCheck("member", "person.crop.circle.badge.checkmark", "Developer membership", account?[path: "renews"], note: account?[path: "fee"]?.string) { out.append(c) }

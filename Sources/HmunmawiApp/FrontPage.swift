@@ -480,8 +480,12 @@ private struct ReachStory: View {
         let ytShare = yt.flatMap { p in p[path: "views_7d"]?.number.flatMap { r in p[path: "views_28d"]?.number.flatMap { $0 >= 50 ? r / $0 : nil } } }
         let gShare = google.flatMap { p in p[path: "impressions_7d"]?.number.flatMap { r in p[path: "impressions_28d"]?.number.flatMap { $0 >= 50 ? r / $0 : nil } } }
         let fastest = [("YouTube", ytShare), ("Google", gShare)].compactMap { n, s in s.map { (n, $0) } }.filter { $0.1 > 0.35 }.max { $0.1 < $1.1 }
+        let hasAppDownloads = downloads.contains { $0.1 > 0 }
         return StoryColumn(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web,
-                           sentence: !anyReach ? "Connect Search Console, Bing or YouTube (Settings → Connections) to see how people find you."
+                           sentence: !anyReach
+                               ? (hasAppDownloads
+                                  ? "Daily downloads from the App Store; connect Search Console, Bing or YouTube later for web & video."
+                                  : "Connect Search Console, Bing or YouTube (Settings → Connections) to see how people find you.")
                                : fastest.map { "\($0.0) is growing fastest: \(Int(($0.1 * 100).rounded()))% of its month came this week." }
                                ?? "How people found you this month.",
                            number: anyReach ? RollingNumber(key: "reach.seen", value: seen, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) : nil,

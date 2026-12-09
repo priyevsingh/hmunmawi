@@ -37,8 +37,16 @@ body:
       label: macOS version
     validations:
       required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install Hmunmawi?
+      options:
+        - GitHub Release .zip
+        - Built with scripts/make-app.sh
+        - Built with swift build / swift run
   - type: textarea
     id: extra
     attributes:
-      label: Screenshots or log lines
-      description: Optional. Check they contain no keys or private numbers you don't want public.
+      label: Screenshots, log lines, or hm doctor output (redacted)
+      description: Optional. Check they contain no keys, paths, or private numbers you don't want public.

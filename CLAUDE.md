@@ -1,19 +1,17 @@
-# Claude instructions for Hmunmawi
+# Claude & AI Agent Instructions for Hmunmawi
 
-Read [AGENTS.md](AGENTS.md) and [docs/RELEASING.md](docs/RELEASING.md) before changing this repo. The notes here are Hmunmawi-specific and apply to every Claude session.
+Choose the path that matches what the user asked you to do:
 
-## Mac test before publish (permanent)
+## 1. Setting up or using Hmunmawi for the user's own iOS/macOS app?
+Read **[docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)** and **[docs/QUICKSTART.md](docs/QUICKSTART.md)** first.
+- Install the signed **Release `.zip`** into `/Applications` (or run `scripts/make-app.sh` if building from source) - **never** run bare `swift build` / `swift run` to use Hmunmawi, because add-ons and `hm` require the `.app` bundle.
+- Start with `hm doctor` and guide the user through the one-time **Allow** / **Approve** clicks in the app.
 
-Before publishing ANY Hmunmawi release, install the exact final signed and notarized build from `scripts/release.sh` on the coordinating Mac and test it thoroughly:
+## 2. Contributing code to the `hmunmawi` repository itself?
+Read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [docs/RELEASING.md](docs/RELEASING.md) before changing code here.
 
-- Click through every changed page, popover and sheet via Accessibility.
-- Check layout, truncation, overlaps and wording.
-- Check that values on screen match source data.
-- Confirm What's New, no errors or crashes in the logs, connections green, and `swift test` passing.
-- Capture screenshots and record per-check results.
-
-Write a signed-off `build/mac-test-<version>.record` (see `scripts/mac-test-record.template`) bound to that zip's sha256, version and build. `scripts/publish-release.sh` refuses unless that record exists and matches the zip. There is no override. On any failure, fix and rerun the full test; do not publish.
-
-Order: `scripts/merge-pr.sh` → `scripts/release.sh` → install and test on the coordinating Mac → `scripts/publish-release.sh` only if every check passed.
-
-This rule is Hmunmawi-project-specific and applies to every LLM agent (Claude, Cursor, Codex, Grok and others).
+### Mac test before publish (Hmunmawi repo releases only)
+Before publishing ANY `priyevsingh/hmunmawi` release:
+- Install the exact final signed and notarized build from `scripts/release.sh` and test it thoroughly (every changed page/popover/sheet via Accessibility, layout, wording, values vs source data, What's New, logs, connections green, `swift test`).
+- Write a signed-off `build/mac-test-<version>.record` (`scripts/mac-test-record.template`) bound to that zip's sha256, version, and build; `scripts/publish-release.sh` refuses without it.
+- Order: `scripts/merge-pr.sh` -> `scripts/release.sh` -> Mac test -> `scripts/publish-release.sh`.

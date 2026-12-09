@@ -197,7 +197,7 @@ struct MoneyPlanCard: View {
                 CardHeader(symbol: "banknote.fill", title: "Payday & profit", tint: Brand.Category.money,
                            caption: official != nil ? "Apple's finance report + forecasts" : "Forecasts from Apple's daily sales reports")
                 Button { exporting = true } label: { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
-                    .help("Export for accountant: Apple's payouts by fiscal month in INR (CSV)")
+                    .help("Export for accountant: Apple's payouts by fiscal month in \(money.target) (CSV)")
                 Button { editing = true } label: { Image(systemName: "slider.horizontal.3") }.buttonStyle(.borderless).help("Your costs")
             }
             // Without exchange rates (first launch offline; they're kept once loaded) any figure mixing currencies

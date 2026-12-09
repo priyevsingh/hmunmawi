@@ -1,0 +1,71 @@
+# Setting Up Hmunmawi with an AI Agent (Claude Code, Cursor, Codex)
+
+Give this guide to your coding agent when you want it to help connect and inspect your iOS/macOS app in Hmunmawi.
+
+> [!WARNING]
+> **Do NOT run bare `swift build` or `swift run` to use Hmunmawi.**
+> Add-ons (`App Store Connect`, `RevenueCat`, `Sentry`, etc.) and the `hm` CLI only work inside a full `.app` bundle (`Bundle.main.resourceURL/Add-ons`). Always install the notarized `.zip` from [GitHub Releases](https://github.com/priyevsingh/hmunmawi/releases/latest) into `/Applications` (or build a bundle with `scripts/make-app.sh`).
+
+## Copy-Paste Starter Prompt for Your Agent
+
+> *"Help me set up Hmunmawi (`/Applications/Hmunmawi.app`) for my iOS app by following `docs/AGENT-SETUP.md`. I only want App Store Connect right now (no Private Workspace, website, or social scripts). Run `hm doctor`, tell me any button I need to click in the app, and verify when my app shows up."*
+
+## How the Human + Agent Handoff Works
+
+Hmunmawi protects your keys and App Store Connect account: an agent can read everything and stage key updates, **but only you can click Allow and Approve in the app**.
+
+```mermaid
+sequenceDiagram
+    actor Human
+    participant App as Hmunmawi.app
+    participant CLI as hm CLI / MCP
+    participant Agent as Claude / Cursor
+
+    Human->>App: 1. Launch /Applications/Hmunmawi.app once
+    Human->>App: 2. Settings -> Rules -> Agents -> Install / Copy MCP
+    Human->>App: 3. Click "Allow App Store Connect" in Setup or Connections
+    Agent->>CLI: 4. Run `hm doctor` (read-only setup check)
+    CLI->>Agent: Reports missing field keys (`issuerID`, `keyID`, `privateKey`, `vendorNumber`)
+    Agent->>CLI: 5. Pipe key via stdin (`hm set-key ... value=- < AuthKey.p8`)
+    CLI->>App: Parks secret change in Log -> Waiting
+    Human->>App: 6. Click "Approve" in Log -> Waiting
+    Agent->>CLI: 7. Run `hm doctor` & `hm review-list` -> Ready!
+```
+
+## Step-by-Step Setup
+
+### 1. Human: Install & Enable Agent Access (once)
+1. Install `/Applications/Hmunmawi.app` from [Releases](https://github.com/priyevsingh/hmunmawi/releases/latest) and open it once (creating `~/Library/Application Support/Hmunmawi/agent/`).
+2. In Hmunmawi, open **Settings -> Rules -> Agents**:
+   - Click **Install** to symlink `hm` at `~/.local/bin/hm`.
+   - Or click **Copy MCP setup** and run the `claude mcp add hmunmawi -- ... mcp` command in Terminal.
+3. Click **Allow App Store Connect** in the Setup wizard (or **Settings -> Connections -> App Store Connect**).
+
+![Hmunmawi Rules - Agents Install hm and Copy MCP setup](images/setup/quickstart-agent-buttons.png)
+
+### 2. Agent: Check Setup (`hm doctor`)
+If `~/.local/bin` is not in `$PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or call `/Applications/Hmunmawi.app/Contents/Helpers/hm` directly:
+
+```sh
+hm doctor
+```
+
+`hm doctor` returns:
+- `ready_for_1_app`: whether App Store Connect is approved and all required fields are saved
+- `missing_fields`: exact `key` names (`issuerID`, `keyID`, `privateKey`, `vendorNumber`)
+- `next_step`: plain-English instruction on what is missing or waiting for click
+
+### 3. Agent: Send Keys Safely Without Printing Secrets in Chat
+Agents never accept secrets through MCP (`hm_act` rejects `set-key`). Always pass secrets on **stdin** via CLI redirection (`<`), never on the command line or echoed in chat:
+
+```sh
+hm set-key connection=appstoreconnect field=privateKey value=- < ~/Downloads/AuthKey_ABC123.p8
+```
+
+After each `hm set-key`, Hmunmawi parks the request in **Log -> Waiting**. Ask the user to click **Approve** there (the UI masks secrets automatically while confirming).
+
+### 4. Verify
+Run `hm doctor`, `hm status`, or `hm review-list`:
+- Daily Sales & Payouts require `vendorNumber` (optional for free apps with no Paid Apps agreement) and land the morning after connecting.
+- For troubleshooting keys anytime, run `/Applications/Hmunmawi.app/Contents/MacOS/Hmunmawi --verify-secrets`.
+- Ignore [docs/PRIVATE-WORKSPACE.md](PRIVATE-WORKSPACE.md), [docs/SCRIPT-FEED.md](SCRIPT-FEED.md), Cloudflare, Vercel, and X setup unless the user explicitly asks to add websites or custom scripts.

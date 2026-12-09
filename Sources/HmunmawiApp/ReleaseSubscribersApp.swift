@@ -215,7 +215,7 @@ final class ReleaseSubscribers {
         }
 
         let appID = resolveAppID(app: app, model: model)
-        let appStoreURL = appID.map { "https://apps.apple.com/app/id\($0)" } ?? "https://escapethematrix.app"
+        let appStoreURL = appID.map { "https://apps.apple.com/app/id\($0)" } ?? "https://apps.apple.com"
 
         let recipients = ReleaseSubscribersStore.eligibleRecipients(in: book, app: app, version: ver)
         if recipients.isEmpty {
