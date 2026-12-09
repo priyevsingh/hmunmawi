@@ -129,6 +129,11 @@ public struct SearchHealthFixStatus: Codable, Sendable, Equatable {
         }
         return [name, why].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ": ")
     }
+
+    public var lineWithTime: String {
+        guard let at, !at.isEmpty else { return line }
+        return "\(line) (\(at))"
+    }
 }
 
 public enum SearchHealth {
@@ -214,29 +219,64 @@ public enum SafariFix {
         return ["login.live.com", "login.microsoftonline.com", "accounts.google.com", "/signin", "/login", "captcha", "/sorry/"].contains { l.contains($0) }
     }
 
-    /// AppleScript that opens the one tab (reusing the window's single blank document only when Safari has no window)
-    /// and returns "<window id>,<tab index>".
-    public static func openScript(_ url: String) -> String? {
+    public static func newTag(now: Date = .now) -> String {
+        "hm-sfix:\(Int(now.timeIntervalSince1970)):\(Int.random(in: 1000...9999))"
+    }
+
+    /// AppleScript that opens the one tab (reusing the window's single blank document only when Safari has no window),
+    /// tags window.name when possible, and returns "<window id>,<tab index>".
+    public static func openScript(_ url: String, tag: String? = nil) -> String? {
         guard isAllowed(url) else { return nil }
+        let tagBlock: String
+        if let tag, !tag.isEmpty {
+            tagBlock = """
+                try
+                    do JavaScript "window.name='\(tag)'" in t
+                end try
+            """
+        } else {
+            tagBlock = ""
+        }
         return """
         tell application "Safari"
             if (count of windows) is 0 then
                 make new document with properties {URL:"\(url)"}
-                return ((id of front window) as text) & ",1"
+                set w to front window
+                set t to current tab of w
+        \(tagBlock)        return ((id of w) as text) & ",1"
             end if
             set w to front window
             set t to make new tab at end of tabs of w with properties {URL:"\(url)"}
             set current tab of w to t
-            return ((id of w) as text) & "," & ((count of tabs of w) as text)
+        \(tagBlock)    return ((id of w) as text) & "," & ((count of tabs of w) as text)
         end tell
         """
     }
 
-    public static func urlScript(window: Int, tab: Int) -> String {
+    private static func findByTag(_ tag: String?) -> String {
+        guard let tag, !tag.isEmpty else { return "" }
+        return """
+        repeat with w in windows
+            repeat with cand in tabs of w
+                try
+                    if ((do JavaScript "window.name" in cand) as text) is "\(tag)" then
+                        set t to cand
+                        exit repeat
+                    end if
+                end try
+            end repeat
+            if t is not missing value then exit repeat
+        end repeat
+        """
+    }
+
+    public static func urlScript(window: Int, tab: Int, tag: String? = nil) -> String {
         """
         tell application "Safari"
             try
-                return URL of tab \(tab) of window id \(window)
+                set t to missing value
+        \(findByTag(tag))        if t is missing value then set t to tab \(tab) of window id \(window)
+                return URL of t
             on error
                 return ""
             end try
@@ -244,12 +284,13 @@ public enum SafariFix {
         """
     }
 
-    public static func closeScript(window: Int, tab: Int) -> String {
+    public static func closeScript(window: Int, tab: Int, tag: String? = nil) -> String {
         let checks = allowed.map { "u starts with \"https://\($0.host)\($0.path)\"" }.joined(separator: " or ")
         return """
         tell application "Safari"
             try
-                set t to tab \(tab) of window id \(window)
+                set t to missing value
+        \(findByTag(tag))        if t is missing value then set t to tab \(tab) of window id \(window)
                 set u to URL of t
                 if \(checks) then
                     close t

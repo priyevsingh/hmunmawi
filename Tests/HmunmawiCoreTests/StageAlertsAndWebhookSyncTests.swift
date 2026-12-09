@@ -215,6 +215,80 @@ import Testing
         #expect(AscWebhookSync.driftDue(last: nil, now: now))
         #expect(!AscWebhookSync.driftDue(last: now.addingTimeInterval(-3600), now: now))
         #expect(AscWebhookSync.driftDue(last: now.addingTimeInterval(-86_401), now: now))
+        // Failed checks retry after 1 hour instead of locking out for 24 hours.
+        #expect(!AscWebhookSync.driftDue(last: now.addingTimeInterval(-1800), lastOK: false, now: now))
+        #expect(AscWebhookSync.driftDue(last: now.addingTimeInterval(-3601), lastOK: false, now: now))
+        #expect(!AscWebhookSync.driftDue(last: now.addingTimeInterval(-3601), lastOK: true, now: now))
+    }
+
+    @Test func recoveryClassifiesAndBoundsRetries() async {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let okReport = AscWebhookSync.Report(mode: .drift, at: now, rows: [
+            AscWebhookSync.Row(app: "App", appID: "1", webhookID: "w1", delivery: "SUCCEEDED"),
+        ])
+        let transientReport = AscWebhookSync.Report(mode: .drift, at: now, rows: [],
+                                                    problem: "App Store Connect webhooks: HTTP 401, Authentication credentials are missing or invalid.")
+        let permanentReport = AscWebhookSync.Report(mode: .drift, at: now, rows: [],
+                                                    problem: "No App Store Connect webhook points at \(Self.address)")
+        let failedDeliveryReport = AscWebhookSync.Report(mode: .drift, at: now, rows: [
+            AscWebhookSync.Row(app: "App", appID: "1", webhookID: "w1", delivery: "FAILED", problem: "newest delivery failed (HTTP 401)"),
+        ])
+        let syncedReport = AscWebhookSync.Report(mode: .sync, at: now, rows: [
+            AscWebhookSync.Row(app: "App", appID: "1", webhookID: "w1", patched: true, pinged: true, delivery: "SUCCEEDED"),
+        ])
+
+        #expect(AscWebhookSync.classify(okReport) == nil)
+        #expect(AscWebhookSync.classify(transientReport) == .transient)
+        #expect(AscWebhookSync.classify(permanentReport) == .permanent)
+        #expect(AscWebhookSync.classify(failedDeliveryReport) == .deliveryFailed)
+
+        // 1. Transient error that clears on confirmation re-check -> heals without calling sync().
+        let driftCount1 = Mutex(0), syncCount1 = Mutex(0)
+        let out1 = await AscWebhookSync.runDriftWithRecovery(
+            drift: { driftCount1.withLock { $0 += 1; return $0 == 1 ? transientReport : okReport } },
+            sync: { syncCount1.withLock { $0 += 1 }; return syncedReport },
+            autoSyncDue: true, sleep: { _ in }
+        )
+        #expect(out1.report.ok && out1.healed && !out1.didAutoSync)
+        #expect(driftCount1.withLock { $0 } == 2 && syncCount1.withLock { $0 } == 0)
+
+        // 2. Persistent 401 -> bounded to 2 drift checks total, zero syncs.
+        let driftCount2 = Mutex(0), syncCount2 = Mutex(0)
+        let out2 = await AscWebhookSync.runDriftWithRecovery(
+            drift: { driftCount2.withLock { $0 += 1 }; return transientReport },
+            sync: { syncCount2.withLock { $0 += 1 }; return syncedReport },
+            autoSyncDue: true, sleep: { _ in }
+        )
+        #expect(!out2.report.ok && !out2.healed && !out2.didAutoSync)
+        #expect(driftCount2.withLock { $0 } == 2 && syncCount2.withLock { $0 } == 0)
+
+        // 3. Failed delivery with autoSyncDue -> runs sync once and heals.
+        let driftCount3 = Mutex(0), syncCount3 = Mutex(0)
+        let out3 = await AscWebhookSync.runDriftWithRecovery(
+            drift: { driftCount3.withLock { $0 += 1 }; return failedDeliveryReport },
+            sync: { syncCount3.withLock { $0 += 1 }; return syncedReport },
+            autoSyncDue: true, sleep: { _ in }
+        )
+        #expect(out3.report.ok && out3.healed && out3.didAutoSync)
+        #expect(driftCount3.withLock { $0 } == 1 && syncCount3.withLock { $0 } == 1)
+
+        // 4. Failed delivery with autoSyncDue == false -> respects 24h sync cap.
+        let syncCount4 = Mutex(0)
+        let out4 = await AscWebhookSync.runDriftWithRecovery(
+            drift: { failedDeliveryReport },
+            sync: { syncCount4.withLock { $0 += 1 }; return syncedReport },
+            autoSyncDue: false, sleep: { _ in }
+        )
+        #expect(!out4.report.ok && !out4.didAutoSync && syncCount4.withLock { $0 } == 0)
+
+        // 5. Permanent config problem -> 0 retries, 0 syncs.
+        let driftCount5 = Mutex(0), syncCount5 = Mutex(0)
+        let out5 = await AscWebhookSync.runDriftWithRecovery(
+            drift: { driftCount5.withLock { $0 += 1 }; return permanentReport },
+            sync: { syncCount5.withLock { $0 += 1 }; return syncedReport },
+            autoSyncDue: true, sleep: { _ in }
+        )
+        #expect(!out5.report.ok && driftCount5.withLock { $0 } == 1 && syncCount5.withLock { $0 } == 0)
     }
 
     @Test func requestBodies() throws {

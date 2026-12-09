@@ -47,11 +47,11 @@ struct OpeningTitle: View {
         .onTapGesture { finish() }
         .help("Click to skip")
         .task {
-            try? await Task.sleep(for: .milliseconds(150))
-            withAnimation(.easeOut(duration: 1.4)) { phase = 1 }
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(100))
+            withAnimation(.easeOut(duration: 0.5)) { phase = 1 }
+            try? await Task.sleep(for: .milliseconds(250))
             phase = 2
-            try? await Task.sleep(for: .milliseconds(2300))
+            try? await Task.sleep(for: .milliseconds(750))
             finish()
         }
     }

@@ -59,3 +59,25 @@ import Testing
         Issue.record("Health should be clear when required permissions are granted")
     }
 }
+
+@MainActor
+@Test func ascWebhooksCheckClassifiesProblemAccurately() {
+    let authReport = AscWebhookSync.Report(
+        mode: .drift, at: .now, rows: [],
+        problem: "App Store Connect API returned HTTP 401"
+    )
+    #expect(HealthCheck.ascWebhooksCheck(authReport)?.value == "Auth error")
+
+    let offlineReport = AscWebhookSync.Report(
+        mode: .drift, at: .now, rows: [],
+        problem: "Network error: timed out"
+    )
+    #expect(HealthCheck.ascWebhooksCheck(offlineReport)?.value == "Offline")
+
+    let rowReport = AscWebhookSync.Report(
+        mode: .drift, at: .now,
+        rows: [.init(app: "iPip", appID: "a1", webhookID: "w1", delivery: "FAILED", problem: "401")],
+        problem: nil
+    )
+    #expect(HealthCheck.ascWebhooksCheck(rowReport)?.value == "1 failing")
+}

@@ -38,6 +38,7 @@ import Testing
     @Test func statusLinesInPlainWords() throws {
         let i = try report().sites[0].issues
         #expect(i[0].fixStatus?.line == "Deferred: AI is paused; runs when the pause ends")
+        #expect(i[0].fixStatus?.lineWithTime == "Deferred: AI is paused; runs when the pause ends (2026-11-10T18:00+05:30)")
         #expect(i[1].fixStatus?.line == "Done: recheck: cleared")
         #expect(i[0].severityLabel == "Needs attention")
     }
@@ -72,6 +73,10 @@ import Testing
         let s = SafariFix.openScript("https://www.bing.com/webmasters/home")!
         #expect(s.components(separatedBy: "make new tab").count == 2)  // exactly one tab
         #expect(!s.contains("set URL of"))  // never navigates an existing tab
+        let tagged = SafariFix.openScript("https://www.bing.com/webmasters/home", tag: "hm-sfix:1:2")!
+        #expect(tagged.contains("window.name='hm-sfix:1:2'"))
+        #expect(SafariFix.urlScript(window: 7, tab: 3, tag: "hm-sfix:1:2").contains("hm-sfix:1:2"))
+        #expect(SafariFix.closeScript(window: 7, tab: 3, tag: "hm-sfix:1:2").contains("u starts with \"https://www.bing.com/webmasters\""))
         #expect(SafariFix.closeScript(window: 7, tab: 3).contains("u starts with \"https://www.bing.com/webmasters\""))
         #expect(SafariFix.needsYou("https://login.live.com/oauth20"))
         #expect(!SafariFix.needsYou("https://www.bing.com/webmasters/home"))

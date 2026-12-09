@@ -2,6 +2,39 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.7.27 (build 203), 8 Dec 2026
+
+**Fixed**
+- **Search Health startup visibility:** load `search_health.json` inside `SearchHealthStore.init()` and render a zero-height placeholder in `SearchHealthCard` when no site report is loaded yet so the 60-second `.task` refresh loop stays mounted (`SearchHealthCard.swift`).
+
+## 1.7.26 (build 202), 8 Dec 2026
+
+**Fixed**
+- **Search Health status clarity and timestamps:** stop painting still-open, deferred, queued, or running Search Health fixes green (`shFixStatusTint` shows green only when `recheck` is `"cleared"`), and show the fix timestamp (`fixStatus.lineWithTime`) on open issues in `SearchHealthDetail` (`SearchHealthCard.swift`).
+- **Safe Safari fix tab tracking across redirects:** tag Search Health Safari tabs via `window.name` (`SafariFix.newTag` / `openScript` / `urlScript` / `closeScript`) instead of relying solely on window/tab index, and extend sign-in redirect polling to 30 seconds (`SearchHealth.swift`, `SearchHealthCard.swift`).
+
+## 1.7.25 (build 201), 7 Dec 2026
+
+**Added**
+- **One-click `Approve` in the Menu Bar panel:** waiting items in `MenuBarPanel` now include an inline `Approve` button (`model.approve(w.job)`) so pending approvals can be cleared without opening the Log window.
+- **Self-healing App Store webhook drift recovery:** classified drift failures into transient, delivery-failed, and permanent cases (`AscWebhookSync.runDriftWithRecovery`), retrying transient errors once after settling, auto-syncing failed deliveries at most once per day, re-checking hourly after failures instead of locking out for 24 hours, aligning `LivePurchases.catchUpAfterWake()` with `AppModel`'s 20-second wake settle window, and logging recoveries as `heal.asc.webhooks`.
+
+**Fixed**
+- **Wake-time App Store Connect `HTTP 401` and stale Health status:** backdated ASC JWT `iat` by `30s` (`exp = issuedAt + 1140`) in `AppStoreConnectToken.make()` to absorb wake clock skew, wired `ascWebhookReport?.at` into `AppModel.refreshOnce()`'s `eventsSignature`, and updated `HealthCheck.ascWebhooksCheck` to show `"Auth error"`, `"Offline"`, or `"Check failed"` instead of `"Not checked"`.
+- **Idle subprocess churn and main-thread `launchctl` stalls:** throttled `PlaybookActionStore.refreshFromHub()` behind a `300s` cooldown and skipped hub/outreach subprocess syncs in Demo, read-only, and unit-test modes; moved `JobControl.launchctl` off `@MainActor` onto `Task.detached`; attached `FileHandle.nullDevice` to `standardInput` across `JobControl`, `AppModel.healIfNeeded`, and `Backups.run`; and resolved three `#NoUsage` warnings in `LivePurchases`.
+- **Today animations and card clarity:** replaced per-row `Task.sleep` allocations in `Glass` `Arrival` with pure SwiftUI `.onAppear` animation delays, trimmed `Cinema.OpeningTitle` duration from `~3.0s` to `~1.1s`, moved `StoryCards.noteShown` out of `FrontPage.headline` `body` into `.task(id:)`, and tucked static definitions behind `InfoTip` on `StoryColumn` (`MoneyStory`, `ReachStory`, `HealthStory`).
+
+## 1.7.24 (build 200), 7 Dec 2026
+
+**Added**
+- **Two-finger horizontal trackpad swipe between tabs:** swipe left or right across the main window to switch between Today, Apps, Log, and Automations (`TrackpadSwipeHandler` in `MainView.swift`).
+
+**Fixed**
+- **Tab switching and expanded list performance:** added an `mtime`-based in-memory cache for `Outreach.items()` so SwiftUI renders no longer re-read and re-parse `outreach.json` on every switch, kept only the active tab in the AppKit layout tree, and wrapped expanded **Listings** and **Outreach follow-ups** lists in bounded `ScrollView` + `LazyVStack` containers.
+- **Outreach ordering, detail clipping, and Settings `ESC`:** newest outreach entries now appear first in both `OutreachEditor` and **Log → Listings**, long URLs in `ListingDetail` truncate cleanly instead of clipping the sheet edges, and pressing `ESC` now dismisses **Settings**.
+- **Clearer Next steps and non-blocking `Save`/`Approve`:** deduplicated repeated status lines, renamed **Copy brief** / **Not useful** to **Copy prompt** / **Hide 30d** with tooltips, and moved `checkNowIfReady` into a background `Task` in `AppModel.save` so **Approve** / **Save** never spin waiting on multi-minute polls.
+- **Tighter `Find my key` filtering:** narrowed App Store Connect `Issuer ID` and `Key ID` hints, excluded `*Safe Storage*` Keychain entries, and excluded `AuthKey_SIWA_*` keys from `.p8` matches.
+
 ## 1.7.23 (build 199), 5 Dec 2026
 
 **Fixed**

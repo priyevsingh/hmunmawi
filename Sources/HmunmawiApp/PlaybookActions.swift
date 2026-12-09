@@ -202,6 +202,13 @@ final class PlaybookActionStore {
     static let shared = PlaybookActionStore()
     private(set) var actions: [String: PlaybookAction] = [:]
     private var started: Set<String> = []
+    private var lastRefreshed: Date?
+    nonisolated static let refreshCooldown: TimeInterval = 300
+
+    nonisolated static func refreshDue(last: Date?, now: Date = .now, cooldown: TimeInterval = refreshCooldown) -> Bool {
+        guard let last else { return true }
+        return now.timeIntervalSince(last) >= cooldown
+    }
 
     func action(for id: String) -> PlaybookAction? { actions[id] }
 
@@ -237,7 +244,9 @@ final class PlaybookActionStore {
                                      submitted: false, pr: nil, activity: events)
     }
 
-    func refreshFromHub() async {
+    func refreshFromHub(force: Bool = false) async {
+        guard force || Self.refreshDue(last: lastRefreshed) else { return }
+        lastRefreshed = .now
         guard let result = await PlaybookRunner.status() else {
             downgradeStoreAdvice()
             return

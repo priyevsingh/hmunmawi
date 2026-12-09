@@ -87,8 +87,10 @@ struct ListingDetail: View {
                         Text("Link").gridColumnAlignment(.trailing).foregroundStyle(.secondary)
                         Link(u.absoluteString, destination: u)
                             .font(.callout)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
                             .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
                     row("Link", ListingFields.noPublicPage)
@@ -97,7 +99,7 @@ struct ListingDetail: View {
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.pillProminent) }
         }
         .padding(22)
-        .frame(minWidth: 480, idealWidth: 560)
+        .frame(width: 560)
     }
 
     @ViewBuilder private func row(_ label: String, _ value: String) -> some View {
