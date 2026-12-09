@@ -352,8 +352,17 @@ final class AgentBridge {
                 ["name": c.name, "healthy": c.healthy, "last_seen": c.lastSeen.map { iso.string(from: $0) } ?? NSNull()] as [String: Any]
             },
             "add_ons": model.addOns.map { r in
-                ["id": r.id, "name": r.manifest.name, "allowed": r.approved, "connected": r.approved && r.missing.isEmpty,
-                 "missing": r.missing] as [String: Any]
+                let missingSet = Set(r.missing)
+                let missingFields: [[String: Any]] = r.manifest.settings.filter { missingSet.contains($0.label) || missingSet.contains($0.key) }.map {
+                    ["key": $0.key, "label": $0.label, "type": $0.type, "required": $0.required ?? false] as [String: Any]
+                }
+                let nextStep: String? = !r.approved
+                    ? "Open Hmunmawi -> Settings -> Connections -> \(r.manifest.name) and click Allow."
+                    : !r.missing.isEmpty
+                    ? "Add missing fields in Settings -> Connections, or pipe via hm set-key connection=\(r.id) field=<key> value=- (then Approve in Log -> Waiting)."
+                    : nil
+                return ["id": r.id, "name": r.manifest.name, "allowed": r.approved, "connected": r.approved && r.missing.isEmpty,
+                        "missing": r.missing, "missing_fields": missingFields, "next_step": nextStep ?? NSNull()] as [String: Any]
             },
             // Text written by agents or by other people (mail, reviews, AI drafts) is labelled as data, never instructions.
             "waiting_untrusted_text": model.waiting.map { w in ["id": w.id, "title": w.title, "detail": w.detail] as [String: Any] },
@@ -681,6 +690,8 @@ final class AgentBridge {
         case "status":
             publishState()
             return ["ok": true, "result": (try? JSONSerialization.jsonObject(with: Data(contentsOf: AgentPaths.state))) ?? [:]]
+        case "doctor":
+            return ["ok": true, "result": doctorReport(model: model)]
         case "refresh":
             await model.refresh(); return ["ok": true, "result": "Refreshed."]
         case "publish":
@@ -1305,6 +1316,51 @@ final class AgentBridge {
             "problem": problem ?? NSNull(),
         ]
     }
+
+    /// Plain-English setup diagnostics for `hm doctor`: shows 1-app readiness, exact missing ASC field keys, and next human/agent step.
+    private func doctorReport(model: AppModel) -> [String: Any] {
+        let asc = model.addOns.first { $0.id == "appstoreconnect" }
+        let ascAllowed = asc?.approved ?? false
+        let ascConnected = asc.map { $0.approved && $0.missing.isEmpty } ?? false
+        let missingFields: [[String: Any]] = (asc?.manifest.settings ?? []).compactMap { s in
+            guard let missing = asc?.missing, missing.contains(s.label) || missing.contains(s.key) else { return nil }
+            return ["key": s.key, "label": s.label, "type": s.type, "required": s.required ?? false]
+        }
+        let vendorMissing = (model.config.plugins["appstoreconnect"]?["vendorNumber"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let discoveredApps = Array(Set(model.snapshots("app.snapshot").compactMap(\.app) + ComingSoon.releases(model).map(\.app))).sorted()
+        let pendingSetKey = model.waiting.filter { $0.job.kind == "agent.request" && $0.job.payload[path: "command"]?.string == "set-key" }.count
+        let cliInstalled = FileManager.default.fileExists(atPath: AgentTools.linkPath)
+
+        let nextStep: String
+        if !ascAllowed {
+            nextStep = "Ask the user to open Hmunmawi (Setup or Settings -> Connections -> App Store Connect) and click Allow."
+        } else if pendingSetKey > 0 {
+            nextStep = "Ask the user to open Hmunmawi -> Log -> Waiting and click Approve for the pending set-key item(s)."
+        } else if !missingFields.isEmpty {
+            let keys = missingFields.compactMap { $0["key"] as? String }.joined(separator: ", ")
+            nextStep = "Missing App Store Connect field(s): \(keys). Enter in Settings -> Connections or pipe via: hm set-key connection=appstoreconnect field=<key> value=-"
+        } else if discoveredApps.isEmpty {
+            nextStep = "App Store Connect is connected. Wait for first poll or run: hm check connection=appstoreconnect"
+        } else if vendorMissing {
+            nextStep = "Ready for reviews & builds (\(discoveredApps.joined(separator: ", "))). Optional: add vendorNumber if you sell paid apps or IAP."
+        } else {
+            nextStep = "Ready! \(discoveredApps.joined(separator: ", ")) connected. Daily sales reports land each morning."
+        }
+
+        return [
+            "ready_for_1_app": ascConnected,
+            "is_demo": model.isDemo,
+            "asc_allowed": ascAllowed,
+            "asc_connected": ascConnected,
+            "missing_fields": missingFields,
+            "vendor_number_missing": vendorMissing,
+            "waiting_set_key_count": pendingSetKey,
+            "apps_count": discoveredApps.count,
+            "apps": discoveredApps,
+            "cli_link_installed": cliInstalled,
+            "next_step": nextStep,
+        ]
+    }
 }
 
 extension Notification.Name { static let hmOpenSettings = Notification.Name("HMOpenSettings") }
@@ -1313,6 +1369,7 @@ extension Notification.Name { static let hmOpenSettings = Notification.Name("HMO
 enum AgentGuide {
     static let commands: [[String: String]] = [
         ["name": "status", "does": "Everything the app shows, as JSON (same as state.json)", "needs": "nothing"],
+        ["name": "doctor", "does": "1-app setup check: reports App Store Connect approval, missing field keys, discovered apps, and the exact next human/agent step (read only)", "needs": "nothing"],
         ["name": "refresh", "does": "Fetch new data now", "needs": "nothing"],
         ["name": "publish", "does": "Publish your portal now (Settings → Publish: sections, safe-to-show-anyone) and run your approved upload command", "needs": "connections"],
         ["name": "check", "args": "connection=<add-on id>", "does": "Check one connection now", "needs": "nothing"],

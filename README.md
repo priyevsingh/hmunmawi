@@ -11,13 +11,22 @@
 
 <p align="center">
   <a href="https://github.com/priyevsingh/hmunmawi/releases/latest"><b>Download for Mac</b></a> ·
-  <a href="#get-started-in-10-minutes">Get started</a> ·
+  <a href="docs/QUICKSTART.md">1-App Quickstart</a> ·
+  <a href="docs/AGENT-SETUP.md">For AI agents</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="https://github.com/priyevsingh/hmunmawi/discussions">Discussions</a> ·
-  <a href="AGENTS.md">For AI agents</a> ·
   <a href="docs/WALL-OF-APPS.md">Wall of Apps</a> ·
   <a href="https://github.com/sponsors/priyevsingh">Sponsor</a>
 </p>
+
+> [!TIP]
+> **Only have 1 iOS app?** Start with [docs/QUICKSTART.md](docs/QUICKSTART.md) (5 minutes, App Store Connect key only). Want **Claude Code / Cursor / Codex** to set it up with you? Give your agent [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md). You do **not** need Private Workspace, websites, X, or Python scripts.
+
+```mermaid
+flowchart LR
+    A["1. Just 1 iOS App\nInstall Release .zip + App Store Connect key\n(Vendor Number optional for free apps)"] --> B["2. Optional App Add-Ons\nRevenueCat · Sentry · PostHog · ntfy"]
+    B --> C["3. Optional Studio / Web Mode\nWebsites · Social · Mail · Private Workspace Scripts"]
+```
 
 <p align="center">
   <a href="https://github.com/priyevsingh/hmunmawi/actions/workflows/ci.yml"><img alt="CI: build and tests" src="https://github.com/priyevsingh/hmunmawi/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -148,7 +157,8 @@ everything else is exactly what the app shows.
      and offer codes. Hmunmawi only reads unless you approve a change.
    - Copy the **Issuer ID** and **Key ID**, and download the key file (a small `.p8` file). Apple lets you
      download it only once, so keep it somewhere safe.
-   - Paste both IDs and pick the `.p8` file in Hmunmawi's setup screen (or press **Find my key**).
+   - Paste both IDs and pick the `.p8` file in Hmunmawi's setup screen (or press **Find my key**). Add your **Vendor Number** (top-left of Payments and Financial Reports) for Daily Sales & Payouts — optional for free apps with no Paid Apps agreement.
+   - *(Using an AI agent? Open Settings → Rules → Agents, click **Install** or **Copy MCP setup**, and run `hm doctor`.)*
 3. **Allow the Mac permissions it asks for** (notifications, and only the others you use). It asks once, at
    setup, never in the middle of your day.
 4. **Optional:** add more sources in Settings → Connections (RevenueCat, PostHog, Sentry, Search Console, Bing,
@@ -163,6 +173,8 @@ Hmunmawi updates itself: Hmunmawi → Check for Updates… The update window say
 
 | Guide | What it's for |
 |---|---|
+| [**1-App Quickstart**](docs/QUICKSTART.md) | 5-minute setup guide for an indie developer with one iOS/macOS app (no scripts or websites needed) |
+| [**AI Agent Setup**](docs/AGENT-SETUP.md) | Give this to Claude Code, Cursor, or Codex to install, run `hm doctor`, and connect your app |
 | [**The full guide**](docs/GUIDE.md) | Every page, card, setting and connection, with pictures from a real Mac |
 | [Set up X](docs/X-SETUP.md) | Your X numbers and glance, drafts at your best hours, reply ideas, and unfollows by hand or automatic, with or without Grok Bot (also for your agent) |
 | [GitHub Discussions](https://github.com/priyevsingh/hmunmawi/discussions) | Q&A & Setup Help, Add-ons, Scripts & MCP, Wall of Apps / Show & Tell, and Ideas & Feature Requests |

@@ -466,14 +466,22 @@ private struct ConnectionsForm: View {
     @MainActor static var lastAddOnsRead = Date.distantPast
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("HMShowMoreConnections") private var showMore = false
+
+    private static let primaryGroupTitles: Set<String> = ["Your apps", "Alerts", "Other add-ons"]
 
     var body: some View {
+        let extraGroups = Self.groups.filter { !Self.primaryGroupTitles.contains($0.title) }
+        let hasSecondaryApproved = model.addOns.contains {
+            !["appstoreconnect", "revenuecat", "sentry", "posthog", "imessage", "ntfy"].contains($0.id) && $0.approved
+        }
+        let expandMore = showMore || hasSecondaryApproved
         Form {
             if model.addOns.isEmpty {
                 ContentUnavailableView("No Connections", systemImage: "puzzlepiece.extension")
             }
-            // Grouped by what they're for, so a new user finds the right one quickly.
-            ForEach(Self.groups, id: \.title) { group in
+            // Essential iOS app & alert connections first, so a 1-app dev sees what matters without 13 unapproved warnings.
+            ForEach(Self.groups.filter { Self.primaryGroupTitles.contains($0.title) }, id: \.title) { group in
                 let rows = model.addOns.filter { group.ids.contains($0.id) || (group.ids.isEmpty && !Self.known.contains($0.id)) }
                 if !rows.isEmpty {
                     Section {} header: {
@@ -486,7 +494,34 @@ private struct ConnectionsForm: View {
                     ForEach(rows) { row in AddOnSection(row: row, model: model) }
                 }
             }
-            MailSourceSection(permissions: Permissions.shared, model: model)
+            Section {
+                Toggle("Show website, social, mail & Mac script connections", isOn: Binding(
+                    get: { expandMore },
+                    set: { showMore = $0 }
+                ))
+                .disabled(hasSecondaryApproved)
+            } footer: {
+                Text(hasSecondaryApproved
+                     ? "Shown because one or more website, social or script connections are allowed."
+                     : "Optional: Search Console, Bing, Cloudflare, Vercel, YouTube, X, Outreach mail and Mac scripts.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if expandMore {
+                ForEach(extraGroups, id: \.title) { group in
+                    let rows = model.addOns.filter { group.ids.contains($0.id) }
+                    if !rows.isEmpty {
+                        Section {} header: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(group.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
+                                Text(group.why).font(.callout).foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 8)
+                        }
+                        ForEach(rows) { row in AddOnSection(row: row, model: model) }
+                    }
+                }
+                MailSourceSection(permissions: Permissions.shared, model: model)
+            }
             Section {} footer: {
                 Label("Keys are stored in your Keychain. Add-ons never see them.", systemImage: "lock.fill")
                     .font(.footnote).foregroundStyle(.secondary)

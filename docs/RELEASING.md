@@ -74,14 +74,11 @@ the last 48 hours. Fix-only patches stay on the Releases tab and the Sparkle fee
 `--no-announce` to override. If the Discussions lookup fails, the release is still published and the Announcement
 is skipped. The decision is made by `scripts/release-announce.py` (see `Tests/test_release_announce.py`).
 
-**Release notes, one source.** `Resources/WhatsNew.json` holds the user-facing notes, newest first (1-3 short items
-per version, each with an optional button: `settings:<pane>` or `page:<today|apps|log|automations>`). `release.sh`
-stops before building when the version has none; after notarizing it writes them with `scripts/release-notes.py html`
-next to the zip, `generate_appcast --embed-release-notes` puts them in the feed item's `<description>` (this version
-and the four before it, so someone who skipped updates still reads what changed), and `release-notes.py check` stops
-the release if the feed item ends up without notes. The app bundles the same file for Today's one-time **What's new**
-card (`WhatsNewCard`, `WhatsNew` in HmunmawiCore); `WhatsNewFileTests` fails when the current version has no entry.
-CHANGELOG.md stays the developers' record.
+**Release notes, two layers (layman first, technical below).**
+- `Resources/WhatsNew.json` holds the short in-app / Sparkle updater notes, newest first (`1`-`3` plain-English items per version, each with an optional button: `settings:<pane>` or `page:<today|apps|log|automations>`). `release.sh` stops before building when empty, `release-notes.py` embeds them in `appcast.xml`, and `WhatsNewFileTests` checks them on every PR.
+- `CHANGELOG.md` feeds **GitHub Releases** (`scripts/publish-release.sh` -> `gh release create`). Every new release section in `CHANGELOG.md` must include **both**:
+  1. **`**In plain English**`**: `1`-`3` short bullets written for any indie maker (no Swift class/method/file names), explaining the real-world outcome and matching `WhatsNew.json`.
+  2. **`**Added**` / `**Fixed**`**: exact developer/technical notes underneath (keep the `**Added**` heading format intact so `scripts/release-announce.py` detects feature patches vs fix-only patches automatically).
 
 ### The release gate, as a picture
 

@@ -257,7 +257,7 @@ final class Routines {
         add("weekly-digest", "Weekly digest", .weeklyDigest, at: "09:00", catchUp: 16 * 60,
             detail: "The week's numbers, at the day and hour set in Settings → General.", on: true)
         add("site-watch", "Watch your website", .siteWatch, every: "30 min", params: ["url": ""], catchUp: 30,
-            detail: "Checks your site every 30 minutes; tells you when it's down twice in a row, and when it's back.", on: freshInstall)
+            detail: "Checks your site every 30 minutes; tells you when it's down twice in a row, and when it's back.", on: false)
         add("offer-expiry", "Offer codes about to expire", .offerExpiry, at: "09:00", params: ["days": "30,7,1"], catchUp: 12 * 60,
             detail: "Tells you 30, 7 and 1 day before an App Store offer code expires.", on: freshInstall)
         }
@@ -279,7 +279,7 @@ final class Routines {
         // Phase 3: drafts from a bank, and follow-up reminders.
         if done < 3 {
         add("post-drafts", "Post drafts", .postDrafts, every: "60 min", params: ["bank": "posts", "per_day": "3", "gap": "3", "max": "280", "cap": "2"],
-            catchUp: 60, detail: "Up to 3 post drafts a day, 3 hours apart, from your bank (AI writes more when it runs low). You post them yourself.", on: freshInstall)
+            catchUp: 60, detail: "Up to 3 post drafts a day, 3 hours apart, from your bank (AI writes more when it runs low). You post them yourself.", on: false)
         add("follow-ups", "Follow-up reminders", .followUps, at: "09:30", catchUp: 6 * 60,
             detail: "Each morning: which outreach follow-ups are due (one per outlet).", on: freshInstall)
         }
@@ -297,7 +297,7 @@ final class Routines {
         // v6: outreach replies. Only suggests (each change waits for your tap), so nothing runs twice beside another tool.
         if done < 6 {
         add("outreach-replies", "Outreach replies", .outreachReplies, every: "30 min", catchUp: 30,
-            detail: "Every 30 minutes: mail that answers your pitches and listings, bounces, auto-replies and follow-ups you sent, as suggestions you apply with one tap.", on: freshInstall)
+            detail: "Every 30 minutes: mail that answers your pitches and listings, bounces, auto-replies and follow-ups you sent, as suggestions you apply with one tap.", on: false)
         }
         MyRoutines.write(list)
         d.set(true, forKey: "HMRoutinesSeeded")

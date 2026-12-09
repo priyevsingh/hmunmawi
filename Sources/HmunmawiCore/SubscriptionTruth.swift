@@ -241,14 +241,23 @@ public struct ReleaseReport: Sendable, Equatable {
         guard let live = DayNumber.of(liveDay), let newest = newestDay.flatMap(DayNumber.of), newest >= live + 6 else { return nil }
         let before = (live - 7)...(live - 1), after = live...(live + 6)
         func rows(_ list: [StoredEvent], _ kind: String, _ days: ClosedRange<Int>) -> [JSONValue] {
-            list.filter { $0.kind == kind }.compactMap { e in
-                e.payload[path: "day"]?.string.flatMap(DayNumber.of).map { days.contains($0) ? e.payload : nil } ?? nil
+            // Keep only the newest event per day: add-ons like Sentry rewrite recent days with a versioned dedupeKey
+            // (-vYYYY-MM-DD) as late sessions arrive, so summing duplicates inflates sessions and crashes 2-3x.
+            var byDay: [Int: StoredEvent] = [:]
+            for e in list where e.kind == kind {
+                guard let d = e.payload[path: "day"]?.string.flatMap(DayNumber.of), days.contains(d) else { continue }
+                if let prev = byDay[d] {
+                    if (e.occurredAt, e.id) > (prev.occurredAt, prev.id) { byDay[d] = e }
+                } else {
+                    byDay[d] = e
+                }
             }
+            return byDay.values.map(\.payload)
         }
         func total(_ list: [JSONValue], _ field: String) -> Double { list.reduce(0) { $0 + ($1[path: field]?.number ?? 0) } }
         var measures: [Measure] = []
 
-        // Crash-free sessions.
+        // Crash-free sessions (app-wide Sentry daily series).
         let cb = rows(crash, "crash.daily", before), ca = rows(crash, "crash.daily", after)
         let sb = total(cb, "sessions"), sa = total(ca, "sessions")
         if sb > 0 || sa > 0 {
@@ -257,7 +266,7 @@ public struct ReleaseReport: Sendable, Equatable {
             let call: Call = sb < 20 || sa < 20 ? .tooFew
                 : ra < rb - 0.5 && total(ca, "crashed") >= 2 ? .worse : ra > rb + 0.5 ? .better : .same
             measures.append(Measure(name: "Crash-free sessions", before: pct(rb), after: pct(ra), call: call,
-                                    note: call == .tooFew ? "only \(Int(sb)) and \(Int(sa)) sessions" : "\(Int(sa)) sessions since"))
+                                    note: call == .tooFew ? "only \(Int(sb)) and \(Int(sa)) sessions (app-wide)" : "\(Int(sa)) sessions since (app-wide)"))
         }
 
         // Downloads, and how many of them started paying or a trial.

@@ -5,15 +5,16 @@ Run `hm guide` for the version that matches your copy. The MCP server (`hm mcp`)
 tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`.
 
 ## How to use it
-- Read `state.json` in the app's agent folder first (or run `hm status`, which returns the same). It is current whenever the app runs.
-- Act with the `hm` command (`hm help`), or the MCP server (`hm mcp`, stdio).
-- Every request is logged in the app's Log as coming from you (pass `--agent "<your name>"`).
-- Give a short `--reason`: the owner sees it when an action waits for their OK.
+- **Install `hm` / MCP in 1 click:** open Hmunmawi -> **Settings -> Rules -> Agents** and click **Install** (`~/.local/bin/hm`) or **Copy MCP setup** (`hm mcp`). If `~/.local/bin` is not on your shell `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` or call `/Applications/Hmunmawi.app/Contents/Helpers/hm`.
+- Run `hm doctor` first during setup to see exact `missing_fields` keys and human-click prompts; run `hm status` (or read `state.json` in `~/Library/Application Support/Hmunmawi/agent/`) for live app state.
+- Pass secrets on stdin via redirection (`hm set-key connection=appstoreconnect field=privateKey value=- < ~/Downloads/AuthKey_ABC.p8`), never in arguments or chat; then click **Approve** in **Log -> Waiting**.
+- Every request is logged in the app's Log as coming from you (pass `--agent "<your name>"`) with an optional `--reason`.
 
 ## Commands
 | Command | Arguments | Does | Permission |
 |---|---|---|---|
 | `status` |  | Everything the app shows, as JSON (same as state.json) | nothing |
+| `doctor` |  | 1-app setup check: reports App Store Connect approval, missing field keys, discovered apps, and the exact next human/agent step | nothing |
 | `refresh` |  | Fetch new data now | nothing |
 | `publish` |  | Publish your portal now (Settings → Publish: sections, safe-to-show-anyone) and run your approved upload command | connections |
 | `check` | connection=<add-on id> | Check one connection now | nothing |

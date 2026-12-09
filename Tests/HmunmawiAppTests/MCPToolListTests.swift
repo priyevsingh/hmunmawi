@@ -25,6 +25,6 @@ import Testing
         for c in Set(guide).subtracting(viaKeysOnly) {
             #expect(read.contains(c) || change.contains(c) || act.contains(c), "\(c) has no MCP tool")
         }
-        #expect(change.contains("plan-remove") && read.contains("mail-status") && read.contains("wall-plan"))
+        #expect(change.contains("plan-remove") && read.contains("mail-status") && read.contains("wall-plan") && read.contains("doctor"))
     }
 }

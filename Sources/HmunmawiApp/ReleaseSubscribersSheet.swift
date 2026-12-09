@@ -629,7 +629,7 @@ struct ReleaseSubscribersSheet: View {
         )
         let version = subscribers.liveVersion(app: targetApp, model: model) ?? "1.0"
         let appID = subscribers.resolveAppID(app: targetApp, model: model)
-        let appStoreURL = appID.map { "https://apps.apple.com/app/id\($0)" } ?? "https://escapethematrix.app"
+        let appStoreURL = appID.map { "https://apps.apple.com/app/id\($0)" } ?? "https://apps.apple.com"
         let rendered = ReleaseNotifyTemplate.render(
             app: targetApp,
             version: version,

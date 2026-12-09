@@ -53,7 +53,7 @@ Nothing else is sent anywhere. Add-ons can only reach the hosts listed in their 
 
 ## Files Hmunmawi reads outside its own folder
 
-Only with your permission, which you give once during setup (or later in Settings → Permissions). The app re-checks status without presenting a system box, and a job that still needs a grant waits instead of asking mid-run.
+Only with your permission, which is optional during setup (only needed if you want **Find my key** to scan Downloads/Documents automatically, or later in Settings → Permissions). The app re-checks status without presenting a system box, and a job that still needs a grant waits instead of asking mid-run.
 
 
 - **Find my key** (only when you press it): your Keychain entries whose name mentions the service, `.env` and `config.toml` files in folders you add with "Also look in a folder…", `~/.config` and your home folder, and `AuthKey_*.p8` files in Downloads, Documents, Desktop and iCloud Drive (plus Vercel/GitHub tokens from local Vercel CLI config or `gh` CLI when requested). It does not look in any project folders unless you add them. Values are never shown, only where they were found. When you pick a file, Hmunmawi stores only that file path and field name in `secret-sources.json` (never the secret) so it can re-import after a rebuild.

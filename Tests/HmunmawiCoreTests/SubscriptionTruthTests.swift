@@ -140,6 +140,28 @@ import Testing
         #expect(r.measures.first { $0.name == "Downloads a day" }?.judged == false)
     }
 
+    @Test func releaseReportDeduplicatesRevisedCrashDays() {
+        let live = DayNumber.of("2026-12-02")!
+        var crash: [StoredEvent] = []
+        for d in (live - 7)..<(live + 7) {
+            let s = day(d)
+            // Simulate Sentry rewriting recent days with later occurredAt timestamps: must keep newest per day, never 3x.
+            for rev in 0..<3 {
+                let at = Millis(d) * 86_400_000 + Int64(rev) * 3_600_000
+                let crashed = (d == live + 1) ? 2 : 0
+                let sessions = (d == live + 1 && rev == 2) ? 100 : 80
+                crash.append(StoredEvent(id: Int64(d * 10 + rev), source: "sentry", kind: "crash.daily", app: "A",
+                                         payload: .object(["day": .string(s), "sessions": .number(Double(sessions)), "crashed": .number(Double(crashed))]),
+                                         occurredAt: at))
+            }
+        }
+        let r = ReleaseReport.make(app: "A", version: "4.2.2", liveDay: day(live), newestDay: day(live + 6),
+                                   crash: crash, daily: [], subs: [], snapshots: [])!
+        let m = r.measures.first { $0.name == "Crash-free sessions" }!
+        // Unique 7-day sessions: 6 * 80 + 100 = 580 (not 3x); note labels app-wide clearly.
+        #expect(m.note == "580 sessions since (app-wide)")
+    }
+
     @Test func releaseReportReadsNewRatingsStars() {
         let live = DayNumber.of("2026-10-20")!
         let snap = { (d: Int, r: Double, n: Double) in

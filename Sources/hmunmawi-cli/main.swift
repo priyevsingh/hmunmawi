@@ -79,7 +79,7 @@ func printJSON(_ obj: Any) {
 
 // MARK: MCP (stdio, JSON-RPC 2.0). Works with stateless (2026-07-28) and older clients that still initialize.
 
-let readCommands: Set<String> = ["status", "review-list", "quota-list", "data-read", "release-timeline", "routine-list", "bank-list", "outreach-list", "change-list", "metric-list", "usage", "ai-pause-status", "ai-pause-check", "promo-status", "shield", "bot-setup", "services", "links-dead", "lint-text", "outreach-check", "python-check", "plan-list", "extras", "mail-status", "wall-plan", "subscribers-list", "deals-list", "deals-links"]
+let readCommands: Set<String> = ["status", "doctor", "review-list", "quota-list", "data-read", "release-timeline", "routine-list", "bank-list", "outreach-list", "change-list", "metric-list", "usage", "ai-pause-status", "ai-pause-check", "promo-status", "shield", "bot-setup", "services", "links-dead", "lint-text", "outreach-check", "python-check", "plan-list", "extras", "mail-status", "wall-plan", "subscribers-list", "deals-list", "deals-links"]
 /// Commands that remove or undo something: they only run through hm_change, so a client can show them as destructive.
 let changeCommands: Set<String> = ["remove-connection", "routine-remove", "change-remove", "promo-undo", "plan-remove", "subscribers-remove"]
 /// Everyday commands that add or run things (hm_act). Listed so the tool's description names every one.
@@ -219,10 +219,12 @@ case "help", "-h", "--help":
     print("""
     hm: the agent door to the Hmunmawi Mac app
       hm status                     everything the app shows (JSON)
+      hm doctor                     check setup, missing keys, and next step
       hm guide                      the full guide for agents
       hm <command> key=value …      e.g. hm check connection=x
       hm mcp                        MCP server over stdio
     Options: --agent "<name>" --reason "<why>"
+    Tip: Secrets go via stdin: hm set-key connection=appstoreconnect field=privateKey value=- < Key.p8
     """)
 case "guide": print(readText(guideURL) ?? "Open the Hmunmawi app once to create the guide.")
 case "mcp": mcp(agent: agent == "an agent" ? "MCP client" : agent)

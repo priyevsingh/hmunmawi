@@ -99,22 +99,33 @@ struct AppsPager: View {
                 }
                 .padding(.top, 40)
             }
-            HStack(spacing: 10) {
-                ForEach(apps) { app in
-                    Button { withAnimation(.smooth) { current = app.app } } label: {
-                        HStack(spacing: 8) {
-                            AppIcon(app: app.app, size: 22)
-                            Text(app.app ?? "").font(.callout.weight(current == app.app ? .semibold : .regular))
+            if apps.count > 1 || model.isDemo {
+                HStack(spacing: 10) {
+                    if apps.count > 1 {
+                        ForEach(apps) { app in
+                            Button { withAnimation(.smooth) { current = app.app } } label: {
+                                HStack(spacing: 8) {
+                                    AppIcon(app: app.app, size: 22)
+                                    Text(app.app ?? "").font(.callout.weight(current == app.app ? .semibold : .regular))
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(current == app.app ? Color.primary.opacity(0.10) : .clear, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(current == app.app ? Color.primary.opacity(0.10) : .clear, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    if model.isDemo {
+                        Label("Sample data", systemImage: "sparkles")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
+                    Spacer()
                 }
-                Spacer()
+                .frame(maxWidth: .infinity)   // fills the window (no fixed column)
+                .padding(.horizontal, 28).padding(.top, 16)
             }
-            .frame(maxWidth: .infinity)   // fills the window (no fixed column)
-            .padding(.horizontal, 28).padding(.top, 16)
             ReviewsInboxBanner(model: model).padding(.horizontal, 28)
             // Apps not on the App Store yet have no page of their own, so their launch track sits above.
             let paged = Set(apps.compactMap(\.app))
