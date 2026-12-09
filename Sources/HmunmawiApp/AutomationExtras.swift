@@ -321,8 +321,10 @@ private struct ItemDetail: View {
                 }
                 .confirmationDialog("Run \(item.title) now?", isPresented: $confirmRun) {
                     Button("Run now") {
-                        result = JobControl.runNow(label)
-                        Task { await model.recordJobAction("run", label: label) }
+                        Task {
+                            result = await JobControl.runNow(label)
+                            await model.recordJobAction("run", label: label)
+                        }
                     }
                 }
             }

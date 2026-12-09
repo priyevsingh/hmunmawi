@@ -129,7 +129,6 @@ struct FrontPage: View {
         let shown = (UserDefaults.standard.dictionary(forKey: "HMStoryShown") as? [String: String]) ?? [:]
         let todays = model.isDemo ? StoryCards.pick(model.findings).first
             : StoryCards.today(model.findings, shown: shown, today: Date.now.localDay)
-        if let t = todays, !model.isDemo { DispatchQueue.main.async { StoryCards.noteShown(t, today: Date.now.localDay) } }
         let second = todays.map { f in
             let lead = f.lane == .win ? Quips.pick(["Not to brag, but", "Pop the confetti:", "Brag-worthy:"])
                 : f.lane == .worry ? Quips.pick(["Plot twist:", "Ahem:", "Heads-up, captain:"]) : Quips.pick(["Fun fact:", "Meanwhile:"])
@@ -157,6 +156,9 @@ struct FrontPage: View {
                 Kit.glow(second, tint: todays?.lane == .worry ? Brand.caution : mood).font(.title2)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .task(id: (!model.isDemo ? todays?.id : nil) ?? "") {
+            if let t = todays, !model.isDemo { StoryCards.noteShown(t, today: Date.now.localDay) }
         }
     }
 }
@@ -322,6 +324,7 @@ struct StoryColumn<Detail: View>: View {
     let trend: [(Date, Double)]
     let trendLabel: String
     let footer: String?
+    var info: String? = nil
     @ViewBuilder let detail: Detail
     @Environment(DetailPresenter.self) private var presenter: DetailPresenter?
     @State private var box = FrameBox()
@@ -341,7 +344,12 @@ struct StoryColumn<Detail: View>: View {
                     Text(trendLabel).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if let footer { Text(footer).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if footer != nil || info != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let footer { Text(footer).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    if let info { InfoTip(info) }
+                }
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -422,23 +430,26 @@ private struct MoneyStory: View {
         // The newest count: Apple's subscription report (MRR's) when it's there, so this matches the MRR line below.
         let subs = model.mrr?.total.latest.map { Double($0.active) } ?? facts.subscribers.last?.1 ?? 0
         StoryColumn(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money,
-                    sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true)) (before Apple's cut, refunds taken off)\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
+                    sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true))\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
                                          : (subs == 1 ? "1 person pays for your apps right now." : subs > 0 ? "\(Int(safe: subs)) people pay for your apps right now." : "No paying subscribers yet."),
                     // Nothing earned and no report yet: no giant 0, the sentence says it.
                     number: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
                         ? RollingNumber(key: MoneyWindow.rollingKey(won, code: code), value: proceeds.rounded(),
                                         format: { Money.text($0, code, decimals: 0) }, tint: Brand.Category.money,
                                         deltaLabel: windowName) : nil,
-                    trend: facts.subscribers, trendLabel: "Bars: people paying each day (4 weeks)",
+                    trend: facts.subscribers, trendLabel: "Paying subscribers (4 weeks)",
                     footer: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
                         ? (stale ? "Not up to date: Apple's newest daily report is \(asOf ?? "old"). " : "")
-                            + "Big number: your earnings \(windowPhrase)\(won.liveApplied ? "" : (asOf.map { ", \($0)" } ?? "")), net after Apple's cut (proceeds)."
+                            + "Net proceeds \(windowPhrase)\(won.liveApplied ? "" : (asOf.map { " (\( $0 ))" } ?? ""))."
                             + (liveLabel.map { " " + $0 } ?? "")
-                            + (won.partial ? " Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted and not in this number.") : "")
+                            + (won.partial ? " Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted.") : "")
                             + (MoneyWindow.estimateNote(won.estimated, when: "the latest rate when it was read").map { " \($0)." } ?? "")
                             + (converted != nil ? Money.shared.ratesAgeNote.map { " Converted with \($0)." } ?? "" : "")
                             + MRRSummary.footer(model.mrr, notes: mrrNotes)
-                        : "Your earnings show here once App Store Connect is connected.") {
+                        : "Your earnings show here once App Store Connect is connected.",
+                    info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
+                        ? "Gross revenue is what customers paid before Apple's cut (refunds deducted). The big number is your net proceeds after Apple's cut."
+                        : nil) {
             CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money)
             MoneySummary(model: model)
             PurchasesCard(model: model)
@@ -474,8 +485,9 @@ private struct ReachStory: View {
                                : fastest.map { "\($0.0) is growing fastest: \(Int(($0.1 * 100).rounded()))% of its month came this week." }
                                ?? "How people found you this month.",
                            number: anyReach ? RollingNumber(key: "reach.seen", value: seen, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) : nil,
-                           trend: downloads, trendLabel: "Bars: first-time App Store downloads a day (all apps)",
-                           footer: anyReach ? "Big number: times you were seen on Google, YouTube and Bing in 28 days." : nil) {
+                           trend: downloads, trendLabel: "First-time downloads a day (all apps)",
+                           footer: anyReach ? "Google, YouTube & Bing (28 days)" : nil,
+                           info: anyReach ? "Total impressions across Google, YouTube, and Bing in the last 28 days." : nil) {
             CardHeader(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web)
             GrowthPage(model: model)
             CustomSections(model: model, page: "overview")
@@ -499,7 +511,7 @@ private struct HealthStory: View {
                         : model.truth.dot == .good || (model.isDemo && problems.isEmpty) ? "Everything is running fine." : problems.isEmpty ? model.truth.sentence : problemLine(problems),
                     number: trend.last.map { RollingNumber(key: "health.crashfree", value: ($0.1 * 10).rounded() / 10,
                                                            format: { String(format: "%.1f%%", $0) }, tint: Brand.Category.users) },
-                    trend: trend, trendLabel: "Bars: crash-free sessions (Sentry), lowest app each day",
+                    trend: trend, trendLabel: "Crash-free sessions (lowest app/day)",
                     footer: footer(problems: trend.last != nil ? problems : [], releases: Array(releases))) {
             CardHeader(symbol: "heart.text.square.fill", title: "Health", tint: Brand.Category.users)
             HealthList(model: model).padding(20).contentCard(cornerRadius: 22)

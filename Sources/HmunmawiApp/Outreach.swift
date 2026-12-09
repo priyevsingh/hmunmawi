@@ -96,12 +96,24 @@ enum Outreach {
 
     // MARK: The list
 
+    private static let itemsLock = NSLock()
+    private nonisolated(unsafe) static var cachedItems: (path: String, mtime: Date?, items: [OItem])?
+
     static func items() -> [OItem] {
         if let file {
+            let attrs = try? FileManager.default.attributesOfItem(atPath: file)
+            let mtime = attrs?[.modificationDate] as? Date
+            itemsLock.lock()
+            if let hit = cachedItems, hit.path == file, hit.mtime == mtime {
+                itemsLock.unlock()
+                return hit.items
+            }
+            itemsLock.unlock()
+
             guard let d = try? Data(contentsOf: URL(filePath: file)), d.count < 5_000_000,
                   let root = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let entries = root["entries"] as? [[String: Any]] else { return [] }
-            return entries.compactMap { e in
+            let parsed: [OItem] = entries.compactMap { e in
                 guard let outlet = e["outlet"] as? String else { return nil }
                 let notes = e["notes"] as? String ?? ""
                 let followed = notes.range(of: #"Followed up (\d{4}-\d{2}-\d{2})"#, options: .regularExpression).map { String(notes[$0].suffix(10)) }
@@ -112,6 +124,10 @@ enum Outreach {
                              url: e["url"] as? String, contact: e["contact"] as? String, subject: e["subject"] as? String,
                              notes: e["notes"] as? String, source: e["source"] as? String, updated: e["updated"] as? String)
             }
+            itemsLock.lock()
+            cachedItems = (file, mtime, parsed)
+            itemsLock.unlock()
+            return parsed
         }
         return Outreachfile.read().map { e in
             OItem(id: "\(e.outlet)|\(e.app)|\(e.type)", outlet: e.outlet, app: e.app, type: e.type, status: e.status, date: e.date,

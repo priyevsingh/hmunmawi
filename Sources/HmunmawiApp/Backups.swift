@@ -338,6 +338,7 @@ final class Backups {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
+        p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         try p.run(); p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw WireError("tool_failed", "\(URL(fileURLWithPath: tool).lastPathComponent) failed") }

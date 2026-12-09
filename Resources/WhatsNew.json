@@ -2,6 +2,49 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.7.27",
+      "items": [
+        {
+          "title": "Search Health visible on Today at launch",
+          "detail": "Search Health now loads its report as soon as the app starts and keeps its background refresh running even when no website report is loaded yet.",
+          "action": "page:today"
+        }
+      ]
+    },
+    {
+      "version": "1.7.26",
+      "items": [
+        {
+          "title": "Clearer Search Health statuses and safer Safari tabs",
+          "detail": "Search Health now keeps still-open or waiting fixes amber instead of green, shows fix timestamps, and tracks opened Safari tabs by window name even across sign-in redirects.",
+          "action": "page:today"
+        }
+      ]
+    },
+    {
+      "version": "1.7.25",
+      "items": [
+        {
+          "title": "Self-healing App Store webhooks after Mac wake",
+          "detail": "Tokens now tolerate Mac clock skew on wake, transient webhook check errors retry once after settling, failed deliveries auto-sync once a day with a clear status label in Health, and recoveries are logged in your audit trail.",
+          "action": "page:today"
+        },
+        {
+          "title": "Faster Today opening, lighter idle CPU, and 1-click Menu Bar Approve",
+          "detail": "You can now approve waiting items straight from the Menu Bar panel. FrontPage cards are cleaner with details tucked behind info buttons, row animations and the opening title run smoothly with much less background work."
+        }
+      ]
+    },
+    {
+      "version": "1.7.24",
+      "items": [
+        {
+          "title": "Faster tabs, cleaner sheets, and smoother setup",
+          "detail": "Added two-finger horizontal trackpad swipe between tabs, cached outreach list reads, bounded scrolling for expanded Listings and Follow-ups, Escape to close Settings, clearer Next steps actions, and tighter Find my key matching for App Store Connect."
+        }
+      ]
+    },
+    {
       "version": "1.7.23",
       "items": [
         {

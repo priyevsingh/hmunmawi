@@ -203,13 +203,14 @@ private struct Arrival: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let delay = Double(min(index, 8)) * 0.06
         content
             .opacity(shown || reduceMotion ? 1 : 0)
             .offset(y: shown || reduceMotion ? 0 : 6)
-            .task {
+            .onAppear {
                 guard !shown else { return }
-                try? await Task.sleep(for: .milliseconds(60 * min(index, 8)))
-                withAnimation(.smooth(duration: 0.35)) { shown = true }
+                if reduceMotion { shown = true; return }
+                withAnimation(.smooth(duration: 0.35).delay(delay)) { shown = true }
             }
     }
 }
@@ -218,13 +219,14 @@ private struct Arrival: ViewModifier {
 private struct ArrivalBounce: ViewModifier {
     let index: Int
     @State private var bounced = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .symbolEffect(.bounce.up, options: .nonRepeating, value: bounced)
             .task {
-                guard !bounced else { return }
-                try? await Task.sleep(for: .milliseconds(60 * min(index, 8) + 250))
+                guard !bounced, !reduceMotion else { return }
+                try? await Task.sleep(for: .milliseconds(60 * min(index, 8) + 200))
                 bounced = true
             }
     }

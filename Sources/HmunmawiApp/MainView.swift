@@ -1,6 +1,58 @@
 import HmunmawiCore
 import SwiftUI
 
+/// Detects two-finger horizontal trackpad swipes to switch tabs smoothly.
+private struct TrackpadSwipeHandler: NSViewRepresentable {
+    let onSwipe: (Int) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.install(on: view, onSwipe: onSwipe)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onSwipe = onSwipe
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor
+    final class Coordinator {
+        var onSwipe: ((Int) -> Void)?
+        private var monitor: Any?
+        private var accumX: CGFloat = 0
+        private var triggered = false
+
+        func install(on view: NSView, onSwipe: @escaping (Int) -> Void) {
+            self.onSwipe = onSwipe
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak view] event in
+                guard let self, let view, event.window === view.window else { return event }
+                if event.phase == .began {
+                    self.accumX = 0
+                    self.triggered = false
+                }
+                guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.4 else { return event }
+                self.accumX += event.scrollingDeltaX
+                if !self.triggered, abs(self.accumX) > 70 {
+                    self.triggered = true
+                    self.onSwipe?(self.accumX < 0 ? 1 : -1)
+                }
+                if event.phase == .ended || event.phase == .cancelled {
+                    self.accumX = 0
+                    self.triggered = false
+                }
+                return event
+            }
+        }
+
+        isolated deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+    }
+}
+
 enum Page: String, CaseIterable, Identifiable {
     case today = "Today"
     case apps = "Apps"
@@ -88,6 +140,13 @@ struct MainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(TrackpadSwipeHandler { direction in
+                let all = Page.allCases
+                guard let idx = all.firstIndex(of: page) else { return }
+                let next = idx + direction
+                guard all.indices.contains(next) else { return }
+                page = all[next]
+            })
             // One button look across every page and the sheets they open: a button that doesn't pick its own
             // style is a pill (toolbar buttons sit outside this, so they keep the system look).
             .buttonStyle(.pill)
