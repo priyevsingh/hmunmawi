@@ -57,6 +57,7 @@ The Safari route writes **the same file shapes** Grok Bot does, so both routes g
 - Opens one **background tab** in Safari's front window, runs a read-only script in it every 2 s until the page
   answers (up to ~30 s), then closes **only that tab**. Needs Safari → Develop → *Allow JavaScript from Apple Events*
   and the Automation permission for Safari (checked first, never prompted mid-run).
+- **X is opened as rarely as possible** (an account that is visited too often can be flagged). The app's own read runs at most every 6 h, and not at all when another reader (a bot or the Mac job) already refreshed your X file in the last 6 h; a failed read waits the full 6 h before trying again; each read opens two pages, one tab at a time, closed straight after. The Mac job (`x_native_read.py`) keeps 90 min between tries and stays off for 6 h after two failures in a row. Reply ideas and the unfollow list read once a day.
 - Only `https://x.com/` URLs with URL-safe characters are opened (search queries are percent-encoded).
 - Since X's page redesign (Dec 2026) there is no in-page data store to read (no `#react-root`, no `data-testid`). The script
   reads what the page **drew**: each post's engagement row (for example "8 replies, 1 repost, 590 views"), its text and

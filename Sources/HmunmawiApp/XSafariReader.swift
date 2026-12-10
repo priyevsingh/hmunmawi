@@ -28,6 +28,12 @@ final class XSafariReader {
     func readIfDue(force: Bool = false) async -> String? {
         guard enabled, !busy, let h = XNative.validHandle(handle) else { return nil }
         if !force, let l = lastRun, Date.now.timeIntervalSince(l) < 6 * 3600 { return nil }
+        // Opening X as rarely as possible keeps the account calm: when another reader (a bot or the Mac job) already
+        // refreshed the X file you use within these 6 hours, this one does not open X as well. "Read now" always reads.
+        if !force, let other = Self.freshOtherFile(path: XFileFeed.shared.path, ownFile: Self.file.path) {
+            note = "Another reader updated your X file \(other.formatted(.relative(presentation: .named))), so Hmunmawi didn't open X."
+            return nil
+        }
         if let wait = Permissions.shared.deferIfNeeded([.safari]) { note = wait; return wait }
         busy = true; defer { busy = false }
         UserDefaults.standard.set(Date.now, forKey: Self.lastKey)
@@ -65,6 +71,14 @@ final class XSafariReader {
         let week = (doc["posts"] as? [Any])?.count ?? 0
         note = "Read @\(h): \(week) posts in 7 days, \(c.followers.map { "\($0) followers" } ?? "followers unknown")."
         return note
+    }
+
+    /// When a different X file than this reader's own was written less than 6 hours ago; nil otherwise.
+    nonisolated static func freshOtherFile(path: String, ownFile: String, now: Date = .now) -> Date? {
+        guard !path.isEmpty, path != ownFile,
+              let m = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date,
+              now.timeIntervalSince(m) < 6 * 3600 else { return nil }
+        return m
     }
 
     /// Opens `url` in a new background tab of Safari's front window, polls the page with `js` until it answers with
