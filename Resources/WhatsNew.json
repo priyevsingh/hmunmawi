@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.8.2",
+      "items": [
+        {
+          "title": "X unfollows, your way",
+          "detail": "Choose who it unfollows (people who don't follow you back, or a number at random), how many a day and who it never touches. It never turns itself on and asks every time you switch it on.",
+          "action": "settings:jobs"
+        },
+        {
+          "title": "See exactly what it did",
+          "detail": "A list shows who was unfollowed, who is next, who was skipped and why, and your Keep list. The status says Running, Paused, Held or Complete.",
+          "action": "settings:jobs"
+        },
+        {
+          "title": "Fewer leftover Safari tabs",
+          "detail": "Tabs that X and Zoho jobs used to leave open are now found and closed. One it can't tell from yours is shown with a Close button instead of guessed at.",
+          "action": "page:automations"
+        }
+      ]
+    },
+    {
       "version": "1.8.1",
       "items": [
         {

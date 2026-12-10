@@ -2,6 +2,25 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.2 (build 206), 10 Dec 2026
+
+**In plain English**
+- **X unfollows is now a proper feature for everyone.** You choose what it unfollows (people who don't follow you back, or a number of accounts at random), how many a day, who it never touches, and your most recent follows are protected. It never turns itself on and asks every time you switch it on.
+- **See what it did.** A list screen shows who it unfollowed, who is next, who it skipped and why, and your Keep list; the status says Running, Paused, Held or Complete.
+- **Far fewer leftover Safari tabs.** Hmunmawi found and closed tabs that X and Zoho jobs used to leave behind, and the old cleanup that never worked now does. A tab it can't tell from yours is shown with a Close button, never guessed at.
+
+**Added**
+- **X unfollows plan:** `XUnfollowPlan` (criteria `non-followbacks` / `random`, random count 1-500, mutuals off unless asked, 10 a day by default, `protect_recent` default 50, a validated Keep list); `XUnfollowStartSheet` (read the Following list, "Try 3 (no unfollow)" must pass, then Start) and `XUnfollowsView` (Done / Next up / Skipped / Keep, status chip, progress, Pause/Resume, new plan, "Bring in progress" by handle). Status `Not started / Running / Paused / Held / Complete`; `completedAt` is stamped once and sends one message.
+- **`hm unfollow-status` / `hm unfollow-list`** (read only). An agent can still only pause, or resume a plan the owner paused.
+- **Leftover Safari tabs:** `SafariTabLedger` (a note of every opened tab, shared with the hub scripts), `SafariAuto.sweepLedger`, and a "Leftover Safari tabs" card on Automations for tabs that can't be told from yours.
+- **Paused Mac jobs stay on the Automations timeline** as a "Paused" row with their Resume button (they used to disappear).
+
+**Fixed**
+- **Leftover X and Zoho tabs:** `SafariAuto.actScript` finds a tab and acts in one Safari call, finds it by window and position when the page wiped its `window.name` (X's profile page does) and tags it again; a tab that could not be found keeps its note so a later sweep can try again.
+- **The leftover sweep never ran:** its listing used `tab` inside `tell application "Safari"`, which is not a tab character, so no line parsed; it now uses `(ASCII character 9)` (same fix in the hub's `safari_tabs.py`).
+- **Following list on X's new page:** read in a visible tab, scrolled a screen at a time while keeping the rows seen so far (X draws about 20 rows and drops the rest); a background tab only sees the first few.
+- **No background list building:** the first run no longer reads X by itself; the list is only read when you press Start or Rebuild.
+
 ## 1.8.1 (build 205), 10 Dec 2026
 
 **In plain English**
