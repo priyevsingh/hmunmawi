@@ -78,18 +78,21 @@ public enum XUnfollow {
 
     // MARK: The frozen list
 
-    /// From your Following page (`XSafariFinds.followingJS`): accounts that don't follow back, with their user id,
-    /// minus big accounts. Nil when the page didn't answer with a list.
+    /// From your Following page (`XSafariFinds.followingJS`): accounts that don't follow back (the page no longer shows
+    /// user ids, so the account is identified by its handle, which the job checks on the profile page before it acts).
+    /// Big accounts are skipped at that moment too, because the list has no follower counts. Nil when the page didn't
+    /// answer with a list.
     public static func snapshot(fromFollowing json: String) -> [Account]? {
         guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let users = o["users"] as? [[String: Any]] else { return nil }
         var seen = Set<String>()
         return users.compactMap { u in
-            guard (u["back"] as? Bool) != true, let h = (u["handle"] as? String).flatMap(XNative.validHandle),
-                  let id = u["id"] as? String, !id.isEmpty, id.allSatisfy(\.isNumber), seen.insert(id).inserted else { return nil }
+            guard (u["back"] as? Bool) != true, let h = (u["handle"] as? String).flatMap(XNative.validHandle) else { return nil }
+            let id = (u["id"] as? String).flatMap { $0.allSatisfy(\.isNumber) && !$0.isEmpty ? $0 : nil }
             let followers = (u["followers"] as? Int) ?? 0
             guard followers < XSafariFinds.bigAccount else { return nil }
-            return Account(handle: h, id: id, followers: followers)
+            let account = Account(handle: h, id: id, followers: followers > 0 ? followers : nil)
+            return seen.insert(account.key).inserted ? account : nil
         }
     }
 
@@ -115,7 +118,7 @@ public enum XUnfollow {
     }
 
     /// Scrolls your Following page a step and reports every account the page has drawn so far (the list adds up as it
-    /// scrolls). Since X's Dec 2026 redesign the page shows no user ids, which this job needs (see `followingHasIDs`).
+    /// scrolls). Since X's Dec 2026 redesign the page shows no user ids or follower counts.
     public static func followingScrollJS(handle: String) -> String {
         """
         (function(){
@@ -127,16 +130,12 @@ public enum XUnfollow {
         """
     }
 
-    /// Whether the Following page's answer carries the numeric user ids the job checks before it unfollows anyone.
-    public static func followingHasIDs(_ json: String) -> Bool {
-        guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-              let users = o["users"] as? [[String: Any]] else { return false }
-        return users.contains { ($0["id"] as? String).map { !$0.isEmpty && $0.allSatisfy(\.isNumber) } ?? false }
-    }
-
     // MARK: Reading one profile
 
-    /// What the page shows, read without clicking anything.
+    /// What the page shows, read without clicking anything. X's page redesign (Dec 2026) removed every `data-testid`, so
+    /// this reads what is drawn: the tab title ("jack (@jack) / X") for the handle, the "Account menu" button for who is
+    /// signed in, the plain text "Follows you", the "Followers" link for the size of the account, and the profile's own
+    /// "Unfollow @handle" / "Follow @handle" button (buttons elsewhere on the page, like suggestions, are ignored).
     public static func probeJS(_ a: Account) -> String {
         let id = jsString(a.id ?? ""), h = jsString(a.handle.lowercased())
         return """
@@ -144,9 +143,9 @@ public enum XUnfollow {
         var ID=\(id), H=\(h);
         var r={url:location.href, ready:document.readyState};
         var body=document.body?document.body.innerText:'';
-        var pc=document.querySelector('[data-testid="primaryColumn"]'); var pct=pc?pc.innerText:'';
+        var main=document.querySelector('main'); var pct=main?(main.innerText||''):'';
         var p=location.pathname.toLowerCase();
-        r.login=p.indexOf('/login')==0||p.indexOf('/i/flow')==0||!!document.querySelector('[data-testid="loginButton"]');
+        r.login=p.indexOf('/login')==0||p.indexOf('/i/flow')==0||!!document.querySelector('a[href^="/i/flow/login"],a[href="/login"]');
         r.challenge=p.indexOf('/account/access')==0||!!document.querySelector('iframe[src*="arkoselabs"],iframe[src*="captcha"]')||/unusual activity|verify (that )?you.re (a )?human|are you a robot|help us keep x secure/i.test(body);
         r.ratelimit=/rate limit|too many requests|over the daily limit|unfollowing too many|following too many/i.test(body);
         r.wrong=/something went wrong/i.test(pct);
@@ -154,26 +153,23 @@ public enum XUnfollow {
         r.notfound=/this account doesn.t exist/i.test(pct);
         r.blocked=/you.re blocked|blocked you/i.test(pct);
         r.withheld=/account withheld|has been withheld in/i.test(pct);
-        var me=document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]'); r.me=me?me.innerText:'';
-        var un=document.querySelector('[data-testid="UserName"]'); r.username=un?un.innerText:'';
-        r.follows_you=!!document.querySelector('[data-testid="userFollowIndicator"]');
-        var first=pc?pc.querySelector('[data-testid$="-unfollow"],[data-testid$="-follow"]'):null;
-        var m=first?(first.getAttribute('data-testid')||'').match(/^([0-9]+)-(un)?follow$/):null; r.page_id=m?m[1]:'';
-        if(!ID) ID=r.page_id;
-        var uf=ID?document.querySelector('[data-testid="'+ID+'-unfollow"]'):null, f=ID?document.querySelector('[data-testid="'+ID+'-follow"]'):null;
-        var ufTxt=uf?(uf.innerText||''):'';
+        var me=document.querySelector('button[aria-label="Account menu"]'); r.me=me?me.innerText:'';
+        var tm=/\\(@([A-Za-z0-9_]{1,15})\\)/.exec(document.title||''); r.username=tm?'@'+tm[1]:'';
+        r.follows_you=/(^|\\n)\\s*Follows you\\s*(\\n|$)/i.test(pct);
+        var fm=null; var fl=document.querySelector('a[href$="/verified_followers"], a[href$="/followers"]');
+        if(fl) fm=/([\\d.,]+)\\s*([KkMm]?)\\s*Followers/i.exec(fl.innerText||'');
+        r.followers=fm?Math.round(parseFloat(fm[1].replace(/,/g,''))*({k:1e3,m:1e6}[fm[2].toLowerCase()]||1)):-1;
+        r.page_id='';
         function vis(el){return (el&&(el.innerText||'')).trim();}
-        var followingBtn=(uf&&vis(uf)==='Following')?uf:null;
-        var ariaUf=null;
-        document.querySelectorAll('button[aria-label]').forEach(function(b){ if(/^Unfollow @/i.test(b.getAttribute('aria-label')||'')) ariaUf=b; });
-        r.aria_unfollow=ariaUf?(ariaUf.getAttribute('aria-label')||''):'';
-        if(followingBtn){r.btn='following';r.btn_text='Following';}
-        else if(ariaUf){r.btn='following';r.btn_text=vis(ariaUf)||vis(uf)||'';}
-        else if(f){r.btn='follow';r.btn_text=f.innerText;}
-        else if(uf&&/subscribe/i.test(ufTxt)){r.btn='subscribe';r.btn_text=ufTxt;}
-        else{r.btn='';r.btn_text=ufTxt||(f?f.innerText:'');}
-        r.confirm=!!document.querySelector('[data-testid="confirmationSheetConfirm"]');
-        var toast=document.querySelector('[data-testid="toast"]'); r.toast=toast?toast.innerText:'';
+        function own(prefix){return Array.prototype.find.call(document.querySelectorAll('button[aria-label]'),function(b){
+          return (b.getAttribute('aria-label')||'').trim().toLowerCase()===prefix+' @'+H;});}
+        var uf=own('unfollow'), f=own('follow');
+        r.aria_unfollow=uf?(uf.getAttribute('aria-label')||''):'';
+        if(uf){r.btn=/subscribe/i.test(vis(uf))?'subscribe':'following';r.btn_text=vis(uf);}
+        else if(f){r.btn='follow';r.btn_text=vis(f)||'Follow';}
+        else{r.btn='';r.btn_text='';}
+        r.confirm=!!Array.prototype.find.call(document.querySelectorAll('[role=dialog]'),function(d){return /^unfollow @/i.test((d.innerText||'').trim());});
+        var toast=document.querySelector('[role=alert],[data-slot*=toast]'); r.toast=toast?toast.innerText:'';
         if(/rate limit|too many|limit/i.test(r.toast)) r.ratelimit=true;
         if(/something went wrong/i.test(r.toast)) r.wrong=true;
         return JSON.stringify(r);})()
@@ -185,6 +181,8 @@ public enum XUnfollow {
         public var suspended = false, notFound = false, blocked = false, withheld = false
         public var me = "", username = "", pageID = "", button = "", buttonText = "", ariaUnfollow = "", toast = ""
         public var followsYou = false, confirm = false
+        /// The profile's follower count when the page shows it; -1 when it doesn't.
+        public var followers = -1
         public init() {}
 
         public init?(json: String) {
@@ -196,6 +194,7 @@ public enum XUnfollow {
             wrong = b("wrong"); suspended = b("suspended"); notFound = b("notfound"); blocked = b("blocked"); withheld = b("withheld")
             me = s("me"); username = s("username"); pageID = s("page_id"); button = s("btn"); buttonText = s("btn_text")
             ariaUnfollow = s("aria_unfollow"); toast = s("toast"); followsYou = b("follows_you"); confirm = b("confirm")
+            followers = (o["followers"] as? Int) ?? -1
         }
 
         /// The page has loaded enough to decide.
@@ -232,6 +231,7 @@ public enum XUnfollow {
         if p.blocked { return .skip("blocked") }
         if p.withheld { return .skip("account withheld in your country") }
         if p.followsYou { return .skip("now follows you (mutual), kept") }
+        if p.followers >= XSafariFinds.bigAccount { return .skip("big account (\(p.followers.formatted()) followers), kept") }
         guard !p.username.isEmpty, !p.button.isEmpty else { return .fail("profile did not load") }
         if !hasHandle(p.username, h) { return .skip("page is a different user (handle changed?)") }
         if let id = a.id, !p.pageID.isEmpty, p.pageID != id { return .skip("page is a different user (id changed)") }
@@ -262,24 +262,34 @@ public enum XUnfollow {
         return p.button == "follow" || p.button == "subscribe" || (p.button.isEmpty && !p.username.isEmpty)
     }
 
-    /// Clicks the profile's own "Following" button (never anything else).
+    /// Clicks the profile's own "Following" button (never anything else): the button labelled exactly "Unfollow @handle"
+    /// whose text says "Following".
     public static func clickFollowingJS(_ a: Account, pageID: String) -> String {
-        let id = jsString(a.id ?? pageID)
+        let want = jsString("unfollow @" + a.handle.lowercased())
         return """
         (function(){
-        var id=\(id);
-        function vis(el){return (el&&(el.innerText||'')).trim();}
-        var uf=id?document.querySelector('[data-testid="'+id+'-unfollow"]'):null;
-        if(uf&&vis(uf)==='Following'){uf.click();return 'clicked';}
+        var want=\(want);
+        var b=[].slice.call(document.querySelectorAll('button[aria-label]')).find(function(x){
+          return (x.getAttribute('aria-label')||'').trim().toLowerCase()===want;});
+        if(b&&(b.innerText||'').trim()==='Following'){b.click();return 'clicked';}
         return 'nobtn';})()
         """
     }
 
-    /// Confirms X's "Unfollow @handle?" sheet (only when its button says Unfollow).
-    public static let confirmJS = """
-    (function(){var c=document.querySelector('[data-testid="confirmationSheetConfirm"]');
-    if(!c)return '';var t=c.innerText;if(!/unfollow/i.test(t))return 'odd';c.click();return 'ok';})()
-    """
+    /// Confirms X's "Unfollow @handle?" dialog: only a dialog that starts with exactly this account's name, and only its
+    /// button that says Unfollow. A dialog about anyone else is left alone.
+    public static func confirmJS(_ a: Account) -> String {
+        let want = jsString("unfollow @" + a.handle.lowercased() + "?")
+        return """
+        (function(){var want=\(want);
+        var d=[].slice.call(document.querySelectorAll('[role=dialog]')).find(function(x){
+          return (x.innerText||'').trim().toLowerCase().indexOf(want)===0;});
+        if(!d) return '';
+        var c=[].slice.call(d.querySelectorAll('button')).find(function(x){return (x.innerText||'').trim()==='Unfollow';});
+        if(!c) return 'odd';
+        c.click(); return 'ok';})()
+        """
+    }
 
     /// Subscription-style profiles: click the "Unfollow @handle" icon (its menu is drawn after this call returns).
     public static func ariaClickJS(_ a: Account) -> String {
@@ -292,12 +302,14 @@ public enum XUnfollow {
         """
     }
 
-    /// Then, in a second call: the confirmation sheet, or the menu item whose text is exactly "Unfollow @handle".
+    /// Then, in a second call: the confirmation dialog, or the menu item whose text is exactly "Unfollow @handle".
     public static func ariaMenuJS(_ a: Account) -> String {
         let want = jsString("unfollow @" + a.handle.lowercased())
+        let dialog = jsString("unfollow @" + a.handle.lowercased() + "?")
         return """
         (function(){
-        if(document.querySelector('[data-testid="confirmationSheetConfirm"]')) return 'sheet';
+        var dlg=\(dialog);
+        if([].slice.call(document.querySelectorAll('[role=dialog]')).some(function(x){return (x.innerText||'').trim().toLowerCase().indexOf(dlg)===0;})) return 'sheet';
         var want=\(want);
         var items=[].slice.call(document.querySelectorAll('#layers [role="menuitem"], [role="menu"] [role="menuitem"]'));
         var item=items.find(function(m){return (m.innerText||'').trim().toLowerCase()===want;});

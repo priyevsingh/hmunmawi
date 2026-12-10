@@ -238,11 +238,10 @@ import Testing
         #expect(list.map { $0["handle"] } == ["a"])
     }
 
-    @Test func theUnfollowJobNeedsAccountIdsTheNewPageDoesNotShow() {
-        let screen = #"{"users":[{"handle":"a","id":"","back":false,"followers":0}]}"#
-        #expect(!XUnfollow.followingHasIDs(screen))
-        #expect(XUnfollow.snapshot(fromFollowing: screen)?.isEmpty == true)
-        #expect(XUnfollow.followingHasIDs(#"{"users":[{"handle":"a","id":"123","back":false}]}"#))
-        #expect(!XUnfollow.followingHasIDs("not json"))
+    @Test func theUnfollowListWorksWithoutUserIds() throws {
+        let screen = #"{"users":[{"handle":"a","id":"","back":false,"followers":0},{"handle":"b","id":"","back":true,"followers":0},{"handle":"a","id":"","back":false}]}"#
+        let list = try #require(XUnfollow.snapshot(fromFollowing: screen))
+        #expect(list.map(\.handle) == ["a"] && list[0].id == nil && list[0].key == "@a")
+        #expect(XUnfollow.snapshot(fromFollowing: "not json") == nil)
     }
 }

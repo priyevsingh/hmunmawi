@@ -102,22 +102,17 @@ final class XUnfollower {
             return .failure(Why(text: tab.wasBusy ? "Safari is busy with another Hmunmawi job. It will be tried again at the next run."
                                                   : "Couldn't use Safari. Allow Hmunmawi to control Safari (Settings → Permissions)."))
         }
-        var best: [XUnfollow.Account]? = nil, lastCount = -1, still = 0, lastOut = ""
+        var best: [XUnfollow.Account]? = nil, lastCount = -1, still = 0
         for _ in 0..<60 {
             try? await Task.sleep(for: .seconds(2.5))
             guard let out = try? await tab.js(XUnfollow.followingScrollJS(handle: me)) else { continue }
             _ = try? await tab.tag()
-            lastOut = out
             guard let all = XUnfollow.allFollowing(out) else { continue }
             if all == lastCount { still += 1; if still >= 4 { best = XUnfollow.snapshot(fromFollowing: out); break } } else { still = 0 }
             lastCount = all
             best = XUnfollow.snapshot(fromFollowing: out)
         }
         _ = await tab.close()
-        // X's page no longer shows user ids; without them the list would come out empty and wipe the current one.
-        if (XUnfollow.allFollowing(lastOut) ?? 0) > 0, !XUnfollow.followingHasIDs(lastOut) {
-            return .failure(Why(text: "X's Following page no longer shows account ids, which unfollowing checks first. Your current unfollow list is kept and nothing is unfollowed until Hmunmawi is updated for X's new page."))
-        }
         guard let best else { return .failure(Why(text: "X didn't show your Following list. Are you signed in to x.com as @\(me) in Safari?")) }
         return .success((best, "your Following page"))
     }
@@ -297,7 +292,7 @@ final class XUnfollower {
             var confirmed = ""
             for _ in 0..<10 {
                 try await Task.sleep(for: .seconds(1.5))
-                if confirmed.isEmpty { confirmed = try await tab.js(XUnfollow.confirmJS) }
+                if confirmed.isEmpty { confirmed = try await tab.js(XUnfollow.confirmJS(a)) }
                 let after = try await probe(tab, a)
                 if after.trouble, case .safety(let why) = XUnfollow.classify(after, account: a, me: me) { return (.safety, why + " after clicking Unfollow") }
                 if XUnfollow.unfollowed(after) { return (.unfollowed, "button now says Follow") }
