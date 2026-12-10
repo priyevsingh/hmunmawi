@@ -5,7 +5,7 @@ import Foundation
 /// with `probeJS`, decides with `classify`, clicks Following → Unfollow, checks the button now says Follow, and
 /// closes the tab.
 ///
-/// The list is a frozen snapshot made once (or when you press Rebuild list): accounts you follow later are never
+/// The list is a frozen snapshot made once (or when you start a new plan): accounts you follow later are never
 /// added by themselves. Mutuals, your keeps, big accounts (`XSafariFinds.bigAccount`+ followers) and anyone whose
 /// page shows "Follows you" are never unfollowed. Pace: at most `perDay` a day inside your window, at least 10
 /// minutes apart, jittered and spread so the day's number fits the window. Any sign of trouble on X (login page,
@@ -396,7 +396,7 @@ public enum XUnfollow {
         s.days[day] = d
         func hard(_ r: String?) -> Bool { guard let r = r?.lowercased() else { return false }; return ["login", "challenge", "rate limit"].contains { r.contains($0) } }
         if hard(reason), hard(s.days[previousDay]?.stopped) { s.hold = "\(day): \(reason), two days running" }
-        let tail = s.hold != nil ? "Held until you press Resume (Automations → X unfollows)." : "It starts again tomorrow."
+        let tail = s.hold != nil ? "Held until you press Resume (Settings → Jobs → View list)." : "It starts again tomorrow."
         return "X unfollows stopped for today: \(reason) (\(d.done) done today, \(left) left). \(tail)"
     }
 

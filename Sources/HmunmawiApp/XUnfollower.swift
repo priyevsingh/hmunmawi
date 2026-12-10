@@ -1,7 +1,7 @@
 import Foundation
 import HmunmawiCore
 
-/// Automations → X unfollows (automatic): unfollows accounts that don't follow you back, a few a day, through your
+/// Settings → Jobs → X unfollows (automatic): unfollows accounts that don't follow you back, a few a day, through your
 /// own signed-in Safari (the same Safari control Hmunmawi already uses to read your X numbers; no X API, no key).
 /// Off until you add and switch it on. Rules, page checks and pacing live in `XUnfollow` (HmunmawiCore).
 ///
@@ -73,7 +73,7 @@ final class XUnfollower {
 
     // MARK: The frozen list
 
-    /// Makes the list once, from what you chose (Rebuild list replaces it). Done and skipped accounts are remembered
+    /// Makes the list once, from what you chose (a new plan replaces it). Done and skipped accounts are remembered
     /// across rebuilds. Only ever started by you: reading a long Following list needs Safari in front for a minute,
     /// so it is never done by a background run.
     func rebuild(_ r: MyRoutine) async -> String {
@@ -157,7 +157,7 @@ final class XUnfollower {
             Self.save(s, r.id)
             return .init(ok: true, note: "Sent today's summary.", message: XUnfollow.summary(d, left: XUnfollow.remaining(s, keep: keep).count))
         }
-        if let h = s.hold { return .init(ok: true, note: "Held: \(h). Press Resume in the routine to start again.", message: nil) }
+        if let h = s.hold { return .init(ok: true, note: "Held: \(h). Press Resume in Settings → Jobs → View list to start again.", message: nil) }
         if XUnfollow.remaining(s, keep: keep).isEmpty {
             let newly = XUnfollowPlan.updateCompletion(&s, keep: keep, now: now)
             if newly { Self.save(s, r.id) }
