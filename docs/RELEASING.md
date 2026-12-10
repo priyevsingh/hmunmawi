@@ -80,6 +80,34 @@ is skipped. The decision is made by `scripts/release-announce.py` (see `Tests/te
   1. **`**In plain English**`**: `1`-`3` short bullets written for any indie maker (no Swift class/method/file names), explaining the real-world outcome and matching `WhatsNew.json`.
   2. **`**Added**` / `**Fixed**`**: exact developer/technical notes underneath (keep the `**Added**` heading format intact so `scripts/release-announce.py` detects feature patches vs fix-only patches automatically).
 
+### The release checklist
+
+Copy this into the pull request. Every box is checked by whoever releases, with the evidence beside it.
+
+**Before the merge**
+- [ ] `swift test` passes (both suites). Tests use made-up handles, ids and numbers; the diff has no real personal data.
+- [ ] **Docs follow the code, in the same pull request:** [README](../README.md), [Quickstart](QUICKSTART.md) and [Agent setup](AGENT-SETUP.md) for anything a new user meets; [the Guide](GUIDE.md) for every changed page, card or setting; [hm commands](HM-COMMANDS.md) for a new or changed command; [Routines](ROUTINES.md), [Capabilities](CAPABILITIES.md) and the X pages ([setup](X-SETUP.md), [unfollows](X-UNFOLLOWS.md), [technical](X-TECHNICAL.md)) where they apply. Doc pictures are retaken only at milestones; add vector diagrams (`docs/images/design/`) instead.
+- [ ] `Resources/Info.plist` version and build, `CHANGELOG.md` (**In plain English** + **Added** / **Fixed**) and `Resources/WhatsNew.json` are in the pull request.
+- [ ] Every commit has `Signed-off-by` and no tool or assistant trace.
+
+**After `release.sh`, on the installed build** (the exact zip, not a debug or repo copy)
+- [ ] Version and build match, one instance runs, `codesign --verify --deep --strict` and `spctl --assess` pass, the binary is byte-identical to the zip's.
+- [ ] The **What's new** card shows this version's notes with working buttons.
+- [ ] **Every changed screen** is opened and looked at: layout, wording, empty and error states, and values against their source (not only that it renders).
+- [ ] **Anything that acts on an outside account** (an unfollow, a send, a write) is tested end to end on one account you chose, then put back as it was; the test never leaves a job switched on.
+- [ ] **Safari tab check:** count the tabs on x.com, Zoho and your other automation sites before and after every job you exercised. They must be unchanged. A leftover tab is a bug.
+- [ ] The app's log has no crash or error since launch; `hm doctor` is ready; connections are green.
+- [ ] A bug found here is fixed in a new pull request, the build is redone, and the changed part is checked again. Nothing is published until the final build has been through the whole list.
+- [ ] Scheduled runs (the 4-a-day refresh, the X read, and so on) are the only thing allowed to wait for their own clock; anything that can be triggered by hand is triggered and checked now.
+
+**Publish**
+- [ ] `build/mac-test-<version>.record` is written for this zip (`scripts/check-mac-test-record.sh` passes), then `scripts/publish-release.sh <version>`.
+- [ ] The release page shows the zip and `appcast.xml`; CodeQL alerts are checked.
+
+**After the release**
+- [ ] The merged branch, its worktree and its remote branch are removed.
+- [ ] Notes that other systems read (the hub's `STATE.md`, the automation map, and the bot's instructions when a job moves) are updated, and a job that was replaced is removed in the same session, with a dated backup if it was risky.
+
 ### The release gate, as a picture
 
 In plain words:

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="t d">
+  <title id="t">Hmunmawi</title>
+  <desc id="d">Every morning, one calm answer: what you won, what to watch, what to do next.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B0E16"/><stop offset="1" stop-color="#141A2B"/></linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7AA2FF"/><stop offset="1" stop-color="#B38BFF"/></linearGradient>
+    <radialGradient id="glowA" cx="0.15" cy="0.1" r="0.7"><stop offset="0" stop-color="#4F7CFF" stop-opacity="0.35"/><stop offset="1" stop-color="#4F7CFF" stop-opacity="0"/></radialGradient>
+    <radialGradient id="glowB" cx="0.9" cy="0.95" r="0.7"><stop offset="0" stop-color="#A06BFF" stop-opacity="0.28"/><stop offset="1" stop-color="#A06BFF" stop-opacity="0"/></radialGradient>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#000" flood-opacity="0.45"/></filter>
+  </defs>
+  <rect width="1200" height="380" rx="28" fill="url(#bg)"/>
+  <rect width="1200" height="380" rx="28" fill="url(#glowA)"/>
+  <rect width="1200" height="380" rx="28" fill="url(#glowB)"/>
+  <rect x="0.5" y="0.5" width="1199" height="379" rx="27.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"/>
+  <g font-family="-apple-system, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="64" y="104" font-size="64" font-weight="800" fill="url(#ink)" letter-spacing="-1.5">Hmunmawi</text>
+    <text x="64" y="150" font-size="26" font-weight="600" fill="#F2F4FA">Every morning, one calm answer.</text>
+    <text x="64" y="184" font-size="18" fill="#9AA4BC">A free, open-source Mac command center for indie makers.</text>
+    <text x="64" y="208" font-size="18" fill="#9AA4BC">Your apps, websites and jobs, from the menu bar. No cloud dashboard.</text>
+    <g transform="translate(64,244)">
+      <g filter="url(#soft)"><rect width="320" height="96" rx="18" fill="#1B2236"/></g>
+      <rect width="320" height="96" rx="18" fill="none" stroke="#34D399" stroke-opacity="0.45"/>
+      <circle cx="40" cy="48" r="20" fill="#34D399" fill-opacity="0.18"/><path d="M31 49l7 7 13-15" fill="none" stroke="#34D399" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="76" y="44" font-size="22" font-weight="700" fill="#F2F4FA">Win</text>
+      <text x="76" y="70" font-size="15" fill="#9AA4BC">What grew since you looked</text>
+    </g>
+    <g transform="translate(404,244)">
+      <g filter="url(#soft)"><rect width="320" height="96" rx="18" fill="#1B2236"/></g>
+      <rect width="320" height="96" rx="18" fill="none" stroke="#FBBF24" stroke-opacity="0.45"/>
+      <circle cx="40" cy="48" r="20" fill="#FBBF24" fill-opacity="0.18"/><path d="M40 36v16" stroke="#FBBF24" stroke-width="4" stroke-linecap="round"/><circle cx="40" cy="60" r="2.6" fill="#FBBF24"/>
+      <text x="76" y="44" font-size="22" font-weight="700" fill="#F2F4FA">Worry</text>
+      <text x="76" y="70" font-size="15" fill="#9AA4BC">Only what is still true</text>
+    </g>
+    <g transform="translate(744,244)">
+      <g filter="url(#soft)"><rect width="320" height="96" rx="18" fill="#1B2236"/></g>
+      <rect width="320" height="96" rx="18" fill="none" stroke="#7AA2FF" stroke-opacity="0.5"/>
+      <circle cx="40" cy="48" r="20" fill="#7AA2FF" fill-opacity="0.18"/><path d="M31 48h18m-7-8l8 8-8 8" fill="none" stroke="#7AA2FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="76" y="44" font-size="22" font-weight="700" fill="#F2F4FA">Next</text>
+      <text x="76" y="70" font-size="15" fill="#9AA4BC">The one thing to do about it</text>
+    </g>
+    <g transform="translate(868,60)" opacity="0.95">
+      <rect width="268" height="150" rx="22" fill="#10162A" stroke="#FFFFFF" stroke-opacity="0.1"/>
+      <rect x="18" y="18" width="10" height="10" rx="5" fill="#F87171"/><rect x="36" y="18" width="10" height="10" rx="5" fill="#FBBF24"/><rect x="54" y="18" width="10" height="10" rx="5" fill="#34D399"/>
+      <text x="22" y="64" font-size="13" fill="#6F7A96">TODAY</text>
+      <text x="22" y="98" font-size="34" font-weight="800" fill="#F2F4FA">12 pay</text>
+      <text x="22" y="124" font-size="14" fill="#9AA4BC">for your apps right now</text>
+      <g stroke="url(#ink)" stroke-width="5" stroke-linecap="round"><path d="M150 112v-14M164 112v-26M178 112v-18M192 112v-34M206 112v-22M220 112v-40M234 112v-30"/></g>
+    </g>
+  </g>
+</svg>
