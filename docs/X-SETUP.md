@@ -135,15 +135,15 @@ Pick one:
 | | 📝 **X unfollow list** (by hand) | 🤖 **X unfollows (automatic)**, opt-in |
 |---|---|---|
 | Who clicks | You | Hmunmawi, in your own signed-in Safari |
-| How many | A short list a day (10 by default) | Up to 25 a day by default (at most 40), at least 10 minutes apart, spread through your window (10:00-20:00 by default) |
-| The list | Re-read every day | **Made once** and frozen; accounts you follow later are never added. **Rebuild list** to make a new one. From Safari it holds what X loads at first (about your 50 most recent follows); Grok Bot's file can be longer |
+| How many | A short list a day (10 by default) | Up to 10 a day by default (at most 40), at least 10 minutes apart, spread through your window (10:00-20:00 by default) |
+| The list | Re-read every day (only the first few rows a background tab can see) | **Made once** and frozen when you press **Read my Following list** (Safari comes to the front for about a minute); it holds your whole Following list, minus your Keep list and newest follows. Accounts you follow later are never added. **Change what it unfollows…** to make a new one; Grok Bot's file also works |
 | Never touched | Big accounts (50,000+ followers), your keeps | The same, plus mutuals and anyone whose page shows *Follows you* |
 
-How the automatic one works, per account: one new background tab, checked (the right person by handle and user id,
+How the automatic one works, per account: one new background tab, checked (the right person by handle,
 signed in as you, the button says *Following*, no *Follows you*), **Following → Unfollow**, checked again (the button
 now says *Follow*), tab closed. Your other tabs are never touched. Anything odd on X (login page, challenge or captcha,
 rate limit, "Something went wrong", the wrong account, a lost tab, 3 accounts failing in a row) stops it for the day
-with one message; the same hard stop two days running holds it until you press **Resume**. One message a day after
+with one message; a login, challenge or rate-limit stop two days running holds it until you press **Resume**. One message a day after
 your window: *N done, M skipped, R left*.
 
 > [!WARNING]
@@ -154,7 +154,7 @@ your window: *N done, M skipped, R left*.
 #### 📐 Always on X's current algorithm
 **When X changes what it rewards, your drafts change the same week.**
 
-Hmunmawi reads X's published ranking code weekly. Nothing to set up.
+Hmunmawi checks X's published ranking code at most once a day. Nothing to set up.
 
 <details><summary>How each one works, limits and file formats</summary>
 

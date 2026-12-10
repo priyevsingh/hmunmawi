@@ -56,7 +56,7 @@ Switch to **Make a new one**. In App Store Connect open **Users and Access → I
 - **Paid apps or in-app purchases:** paste it, so Daily Sales and Monthly Payouts load.
 - **Free apps only:** leave it blank. Reviews, ratings, TestFlight and builds work normally.
 
-Press **Save** and check for the green checkmarks under the form.
+Press **Save** (it shows "Saved"), then check the green checkmarks under the form.
 
 ![Hmunmawi Setup Step 2 - Connect App Store Connect](images/setup/setup-step2-asc.png)
 
@@ -115,7 +115,7 @@ Open **Settings → Connections** whenever you like:
 | **PostHog** | App usage |
 | **ntfy** | Push alerts on your phone |
 | **More connections** | Websites, search, social, mail and your own scripts |
-| **X** | Your X numbers, reply ideas and (optional) [automatic unfollows](X-UNFOLLOWS.md) |
+| **X** (under *More connections*) | Your X numbers, reply ideas and (optional) [automatic unfollows](X-UNFOLLOWS.md) |
 
 ![Clean 1-app Connections view](images/setup/quickstart-connections-1app.png)
 

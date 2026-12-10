@@ -443,7 +443,7 @@ Every routine, Mac job and bot on one map: where its data comes from, who works 
 
 <details><summary>How it works</summary>
 
-A 24-hour strip of every run today, and what runs next. A job you **paused** stays on the strip as a **Paused** row with its **Resume** button, so it is never lost. If a job leaves a Safari tab behind that Hmunmawi cannot tell from one of yours, a **Leftover Safari tabs** card appears above the Expiry watchdog with a **Close them** button; tabs it can recognise are closed on their own, and none of yours is ever closed by guessing.
+A 24-hour strip of every run today, and what runs next. A job you **paused** stays on the strip as a **Paused** row with its **Resume** button, so it is never lost. If a job leaves a Safari tab behind that Hmunmawi cannot tell from one of yours, a **Leftover Safari tabs** card appears between This week and the Expiry watchdog with a **Close them** button; tabs it can recognise are closed on their own, and none of yours is ever closed by guessing.
 
 </details>
 
@@ -484,7 +484,7 @@ When and how Apple's on-device AI is used: [Apple's on-device AI](AI-AND-COSTS.m
 
 <details><summary>How it works</summary>
 
-Certificates, provisioning profiles, keys with an end date and domains, with days left. Under the slider button, **Plans and trials**: type a service, the day its trial ends or its plan renews, and an optional note (for example "set pay-as-you-go to $0"); it's reminded like a certificate, by your expiry rules. Vendors rarely share these dates through an API, so you type them once (agents: `hm plan-add`). The slider button also holds your **Apple Developer membership renewal date** (Apple's API doesn't share it; your developer account shows "Renews …" under Membership). Once saved, the Health page, the menu bar and your expiry alerts follow it, and it wins over a date a bot or feed provides. After you renew, set the new date there.
+Certificates, provisioning profiles, keys with an end date and domains, with days left. Under the slider button, **Plans and trials**: type a service, the day its trial ends or its plan renews, and an optional note (for example "set pay-as-you-go to $0"); it's reminded like a certificate, by your expiry rules. Vendors rarely share these dates through an API, so you type them once (agents: `hm plan-add`). The slider button also holds your **Apple Developer membership renewal date** (Apple's API doesn't share it; your developer account shows "Renews …" under Membership): press **Add the renewal date**, pick the date and press **Save the date** (**Remove the date** clears it). Once saved, the Health page, the menu bar and your expiry alerts follow it, and it wins over a date a bot or feed provides. After you renew, set the new date there.
 
 </details>
 
@@ -597,7 +597,7 @@ Group apps into a project or add a website (visitors, enquiries, search); the to
 
 The on/off switches your own scripts read, from a small JSON file in your workspace: each channel (Reddit, Discord, Instagram, YouTube Shorts, X), Instagram details (post suggestions, new carousels, warm-up sessions), "account warmed up" per platform (on = no warm-up steps, only real post ideas), and any other true/false your file has. Each switch has a one-line explanation. Hmunmawi changes only the value you flip, writes the file atomically and keeps every other key and note as it was; your scripts see the change on their next run. Every flip is written to the activity log. No file yet? The tab says how to add one, or press **Choose…**. To stop a whole scheduled Mac job instead, use **Pause** on its row in Automations. File format: [Job switches](PRIVATE-WORKSPACE.md#job-switches).
 
-At the top, **Run by Hmunmawi** lists the jobs Hmunmawi itself runs for you: X unfollows (automatic), Watch my services, Mac-alive heartbeat (Sentry), Check links on my site and Check my workspace Python. Each shows "Not set up" with a **Set up…** button (the same form as Automations → +) until you add it, then an on/off switch with when it runs and its last result. **X unfollows (automatic)** shows its status (Not started, Running, Paused, Held or Complete) and a **View list** button; switching it on always opens the **Start** sheet first ([how it works](X-UNFOLLOWS.md)). Nothing there deploys, repairs or posts without your OK.
+At the top, **Run by Hmunmawi** lists the jobs Hmunmawi itself runs for you: X unfollows (automatic), Watch my services, Mac-alive heartbeat (Sentry), Check links on my site and Check my workspace Python. Each shows "Not set up" with a **Set up…** button (the same form as Automations → +) until you add it, then an on/off switch with when it runs and its last result. **X unfollows (automatic)** shows its status (Not started, Running, Paused, Held or Complete) under its switch, with a **View list** button beneath it; switching it on always opens the **Start** sheet first, and a plan that is **Held** waits for you to press **Resume** in the list screen ([how it works](X-UNFOLLOWS.md)). Nothing there deploys, repairs or posts without your OK.
 
 </details>
 

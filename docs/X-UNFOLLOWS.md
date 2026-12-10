@@ -49,7 +49,7 @@ Then the tab is closed. If X shows anything unexpected, it skips or stops rather
 
 ## It stops itself
 
-On any of these, it stops for the rest of the day and sends one message: a login page, a challenge, a rate limit, "Something went wrong", signed in as someone else, or **three different accounts failing in a row**. The same hard stop two days running **holds** it until you press **Resume**.
+On any of these, it stops for the rest of the day and sends one message: a login page, a challenge, a rate limit, "Something went wrong", signed in as someone else, or **three different accounts failing in a row**. A login, challenge or rate-limit stop **two days running** **holds** it until you press **Resume**.
 
 ## See what it did
 
@@ -74,7 +74,11 @@ stateDiagram-v2
 | **Skipped** | Who was skipped and why (a mutual, a big account, already not followed, a profile that would not load) |
 | **Keep** | Your Keep list. Add or remove handles |
 
-The header shows the status (**Not started, Running, Paused, Held, Complete**), a progress bar, today's count and the settings in use. **Bring in progress** takes the done and skipped accounts of an earlier run (a JSON file with `done` and `skipped` lists, or a plain list of handles), matched by handle, so nobody is offered twice.
+In the list screen a paused plan shows **Resume…**, which opens the same sheet (its button says **Continue**). The header shows the status (**Not started, Running, Paused, Held, Complete**), a progress bar, today's count and the settings in use. **Bring in progress** takes the done and skipped accounts of an earlier run (a JSON file with `done` and `skipped` lists, or a plain list of handles), matched by handle, so nobody is offered twice.
+
+## Other sources
+
+With `source=bot` the list comes from Grok Bot's unfollow file instead of your Following page; the criteria and protect-recent settings do not apply to that file. See [X, technical](X-TECHNICAL.md).
 
 ## Off stays off
 
@@ -94,7 +98,7 @@ The lists and the plan live in `~/Library/Application Support/Hmunmawi/x-unfollo
 
 ## Opening X as little as possible
 
-Reading your Following list happens only when you press **Read my Following list** (or Rebuild). A real run opens one profile at a time, a few a day. If another reader (a bot, or your Mac job) already refreshed your X numbers in the last 6 hours, Hmunmawi's own X read skips opening X. See [X, technical](X-TECHNICAL.md).
+Reading your Following list happens only when you press **Read my Following list**. A real run opens one profile at a time, a few a day. If another reader (a bot, or your Mac job) already refreshed your X numbers in the last 6 hours, Hmunmawi's own X read skips opening X. See [X, technical](X-TECHNICAL.md).
 
 ## Troubleshooting
 
