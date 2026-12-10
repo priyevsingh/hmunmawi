@@ -87,12 +87,22 @@ public enum SafariTabLedger {
         case unmatched
     }
 
+    /// Whether the tab a note points to may be closed after you pressed "Close them": it is still on the site the job
+    /// opened (the exact site, or another host of the same family, e.g. a sign-in page) and carries no other job's tag.
+    public static func mayCloseByHand(_ e: Entry, peek: Peek) -> Bool {
+        let site = origin(of: peek.url) == e.origin || (!e.needle.isEmpty && peek.url.contains(e.needle))
+        let blank = peek.name.isEmpty || peek.name == "missing value"
+        return site && (blank || peek.name == e.tag)
+    }
+
     /// The decision for one note at sweep time. `peek` is nil when there is no tab at that window and position.
     public static func decide(_ e: Entry, peek: Peek?, now: TimeInterval) -> Action {
         if now - e.at > keepFor { return .forget }
         if now - e.at < leftoverAfter { return .wait }
         guard let peek else { return .forget }
         let sameSite = origin(of: peek.url) == e.origin || (!e.needle.isEmpty && peek.url.contains(e.needle))
+        // Another job's tag on it: a tab that job is using right now. Ours is gone and the place was reused.
+        if peek.name.hasPrefix("hm-auto:"), peek.name != e.tag { return .forget }
         let ours = peek.name == e.tag
         let blank = peek.name.isEmpty || peek.name == "missing value"
         if sameSite && (ours || blank) {

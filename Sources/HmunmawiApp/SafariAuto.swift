@@ -419,7 +419,7 @@ enum SafariAuto {
         guard case .success(let out) = await run(peekScript, args: [String(e.windowID), String(e.index)], timeout: 30) else { return false }
         if out == "__NOTAB__" { ledgerEdit { SafariTabLedger.removing(tag: e.tag, from: $0) }; return true }
         let p = out.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        guard SafariTabLedger.origin(of: p.first ?? "") == e.origin else { return false }       // not the same page any more
+        guard SafariTabLedger.mayCloseByHand(e, peek: .init(url: p.first ?? "", name: p.count > 1 ? p[1] : "")) else { return false }   // changed since it was listed
         if case .success("closed") = await run(actScript, args: ["close", e.tag, e.needle, String(e.windowID), String(e.index), e.needle, ""], timeout: 30) {
             ledgerEdit { SafariTabLedger.removing(tag: e.tag, from: $0) }
             return true

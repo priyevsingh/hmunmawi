@@ -464,7 +464,7 @@ struct AutomationDay: View {
     private func bead(_ r: Run, chosen: Bool, now: Int, isNext: Bool) -> some View {
         let state = Self.state(r, now: now, isNext: false)
         let later = r.status == "later" || (r.status == "due" && r.minute > now)
-        let untracked = r.status == "untracked" || r.status == "paused"
+        let untracked = r.status == "untracked"
         let delay = Double(r.minute) / 1440 * 2.4
         return ZStack {
             // One soft ring as the bead lands (timed with its arrival).
@@ -554,6 +554,7 @@ struct AutomationDay: View {
         case "failed": ("Failed", "xmark.octagon.fill", Brand.bad)
         case "missed": ("Didn't run", "exclamationmark.triangle.fill", Brand.caution)
         case "untracked": (r.bot ? "\(BotName.current) · not tracked here" : "Not tracked here", "eye.slash", Brand.secondaryText)
+        case "paused": ("Paused", "pause.circle.fill", Brand.caution)
         default:
             if isNext { ("Next", "arrow.right.circle.fill", Brand.Category.web) }
             else if r.minute <= now { ("Due", "clock", Brand.Category.web) }
@@ -587,6 +588,7 @@ struct DotKey: View {
             item(Brand.bad, "Failed")
             item(Brand.caution, "Didn't run")
             item(Brand.Category.web, "Due now")
+            item(Brand.caution, "Paused")
             item(Self.untrackedColor, "Not tracked here")
             Label {
                 Text("Later today").fixedSize()
