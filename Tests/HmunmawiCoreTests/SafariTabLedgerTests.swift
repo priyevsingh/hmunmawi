@@ -51,8 +51,8 @@ import Testing
 
     @Test func yourOwnTabIsNeverClosedByGuessing() {
         let e = Self.entry(), now = Self.t0 + 300
-        // Another job's tag on it: not ours.
-        #expect(SafariTabLedger.decide(e, peek: .init(url: "https://x.com/ps", name: "hm-auto:app:zoho_mail:9:9"), now: now) == .unmatched)
+        // Another job's tag on it: a tab that job is using right now; ours is gone and the place was reused.
+        #expect(SafariTabLedger.decide(e, peek: .init(url: "https://x.com/ps", name: "hm-auto:app:zoho_mail:9:9"), now: now) == .forget)
         // A different site now at that place: our tab is gone, the place was reused (forget, close nothing).
         #expect(SafariTabLedger.decide(e, peek: .init(url: "https://apple.com/", name: ""), now: now) == .forget)
         // The tab is gone.
@@ -60,5 +60,15 @@ import Testing
         // The page moved to another host of the same family (a sign-in page): blank name, other origin: show, don't guess.
         let z = SafariTabLedger.Entry(tag: "z", job: "zoho_mail", windowID: 1, index: 2, needle: "zoho.", origin: "https://mail.zoho.in", at: Self.t0)
         #expect(SafariTabLedger.decide(z, peek: .init(url: "https://accounts.zoho.in/signin", name: ""), now: now) == .unmatched)
+    }
+
+    @Test func theCloseButtonMayCloseWhatItListsButNotAnotherJobsTab() {
+        let z = SafariTabLedger.Entry(tag: "z", job: "zoho_mail", windowID: 1, index: 2, needle: "zoho.", origin: "https://mail.zoho.in", at: Self.t0)
+        // Listed because the page moved to another host of the same family with a blank name: the owner may close it.
+        #expect(SafariTabLedger.mayCloseByHand(z, peek: .init(url: "https://accounts.zoho.in/signin", name: "")))
+        #expect(SafariTabLedger.mayCloseByHand(z, peek: .init(url: "https://mail.zoho.in/zm/", name: "z")))
+        // Never another job's tag, another site, or a place that now holds something else.
+        #expect(!SafariTabLedger.mayCloseByHand(z, peek: .init(url: "https://mail.zoho.in/zm/", name: "hm-auto:app:x_read:1:1")))
+        #expect(!SafariTabLedger.mayCloseByHand(z, peek: .init(url: "https://apple.com/", name: "")))
     }
 }

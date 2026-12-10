@@ -23,4 +23,11 @@ import Testing
         #expect(AutomationDay.pausedRun(job(times: ["bad"]), title: "t", detail: "", today: "Thu") == nil)
         #expect(AutomationDay.pausedRun(job(days: ["Thu"]), title: "t", detail: "", today: "Thu") != nil)
     }
+
+    @Test func aPausedRowIsLabelledPausedNotDue() throws {
+        // Found on the real app 10 Dec 2026: the status had no case of its own, so the row read "Due".
+        let run = try #require(AutomationDay.pausedRun(job(), title: "Nightly", detail: "d", today: "Thu"))
+        #expect(AutomationDay.state(run, now: 23 * 60, isNext: false).text == "Paused")
+        #expect(AutomationDay.state(run, now: 1, isNext: true).text == "Paused")      // not "Next" either
+    }
 }
