@@ -114,20 +114,24 @@ public enum XUnfollow {
         }
     }
 
-    /// Scrolls your Following page a step and reports every account X's page has loaded so far (the list grows as
-    /// it scrolls; X keeps every loaded account in its store).
+    /// Scrolls your Following page a step and reports every account the page has drawn so far (the list adds up as it
+    /// scrolls). Since X's Dec 2026 redesign the page shows no user ids, which this job needs (see `followingHasIDs`).
     public static func followingScrollJS(handle: String) -> String {
         """
         (function(){
-          \(XSafariFinds.storeFinder)
           var me='\(handle.lowercased())';
+          \(XSafariFinds.followingRows)
           window.scrollBy(0, Math.max(window.innerHeight*2, 1600));
-          var out=Object.keys(users).map(function(k){var u=users[k]; return u;})
-            .filter(function(u){return u.following===true && (u.screen_name||'').toLowerCase()!==me})
-            .map(function(u){return {handle:u.screen_name, id:u.id_str||'', back:u.followed_by===true, followers:u.followers_count||0}});
-          return JSON.stringify({users:out});
+          return JSON.stringify({users:users});
         })()
         """
+    }
+
+    /// Whether the Following page's answer carries the numeric user ids the job checks before it unfollows anyone.
+    public static func followingHasIDs(_ json: String) -> Bool {
+        guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let users = o["users"] as? [[String: Any]] else { return false }
+        return users.contains { ($0["id"] as? String).map { !$0.isEmpty && $0.allSatisfy(\.isNumber) } ?? false }
     }
 
     // MARK: Reading one profile

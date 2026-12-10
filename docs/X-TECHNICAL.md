@@ -58,14 +58,23 @@ The Safari route writes **the same file shapes** Grok Bot does, so both routes g
   answers (up to ~30 s), then closes **only that tab**. Needs Safari → Develop → *Allow JavaScript from Apple Events*
   and the Automation permission for Safari (checked first, never prompted mid-run).
 - Only `https://x.com/` URLs with URL-safe characters are opened (search queries are percent-encoded).
-- The script finds X's in-page data store (React's `store.getState().entities`) and reads what's already loaded. It
-  never clicks, scrolls the page for you, or sends requests.
+- Since X's page redesign (Dec 2026) there is no in-page data store to read (no `#react-root`, no `data-testid`). The script
+  reads what the page **drew**: each post's engagement row (for example "8 replies, 1 repost, 590 views"), its text and
+  its id. The post time is computed from the id, because X ids are time-ordered. It never clicks, sends requests or
+  posts. Safari keeps a background tab "hidden", and X draws only the newest posts in a hidden tab, so each read is
+  merged into the previous X file (a post seen now replaces its older copy; one not drawn keeps its last counts for the
+  7-day window).
+- The Replies tab lists posts and replies together and the page no longer says which is which. The Posts tab lists only
+  originals: a post on the Replies tab that the Posts tab does not list, and that is newer than its oldest original, is a
+  reply.
+- X's profile page clears the tab's tag when it loads, so that one tab is found again by its place in Safari, only while
+  it is still on `https://x.com/` and while the Safari lock is held.
 
 | Read | Pages | Fields used | When |
 |---|---|---|---|
-| Numbers and glance | `/<you>/with_replies`, `/<you>` | user `followers_count`, `friends_count`, `pinned_tweet_ids_str`; per post `created_at`, `full_text`, `views.count`, `favorite_count`, `reply_count`, `retweet_count`, `quote_count`, `bookmark_count`, `in_reply_to_screen_name`, `article` → `publishedArticles[id].title` | every 6 h while *Read via your Safari login* is on |
-| Reply ideas | `/search?q=…&f=live` | per post author `screen_name`, `followers_count`, text, time, likes, replies | first reply time each day, `source=safari` |
-| Unfollow list | `/<you>/following` | per user `screen_name`, `following`, `followed_by`, `followers_count` | each run (daily), `source=safari` |
+| Numbers and glance | `/<you>/with_replies`, `/<you>` | the "Followers" and "Following" links; per post the engagement row, text, id (time from the id), "Replying to @…", "Pinned" | every 6 h |
+| Reply ideas | `/search?q=…&f=live` | per post author (from its link), text, time, likes, replies, views; follower counts are not on the page | first reply time each day, `source=safari` |
+| Unfollow list | `/<you>/following` | per row the handle and whether it says "Follows you"; user ids and follower counts are not on the page, so the unfollow job keeps its current list and says why | each run (daily), `source=safari` |
 
 ## X at a glance
 

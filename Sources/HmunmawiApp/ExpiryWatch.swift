@@ -155,6 +155,7 @@ struct ExpiryCard: View {
     @State private var editing = false
     @State private var showAll = false
     @State private var confirmClear = false
+    @State private var draftRenewal: Date?
 
     var body: some View {
         let items = watch.items(model)
@@ -202,9 +203,23 @@ struct ExpiryCard: View {
                         } message: { Text("Their expiry dates won't be checked any more. You can add them again.") }
                 }
                 PlanRows(watch: watch)
-                DatePicker("Apple Developer membership renews", selection: Binding(get: { watch.membership ?? .now.addingTimeInterval(365 * 86_400) },
-                                                                                    set: { watch.membership = $0 }), displayedComponents: .date)
-                Text("Apple doesn't share this date through its API; find it in your developer account under Membership.")
+                if let saved = watch.membership {
+                    DatePicker("Apple Developer membership renews", selection: Binding(get: { saved }, set: { watch.membership = $0 }),
+                               displayedComponents: .date)
+                    Button("Remove the date") { watch.membership = nil }.buttonStyle(.pill)
+                } else if let draft = draftRenewal {
+                    DatePicker("Apple Developer membership renews", selection: Binding(get: { draft }, set: { draftRenewal = $0 }),
+                               displayedComponents: .date)
+                    HStack {
+                        Button("Save the date") { watch.membership = draft; draftRenewal = nil }.buttonStyle(.pill)
+                        Button("Cancel") { draftRenewal = nil }.buttonStyle(.pill)
+                    }
+                } else {
+                    Text("Apple Developer membership: no date saved").foregroundStyle(.secondary)
+                    Button("Add the renewal date") { draftRenewal = Calendar.current.date(byAdding: .year, value: 1, to: .now) }
+                        .buttonStyle(.pill)
+                }
+                Text("Apple doesn't share this date through its API. Find it in your developer account under Membership (it says \"Renews …\"). Once saved, the Health page, the menu bar and your expiry alerts follow it. After you renew, set the new date here.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

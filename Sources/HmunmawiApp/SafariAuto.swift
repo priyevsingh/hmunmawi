@@ -164,6 +164,43 @@ enum SafariAuto {
     end run
     """#
 
+    /// The tab by its window and position, only when it is still on one of the allowed addresses (argv: mode "js" |
+    /// "close", window id, tab index, allowed parts joined by "|", code). For a page that clears `window.name` on load
+    /// (X's profile page does): safe while the lock is held, because no other job changes Safari's tab list then.
+    static let byIndexScript = #"""
+    on run argv
+      set mode to item 1 of argv
+      set wid to (item 2 of argv) as integer
+      set idx to (item 3 of argv) as integer
+      set AppleScript's text item delimiters to "|"
+      set okList to text items of (item 4 of argv)
+      set AppleScript's text item delimiters to ""
+      tell application "Safari"
+        try
+          set w to window id wid
+        on error
+          return "__NOTAB__"
+        end try
+        if (count of tabs of w) < idx then return "__NOTAB__"
+        set t to tab idx of w
+        set u to ""
+        try
+          set u to URL of t
+        end try
+        set good to false
+        repeat with a in okList
+          if u contains (contents of a) then set good to true
+        end repeat
+        if not good then return "__NOTAB__"
+        if mode is "close" then
+          close t
+          return "closed"
+        end if
+        return (do JavaScript (item 5 of argv) in t) as text
+      end tell
+    end run
+    """#
+
     static let closeScript = find + #"""
 
     on run argv
@@ -298,17 +335,28 @@ enum SafariAuto {
             self.windowID = windowID; self.index = index; self.tag = tag; self.needle = needle
         }
 
-        func js(_ code: String, timeout: Int = 45) async throws -> String {
+        /// Runs JavaScript in the tab. `allowed`: address parts that let a tab whose tag the page cleared be found by its
+        /// position instead (X's profile page clears it); nothing else is ever reached that way.
+        func js(_ code: String, timeout: Int = 45, allowed: [String] = []) async throws -> String {
             switch await SafariAuto.run(SafariAuto.runScript, args: [tag, needle, code], timeout: timeout) {
-            case .success(let out): if out == "__NOTAB__" { throw Failure.noTab }; return out
+            case .success(let out) where out != "__NOTAB__": return out
+            case .success:
+                guard !allowed.isEmpty, windowID > 0, index > 0,
+                      case .success(let out) = await SafariAuto.run(SafariAuto.byIndexScript,
+                          args: ["js", String(windowID), String(index), allowed.joined(separator: "|"), code], timeout: timeout),
+                      out != "__NOTAB__" else { throw Failure.noTab }
+                return out
             case .failure(let e): throw e
             }
         }
 
         /// True when the tab is closed or was already gone. Never throws.
-        func close() async -> Bool {
+        func close(allowed: [String] = []) async -> Bool {
             if closed { return true }
-            guard case .success(let out) = await SafariAuto.run(SafariAuto.closeScript, args: [tag, needle], timeout: 30) else { return false }
+            guard case .success(var out) = await SafariAuto.run(SafariAuto.closeScript, args: [tag, needle], timeout: 30) else { return false }
+            if out == "__NOTAB__", !allowed.isEmpty, windowID > 0, index > 0,
+               case .success(let byPosition) = await SafariAuto.run(SafariAuto.byIndexScript,
+                   args: ["close", String(windowID), String(index), allowed.joined(separator: "|"), ""], timeout: 30) { out = byPosition }
             closed = out == "closed" || out == "__NOTAB__"
             return closed
         }

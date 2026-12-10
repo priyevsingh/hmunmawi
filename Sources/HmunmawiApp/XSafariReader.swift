@@ -33,7 +33,8 @@ final class XSafariReader {
         UserDefaults.standard.set(Date.now, forKey: Self.lastKey)
         var merged: [String: XNative.Post] = [:]
         var counts: XNative.Read?
-        for page in ["with_replies", ""] {          // replies tab first; the posts tab adds older originals
+        var originals: [XNative.Post] = []
+        for page in ["with_replies", ""] {          // replies tab first; the posts tab (originals only) tells posts from replies
             let url = "https://x.com/\(h)" + (page.isEmpty ? "" : "/\(page)")
             guard let answer = await Self.readTab(url: url, js: XNative.storeJS(handle: h)) else {
                 note = "Couldn't use Safari. Allow Hmunmawi to control Safari (Settings → Permissions)."; return note
@@ -41,14 +42,19 @@ final class XSafariReader {
             do {
                 let r = try XNative.parse(answer, handle: h)
                 counts = counts ?? r
-                for p in r.posts { merged[p.url] = p }
+                if page.isEmpty { originals = r.posts }
+                for p in r.posts { merged[p.url] = merged[p.url] ?? p }
             } catch {
                 if merged.isEmpty { note = "X didn't give your numbers: \(error). Are you signed in to x.com as @\(h) in Safari?"; return note }
             }
         }
         guard let c = counts, !merged.isEmpty else { note = "No posts of @\(h) on the page yet."; return note }
+        // A page in a background tab draws only its newest posts, so build on the earlier read (same 7-day window).
+        let earlier = (try? Data(contentsOf: Self.file)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+            .map { XNative.posts(fromFile: $0, handle: h) } ?? []
+        let posts = XNative.merge(fresh: XNative.classify(all: Array(merged.values), originals: originals), previous: earlier, now: .now)
         var history = (UserDefaults.standard.dictionary(forKey: Self.historyKey) as? [String: Int]) ?? [:]
-        let doc = XNative.file(handle: h, read: .init(followers: c.followers, following: c.following, posts: Array(merged.values), pinned: c.pinned, pinnedIDs: c.pinnedIDs),
+        let doc = XNative.file(handle: h, read: .init(followers: c.followers, following: c.following, posts: posts, pinned: c.pinned, pinnedIDs: c.pinnedIDs),
                                now: .now, today: Date.now.localDay, history: &history)
         UserDefaults.standard.set(history, forKey: Self.historyKey)
         guard let data = try? JSONSerialization.data(withJSONObject: doc, options: [.sortedKeys]) else { return nil }
@@ -73,13 +79,17 @@ final class XSafariReader {
         var answer = ""
         do {
             let tab = try await session.open(url: url, needle: "x.com", seconds: 40)
+            // X's profile page clears the tab's tag when it loads; the tab is then found by its place in Safari,
+            // and only while it is still on x.com (the lock is held, so no other job moves tabs meanwhile).
+            let xOnly = ["https://x.com/"]
             for _ in 0..<15 {
                 try? await Task.sleep(for: .seconds(2))
-                do { answer = try await tab.js(js) }
+                do { answer = try await tab.js(js, allowed: xOnly) }
                 catch SafariAuto.Failure.noTab { break }
                 catch { answer = "{\"error\":\"\(error)\"}" }
                 if answer.contains(until.replacingOccurrences(of: "\\\"", with: "\"")) || answer.contains("signed out") { break }
             }
+            _ = await tab.close(allowed: xOnly)
         } catch {
             await session.exit()
             return nil

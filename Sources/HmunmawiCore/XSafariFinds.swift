@@ -7,17 +7,19 @@ public enum XSafariFinds {
     /// Accounts with this many followers are marked "keep": people follow them to read them, not for a follow-back.
     public static let bigAccount = 50_000
 
-    static let storeFinder = """
-    var root=document.getElementById('react-root'); if(!root) return JSON.stringify({error:'not an X page'});
-    var key=Object.keys(root).find(function(k){return k.indexOf('__reactContainer')===0});
-    var stack=key?[root[key]]:[], seen=0, store=null;
-    while(stack.length && seen<30000){ var f=stack.pop(); seen++;
-      var p=f.memoizedProps; if(p && p.store && typeof p.store.getState==='function'){ store=p.store; break; }
-      if(f.child) stack.push(f.child); if(f.sibling) stack.push(f.sibling); }
-    if(!store) return JSON.stringify({error:'still loading'});
-    var ents=store.getState().entities||{};
-    var users=(ents.users&&ents.users.entities)||{}, tweets=(ents.tweets&&ents.tweets.entities)||{};
-    """
+    /// The Following page's rows as drawn on screen (X's data store is gone since Dec 2026): who you follow ("Unfollow
+    /// @name" buttons; "Follow @name" ones are suggestions) and whether the row says "Follows you". Kept in
+    /// `window.__hmFollowing`, so repeated calls while the page scrolls add up. The page shows no user ids and no
+    /// follower counts any more; a row it cannot read as a whole counts as a follow-back, so nobody is suggested by mistake.
+    static let followingRows = #"""
+    var acc=window.__hmFollowing=window.__hmFollowing||{};
+    Array.prototype.forEach.call(document.querySelectorAll('button[aria-label]'),function(b){
+      var m=/^Unfollow @([A-Za-z0-9_]{1,15})$/.exec(b.getAttribute('aria-label')||''); if(!m||m[1].toLowerCase()===me) return;
+      var c=b; while(c.parentElement&&c.getAttribute('role')!=='link'){c=c.parentElement; if(c.tagName==='MAIN'||c.tagName==='BODY'){c=null;break;}}
+      acc[m[1].toLowerCase()]={handle:m[1], id:'', back:c?/Follows you/i.test(c.innerText||''):true, followers:0};
+    });
+    var users=Object.keys(acc).map(function(k){return acc[k];});
+    """#
 
     // MARK: Unfollow list
 
@@ -25,11 +27,9 @@ public enum XSafariFinds {
     public static func followingJS(handle: String) -> String {
         """
         (function(){
-          \(storeFinder)
           var me='\(handle.lowercased())';
-          var out=Object.values(users).filter(function(u){return u.following===true && (u.screen_name||'').toLowerCase()!==me})
-            .map(function(u){return {handle:u.screen_name, back:u.followed_by===true, followers:u.followers_count||0}});
-          return JSON.stringify({users:out});
+          \(followingRows)
+          return JSON.stringify({users:users});
         })()
         """
     }
@@ -65,13 +65,14 @@ public enum XSafariFinds {
     public static func searchJS(handle: String) -> String {
         """
         (function(){
-          \(storeFinder)
           var me='\(handle.lowercased())';
-          var out=Object.keys(tweets).map(function(i){var t=tweets[i], u=users[t.user]||{};
-              return {id:i, author:u.screen_name||'', followers:u.followers_count||0, created_at:t.created_at,
-                text:(t.full_text||t.text||'').slice(0,600), reply:!!t.in_reply_to_status_id_str, retweet:!!t.retweeted_status,
-                likes:t.favorite_count||0, replies:t.reply_count||0, views:(t.views&&t.views.count)||0}; })
-            .filter(function(t){return t.author && t.author.toLowerCase()!==me && !t.reply && !t.retweet});
+          var acc=window.__hmPosts=window.__hmPosts||{};
+          \(XNative.scanFunction)
+          hmScan(acc);
+          var out=Object.keys(acc).map(function(i){var t=acc[i];
+              return {id:i, author:t.author||'', followers:0, created_at:t.created_at, text:t.text, reply:t.reply, retweet:false,
+                likes:t.likes, replies:t.replies, views:t.views}; })
+            .filter(function(t){return t.author && t.author.toLowerCase()!==me && !t.reply});
           return JSON.stringify({tweets:out});
         })()
         """

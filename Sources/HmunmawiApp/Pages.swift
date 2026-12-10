@@ -219,7 +219,9 @@ struct HealthPage: View {
             if let account = model.snapshots("account.snapshot").first?.payload {
                 GlassPanel(title: "Apple Developer account") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 12) {
-                        AccountFact(label: "Membership renews", value: Format.fullDay(account[path: "renews"]), detail: account[path: "fee"]?.string)
+                        AccountFact(label: "Membership renews", value: Format.fullDay(MembershipDate.effective(typed: ExpiryWatch.shared.membership, feed: account[path: "renews"]?.string)
+                                                                       .map { JSONValue.string(ISO8601DateFormatter().string(from: $0.date)) } ?? account[path: "renews"]),
+                                    detail: account[path: "fee"]?.string)
                         AccountFact(label: "Next certificate expiry", value: Format.fullDay(HealthCheck.certificateExpiry(for: model, account: account)), detail: nil)
                         AccountFact(label: "Devices", value: Format.number(account[path: "devices"]),
                                     detail: "\(Format.number(account[path: "users"])) team members")
