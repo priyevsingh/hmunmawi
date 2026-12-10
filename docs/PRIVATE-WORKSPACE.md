@@ -599,24 +599,43 @@ same rules Hmunmawi follows, so your scripts and the app never trip over each ot
    if it stays busy, try again at the next run.
 2. **Open your own tab, tag it, close it.** Open the page in a new tab, wait until it has loaded, then set
    `window.name = "hm-auto:<owner>:<job>:<epoch>:<random>"` (a name set before loading is cleared by Safari) and do
-   this in one AppleScript call that closes the tab itself if the page never loads. After that find the tab only by
-   that name, never by its position or as "the last tab", and close it in a `finally` that always runs.
-3. **Sweep leftovers.** At the start of a run, close tabs on your own sites whose name starts with `hm-auto:` and is more
-   than two minutes old (a run that was killed left it).
+   this in one AppleScript call that closes the tab itself if the page never loads. Find the tab by that name, never
+   as "the last tab" or "the front tab", and close it in a `finally` that always runs.
+3. **Some pages wipe the tag.** X's profile page, for one, clears `window.name` after your script set it, and then no
+   lookup by name can ever find the tab again (it stays open for ever). So also remember where you opened it (the
+   window id and the tab's position, both known at that moment). When a lookup by name finds nothing, use that
+   place, but only if the tab's address still contains the site you opened and it carries no other job's tag, and set
+   the tag again at once so the next lookup works. This is safe only because you hold the lock (nobody else moves
+   tabs) and you look every few seconds, so the position cannot have drifted. Never close an untagged tab only
+   because it is on your site: **your own tabs have no tag either.**
+4. **Find and act in one call.** Look the tab up and run your JavaScript (or close it) inside the **same** AppleScript
+   `tell`. If you look it up, leave the `tell`, and use the reference afterwards, a tab you or the owner closes in
+   between turns it into `Invalid index`, your script dies and the tab is left behind.
+5. **Sweep leftovers.** At the start of a run, close tabs on your own sites whose name starts with `hm-auto:` and is more
+   than two minutes old (a run that was killed left it). Also keep a small note of every tab you open (window id,
+   position, site, time) and remove it when you close the tab; a later run can then close a tab that lost its tag when
+   the same place still shows the same site, and should show you, not guess, when it cannot be sure.
+
+> [!WARNING]
+> **A classic trap:** inside `tell application "Safari"` the word `tab` is Safari's tab *class*, not a tab character.
+> A listing built as `url & tab & name` has no tab in it, so a sweep that splits on `\t` silently finds nothing and
+> never closes anything. Use `(ASCII character 9)`. (Hmunmawi's own sweep had exactly this bug until 1.8.2.)
 
 ```mermaid
 flowchart LR
     A["Take safari.lock"] --> B["Close old tagged tabs"]
     B --> C["Open own tab, wait for load, tag it"]
-    C --> D["Work: find the tab by its tag"]
+    C --> D["Work: find the tab by its tag,\nelse by its place, then tag it again"]
     D --> E["Close the tab, always"]
     E --> F["Release the lock"]
     C -->|page never loads| X["Script closes the tab itself"]
     X --> F
 ```
 
-The owner's hub does exactly this in one small Python module; every Safari job there, and every Safari job in
-Hmunmawi, uses it, so there is never a leftover tab and never a job that fails because "its tab wasn't there".
+The owner's hub does exactly this in one small Python module (`scripts/safari_tabs.py`) and Hmunmawi does it in
+`SafariAuto`; both write to one shared note file (`~/Library/Application Support/Hmunmawi/safari-tabs-ledger.json`) while
+holding the lock. Every Safari job uses them, so leftover tabs are rare, and a job never fails only because "its tab
+wasn't there".
 
 ### Sentry uptime monitors
 

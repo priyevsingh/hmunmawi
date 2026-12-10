@@ -10,6 +10,18 @@ Give this guide to your coding agent when you want it to help connect and inspec
 
 > *"Help me set up Hmunmawi (`/Applications/Hmunmawi.app`) for my iOS app by following `docs/AGENT-SETUP.md`. I only want App Store Connect right now (no Private Workspace, website, or social scripts). Run `hm doctor`, tell me any button I need to click in the app, and verify when my app shows up."*
 
+## Who does what
+
+| | 🧑 You (a few clicks) | 🤖 Your agent (everything else) |
+|---|---|---|
+| **Install** | Install the notarized `.zip`, open the app once | Checks `hm doctor` and tells you what is missing |
+| **Allow** | Press **Allow App Store Connect** and **Approve** in **Log → Waiting** | Stages the keys (`hm set-key ... value=- < file`), never prints them |
+| **Check** | Look at the green checkmarks | Runs `hm doctor`, `hm status`, `hm review-list` |
+| **Later** | Switch things on in **Settings → Jobs** | Reads and reports (`hm unfollow-status`, `hm routine-list`), can pause a job; never starts one |
+
+> [!IMPORTANT]
+> **Guard rails for agents:** never run bare `swift build` / `swift run`; never put a secret on a command line or in chat; never start automatic X unfollows, add a routine that acts on an outside account, or approve your own change. Those are the owner's clicks, in the app.
+
 ## How the Human + Agent Handoff Works
 
 Hmunmawi protects your keys and App Store Connect account: an agent can read everything and stage key updates, **but only you can click Allow and Approve in the app**.

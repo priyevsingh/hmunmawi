@@ -443,7 +443,7 @@ Every routine, Mac job and bot on one map: where its data comes from, who works 
 
 <details><summary>How it works</summary>
 
-A 24-hour strip of every run today, and what runs next.
+A 24-hour strip of every run today, and what runs next. A job you **paused** stays on the strip as a **Paused** row with its **Resume** button, so it is never lost. If a job leaves a Safari tab behind that Hmunmawi cannot tell from one of yours, a **Leftover Safari tabs** card appears above the Expiry watchdog with a **Close them** button; tabs it can recognise are closed on their own, and none of yours is ever closed by guessing.
 
 </details>
 
@@ -464,7 +464,7 @@ The weekly routines, day by day. **+** adds a routine. Kinds include reminders, 
 
 <details><summary>How it works</summary>
 
-*X reply ideas* and *X unfollow list* ask **who reads X**: Grok Bot (it reads and searches X for free), or Hmunmawi itself through your signed-in Safari, read-only. Without Grok Bot or an AI key, replies are drafted **free by Apple's on-device AI**: nothing leaves your Mac. You always post and reply yourself; unfollows are by hand from the list, or, if you add **X unfollows (automatic)**, a few a day done for you in your Safari (off by default, capped, stops at any sign of trouble). Set it up: [Set up X](X-SETUP.md).
+*X reply ideas* and *X unfollow list* ask **who reads X**: Grok Bot (it reads and searches X for free), or Hmunmawi itself through your signed-in Safari, read-only. Without Grok Bot or an AI key, replies are drafted **free by Apple's on-device AI**: nothing leaves your Mac. You always post and reply yourself; unfollows are by hand from the list, or, if you add **X unfollows (automatic)**, a few a day done for you in your Safari. It is off by default, asks every time you switch it on (who to unfollow, how many a day, who to keep), checks every account on its own profile first, stops at any sign of trouble, and has a list screen (**Settings → Jobs → View list**) that shows what it did, who is next and when it is **Complete**. Set it up: [Set up X](X-SETUP.md); how it works: [X unfollows, explained](X-UNFOLLOWS.md). Hmunmawi opens X as little as it can: it skips its own X read when another reader already refreshed your numbers in the last 6 hours, and a failed read waits before trying again.
 
 <table><tr>
 <td width="50%" align="center"><b>🤖 With Grok Bot</b><br><img src="images/guide/x-reply-ideas-grok.png" alt="X reply ideas with Grok Bot"></td>
@@ -597,7 +597,7 @@ Group apps into a project or add a website (visitors, enquiries, search); the to
 
 The on/off switches your own scripts read, from a small JSON file in your workspace: each channel (Reddit, Discord, Instagram, YouTube Shorts, X), Instagram details (post suggestions, new carousels, warm-up sessions), "account warmed up" per platform (on = no warm-up steps, only real post ideas), and any other true/false your file has. Each switch has a one-line explanation. Hmunmawi changes only the value you flip, writes the file atomically and keeps every other key and note as it was; your scripts see the change on their next run. Every flip is written to the activity log. No file yet? The tab says how to add one, or press **Choose…**. To stop a whole scheduled Mac job instead, use **Pause** on its row in Automations. File format: [Job switches](PRIVATE-WORKSPACE.md#job-switches).
 
-At the top, **Run by Hmunmawi** lists the jobs Hmunmawi itself runs for you: X unfollows (automatic), Watch my services, Mac-alive heartbeat (Sentry), Check links on my site and Check my workspace Python. Each shows "Not set up" with a **Set up…** button (the same form as Automations → +) until you add it, then an on/off switch with when it runs and its last result. Nothing there deploys, repairs or posts without your OK.
+At the top, **Run by Hmunmawi** lists the jobs Hmunmawi itself runs for you: X unfollows (automatic), Watch my services, Mac-alive heartbeat (Sentry), Check links on my site and Check my workspace Python. Each shows "Not set up" with a **Set up…** button (the same form as Automations → +) until you add it, then an on/off switch with when it runs and its last result. **X unfollows (automatic)** shows its status (Not started, Running, Paused, Held or Complete) and a **View list** button; switching it on always opens the **Start** sheet first ([how it works](X-UNFOLLOWS.md)). Nothing there deploys, repairs or posts without your OK.
 
 </details>
 

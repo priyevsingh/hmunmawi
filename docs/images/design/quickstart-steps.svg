@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="t">
+  <title id="t">Three steps, about four minutes: install, connect App Store Connect, start</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B0E16"/><stop offset="1" stop-color="#141A2B"/></linearGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34D399"/><stop offset="0.5" stop-color="#7AA2FF"/><stop offset="1" stop-color="#B38BFF"/></linearGradient>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000" flood-opacity="0.4"/></filter>
+  </defs>
+  <rect width="1200" height="300" rx="24" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="1199" height="299" rx="23.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"/>
+  <g font-family="-apple-system, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="48" y="50" font-size="14" font-weight="700" fill="#7AA2FF" letter-spacing="2">ABOUT FOUR MINUTES</text>
+    <path d="M170 118H1030" stroke="url(#line)" stroke-width="4" stroke-linecap="round"/>
+    <g transform="translate(170,118)"><circle r="26" fill="#0B0E16" stroke="#34D399" stroke-width="4"/><text y="8" font-size="22" font-weight="800" fill="#34D399" text-anchor="middle">1</text></g>
+    <g transform="translate(600,118)"><circle r="26" fill="#0B0E16" stroke="#7AA2FF" stroke-width="4"/><text y="8" font-size="22" font-weight="800" fill="#7AA2FF" text-anchor="middle">2</text></g>
+    <g transform="translate(1030,118)"><circle r="26" fill="#0B0E16" stroke="#B38BFF" stroke-width="4"/><text y="8" font-size="22" font-weight="800" fill="#B38BFF" text-anchor="middle">3</text></g>
+    <g text-anchor="middle">
+      <text x="170" y="182" font-size="20" font-weight="800" fill="#F2F4FA">Install</text>
+      <text x="170" y="208" font-size="15" fill="#9AA4BC">Download the notarized .zip,</text><text x="170" y="228" font-size="15" fill="#9AA4BC">drag it to Applications.</text>
+      <text x="170" y="258" font-size="13" font-weight="700" fill="#34D399">1 minute</text>
+      <text x="600" y="182" font-size="20" font-weight="800" fill="#F2F4FA">Connect App Store Connect</text>
+      <text x="600" y="208" font-size="15" fill="#9AA4BC">Paste your Issuer ID, Key ID and .p8.</text><text x="600" y="228" font-size="15" fill="#9AA4BC">Vendor Number only for paid apps.</text>
+      <text x="600" y="258" font-size="13" font-weight="700" fill="#7AA2FF">2 minutes</text>
+      <text x="1030" y="182" font-size="20" font-weight="800" fill="#F2F4FA">Alerts, then Start</text>
+      <text x="1030" y="208" font-size="15" fill="#9AA4BC">Pick your menu bar badge and Mac</text><text x="1030" y="228" font-size="15" fill="#9AA4BC">notifications, preview, press Start.</text>
+      <text x="1030" y="258" font-size="13" font-weight="700" fill="#B38BFF">1 minute</text>
+    </g>
+  </g>
+</svg>

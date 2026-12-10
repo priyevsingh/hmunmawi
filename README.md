@@ -1,11 +1,10 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="Hmunmawi icon">
+  <img src="docs/images/design/hero.svg" alt="Hmunmawi: every morning, one calm answer. Win, Worry, Next." width="100%">
 </p>
 
 <h1 align="center">Hmunmawi</h1>
 
 <p align="center">
-  <b>Every morning, one calm answer: what you won, what to watch, what to do next.</b><br>
   A free, open-source Mac command center for indie makers running Apple apps (iPhone, iPad, Watch, Mac, TV, Vision Pro), website projects, search, social channels, and scheduled Mac jobs—with zero cloud dashboards or surprise changes.
 </p>
 
@@ -22,11 +21,9 @@
 > [!TIP]
 > **Only have 1 iOS app?** Start with [docs/QUICKSTART.md](docs/QUICKSTART.md) (5 minutes, App Store Connect key only). Want **Claude Code / Cursor / Codex** to set it up with you? Give your agent [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md). You do **not** need Private Workspace, websites, X, or Python scripts.
 
-```mermaid
-flowchart LR
-    A["1. Just 1 iOS App\nInstall Release .zip + App Store Connect key\n(Vendor Number optional for free apps)"] --> B["2. Optional App Add-Ons\nRevenueCat · Sentry · PostHog · ntfy"]
-    B --> C["3. Optional Studio / Web Mode\nWebsites · Social · Mail · Private Workspace Scripts"]
-```
+<p align="center">
+  <a href="docs/QUICKSTART.md"><img src="docs/images/design/paths.svg" alt="Choose your path: one iOS app in 5 minutes, set up with an AI agent, or the full studio" width="100%"></a>
+</p>
 
 <p align="center">
   <a href="https://github.com/priyevsingh/hmunmawi/actions/workflows/ci.yml"><img alt="CI: build and tests" src="https://github.com/priyevsingh/hmunmawi/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -65,7 +62,7 @@ Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 
 - **Apple apps:** sales, subscriptions, reviews, ratings, releases and TestFlight, with a Rejection Shield that catches what could get a version rejected before you submit (shows a **Ready to submit** checklist with 1-click reversible fixes, and submits only after you confirm), TestFlight tidy-up, offer codes, featuring nominations, product page tests, proactive review reply drafts posted only when you approve or press Post, and **Customer Release Notifications** (`Apps → Notify Subscribers`) to email opt-in users cleanly after a release.
 - **Live sales:** the next morning, within minutes, or within seconds through a free relay in your own Cloudflare account that takes only your own apps' notifications and that Hmunmawi keeps up to date. Its App Store webhook secret is made once at first setup, kept in your Keychain, reused on every worker update and never rotated automatically; Hmunmawi keeps Apple's webhooks set to it and checks them daily.
 - **Websites and search:** visitors and AI-bot reads from Cloudflare, multi-project visitors and production deploy health from Vercel (with **Detect from repo…** and project-matched Redeploy waiting for your OK), failing GitHub checks on your website's repository, Google Search Console and Bing clicks, top searches and pages, a "website down" watch, a weekly check of every outside link on your site, next steps like searches that have no page yet and ranking pages nobody clicks, and a Search health card with Fix buttons fed by your own monitor script.
-- **Social and creative:** YouTube subscribers, views and newest videos; X numbers, post drafts at your best hours, reply ideas (kept to your topics and your "Words I never use", never naming an outdated app version), and unfollows by hand from a daily list or (opt-in) automatic, a few a day through your Safari login; plans and to-dos for Shorts, Reels, carousels, Reddit and Discord posts and articles from your own scripts; and one-tap switches (Settings → Jobs) that turn each channel, and each account's warm-up suggestions, on or off for your scripts. Hmunmawi tracks, plans, queues and reminds; it never posts for you.
+- **Social and creative:** YouTube subscribers, views and newest videos; X numbers, post drafts at your best hours, reply ideas (kept to your topics and your "Words I never use", never naming an outdated app version), and unfollows by hand from a daily list or (opt-in) automatic: you choose who (people who don't follow you back, or a number at random), how many a day and who it never touches, and you can see every account it unfollowed, who is next and when it is Complete; plans and to-dos for Shorts, Reels, carousels, Reddit and Discord posts and articles from your own scripts; and one-tap switches (Settings → Jobs) that turn each channel, and each account's warm-up suggestions, on or off for your scripts. Hmunmawi tracks, plans, queues and reminds; it never posts for you.
 - **Content publishing:** articles and posts you produce show up as to-dos and as jobs on the Automations map, so you can see what is due, what ran and what failed.
 - **Outreach and mail:** an outreach list with follow-up reminders, a check before you add an outlet (page, contact, paid-only, language, already pitched), automatic reply/bounce/opt-out bookkeeping with 1-click Undo, matched reply body reading, pre-drafted follow-ups and pitches parked in Log → Waiting (respecting do-not-contact, embargo and 1-follow-up-per-outlet rules), and approve-to-send over TLS/STARTTLS SMTP or Zoho Mail compose.
 - **Crashes and health:** crash-free sessions and freezes from Sentry separated cleanly into live-release vs older-release freezes, strictly **read-only** open Sentry problems in plain words (with crash-first triage ranking in `hm services` and 1-click **Copy brief for Claude** in `Apps → Stability`), a Mac-alive heartbeat so Sentry tells you when this Mac stops, failed Mac jobs retried, amber "needs a look" items from your scripts, broken Python environments found and repaired on your tap, Find my key discovery and Keychain recovery across rebuilds (connections, Vercel/GitHub tokens, AI providers), keys, certificates, domains, plans and trials watched for expiry, and your own fix scripts run when a problem appears.
@@ -139,7 +136,7 @@ everything else is exactly what the app shows.
 <tr><td width="30%">🩹 <b>Heals itself</b></td><td>Failed Mac jobs retried, stuck connections restarted, missed runs caught up, daily backups restored automatically.</td></tr>
 <tr><td width="30%">🌐 <b>Your numbers anywhere</b></td><td>Hmunmawi publishes your numbers as one web page you can open on your iPhone, iPad or any browser, share with your team behind a login, or turn into a public "open startup" page. You host it (Cloudflare Pages, Netlify or your own server); nothing goes through us. <a href="docs/GUIDE.md#your-own-portal-">See the portal</a>.</td></tr>
 <tr><td width="30%">🧠 <b>Free AI, on your Mac</b></td><td>Apple's on-device AI drafts your X replies for free: no key, nothing leaves your Mac. Bring any AI key for more, or use none at all. <a href="docs/AI-AND-COSTS.md#apples-on-device-ai">When and how</a>.</td></tr>
-<tr><td width="30%">𝕏 <b>Grow on X, safely</b></td><td>Your X numbers, best posting hours, ready replies, and unfollows by hand or (opt-in) automatic, slow and capped, through your own Safari login. You always post yourself. <a href="docs/X-SETUP.md">Set up X</a>.</td></tr>
+<tr><td width="30%">𝕏 <b>Grow on X, safely</b></td><td>Your X numbers, best posting hours, ready replies, and unfollows by hand or (opt-in) automatic: your criteria, a small daily number, your Keep list and your newest follows protected, with a list screen that shows what it did. You always post yourself. <a href="docs/X-SETUP.md">Set up X</a> · <a href="docs/X-UNFOLLOWS.md">How X unfollows works</a>.</td></tr>
 <tr><td width="30%">🤖 <b>Agent-ready</b></td><td>Claude Code, Cursor and others read what you see through <code>hm</code> or MCP, under the same approval rules.</td></tr>
 </table>
 
@@ -177,6 +174,7 @@ Hmunmawi updates itself: Hmunmawi → Check for Updates… The update window say
 | [**AI Agent Setup**](docs/AGENT-SETUP.md) | Give this to Claude Code, Cursor, or Codex to install, run `hm doctor`, and connect your app |
 | [**The full guide**](docs/GUIDE.md) | Every page, card, setting and connection, with pictures from a real Mac |
 | [Set up X](docs/X-SETUP.md) | Your X numbers and glance, drafts at your best hours, reply ideas, and unfollows by hand or automatic, with or without Grok Bot (also for your agent) |
+| [**X unfollows, explained**](docs/X-UNFOLLOWS.md) | Choose who it unfollows, see what it did, and how it keeps your account safe: criteria, the four checks, the list screen, Running / Paused / Held / Complete |
 | [GitHub Discussions](https://github.com/priyevsingh/hmunmawi/discussions) | Q&A & Setup Help, Add-ons, Scripts & MCP, Wall of Apps / Show & Tell, and Ideas & Feature Requests |
 | [hm commands](docs/HM-COMMANDS.md) | Every command an agent (or you) can run, and what needs approval |
 | [Routines](docs/ROUTINES.md) | Everything Hmunmawi can run on its own clock, and how to set each one up |
