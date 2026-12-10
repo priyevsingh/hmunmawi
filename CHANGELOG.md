@@ -2,6 +2,23 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.1 (build 205), 10 Dec 2026
+
+**In plain English**
+- **Your X numbers work again.** X redesigned its pages and every X read stopped; Hmunmawi now reads what the page shows, so Read now, reply ideas and the Following list come back.
+- **Gentler on your X account.** Hmunmawi opens X as rarely as it can: not at all when another reader already refreshed your numbers, and never again right after a failed read.
+- **Your Apple Developer renewal date works for everyone.** Type it once on Automations and the Health page, the menu bar and your expiry alerts all follow it; after you renew, set the new date there.
+
+**Added**
+- **Developer membership date for every user:** `MembershipDate` (Core) picks the date typed in the Expiry watchdog over a feed date; the Health row, the Developer account panel and the portal summary use it; the Expiry card shows "no date saved" until you save one (it used to show a made-up date a year away) and notes where to set the new date after a renewal.
+- **Spacing between X reads:** `XSafariReader.freshOtherFile` skips the app's own read when another X file was written in the last 6 hours (`Read now` always reads).
+- **Position fallback for a tab whose tag a page clears:** `SafariAuto.Tab.js(_:allowed:)` / `close(allowed:)` find the tab by its window and place, only while it is on an allowed address and the Safari lock is held (X's profile page clears `window.name`).
+
+**Fixed**
+- **X reads after X's Dec 2026 redesign (no `#react-root`, no `data-testid`):** `XNative.storeJS` now reads the drawn page (engagement row, text, id; time from the post id; followers and following links); replies are told apart with the Posts tab (`XNative.classify`) and each read is merged into the previous X file (`XNative.merge`, `posts(fromFile:)`), because a background tab only draws the newest posts.
+- **Reply ideas and the Following list on the new page:** `XSafariFinds.searchJS` / `followingJS` and `XUnfollow.followingScrollJS` read the drawn rows ("Unfollow @name", "Follows you"); a row they cannot read counts as a follow-back.
+- **Automatic unfollows on the new profile page:** `XUnfollow.probeJS`, `clickFollowingJS`, `confirmJS` and `ariaMenuJS` use the tab title, the "Account menu" button, the plain text "Follows you" and the profile's own "Unfollow @handle" button; the confirm button is pressed only in a dialog that opens with exactly that account's name; accounts are listed by handle (the page shows no user ids); big accounts (50,000+ followers) are skipped on the profile page, where the count is shown. Tested live on one account (unfollow and follow back).
+
 ## 1.8.0 (build 204), 9 Dec 2026
 
 **In plain English**

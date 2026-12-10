@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.8.1",
+      "items": [
+        {
+          "title": "Your X numbers work again",
+          "detail": "X redesigned its pages and every X read stopped. Hmunmawi now reads what the page shows, so Read now, reply ideas and your Following list come back.",
+          "action": "settings:general"
+        },
+        {
+          "title": "Gentler on your X account",
+          "detail": "Hmunmawi opens X as rarely as it can: not at all when another reader already refreshed your numbers, and never again right after a failed read.",
+          "action": "settings:general"
+        },
+        {
+          "title": "Your Apple Developer renewal date works for everyone",
+          "detail": "Type it once on Automations. The Health page, the menu bar and your expiry alerts all follow it. After you renew, set the new date there.",
+          "action": "page:automations"
+        }
+      ]
+    },
+    {
       "version": "1.8.0",
       "items": [
         {
