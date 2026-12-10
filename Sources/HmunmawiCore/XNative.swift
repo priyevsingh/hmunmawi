@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reading your own X numbers from your signed-in X page (no paid X API, no key): the JavaScript that reads the posts
-/// X's own page already loaded into its data store, and the X file built from them (docs/X-FILE.md). Pure.
+/// X's own page drew on screen, and the X file built from them (docs/X-FILE.md). Pure.
 public enum XNative {
     /// X handles: 1-15 letters, digits or underscores (no @).
     public static func validHandle(_ h: String) -> String? {
@@ -9,29 +9,56 @@ public enum XNative {
         return t.wholeMatch(of: /[A-Za-z0-9_]{1,15}/) != nil ? t : nil
     }
 
-    /// Finds X's data store in the page and returns your account's counts and posts as JSON (read-only; no requests).
+    /// Reads the posts on the page X drew (read-only; no requests, no clicks). X's page no longer exposes its internal
+    /// data store (Dec 2026: no `#react-root`, no `data-testid`), so this reads what is on screen: each post's
+    /// engagement row ("8 replies, 1 repost, 590 views"), its text, its author and its id; the post time comes from
+    /// the id itself (X ids are time-ordered). What it has seen stays in `window.__hmPosts`, so repeated calls on one
+    /// page add up. A page in a background tab only draws its first posts; `merge` keeps older ones from the last read.
+    /// `scanFunction` defines `hmScan(acc)`; `XSafariFinds.searchJS` uses it too.
+    static let scanFunction = #"""
+    function hmNum(s){var m=/([\d.,]+)\s*([KkMm]?)/.exec(s||''); if(!m) return 0; var n=parseFloat(m[1].replace(/,/g,'')); if(isNaN(n)) return 0; return Math.round(n*({k:1e3,m:1e6}[m[2].toLowerCase()]||1));}
+    function hmWhen(id){try{return new Date(Number((BigInt(id)>>22n)+1288834974657n)).toISOString();}catch(e){return null;}}
+    function hmScan(acc){
+      Array.prototype.forEach.call(document.querySelectorAll('[role=group][aria-label]'),function(g){
+        var lab=g.getAttribute('aria-label')||''; if(!/\b(views?|repl(y|ies)|likes?|reposts?|bookmarks?)\b/i.test(lab)) return;
+        var box=g, id=null, who=null;
+        for(var i=0;i<14&&box.parentElement;i++){
+          box=box.parentElement;
+          if(box.querySelectorAll('[role=group][aria-label]').length>1){box=null;break;}
+          var a=Array.prototype.find.call(box.querySelectorAll('a[href*="/status/"]'),function(x){return /^\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(x.getAttribute('href'));});
+          if(a){var m=/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)$/.exec(a.getAttribute('href')); who=m[1]; id=m[2]; break;}
+        }
+        if(!box||!id) return;
+        var lang=box.querySelector('[lang]'), full=box.innerText||'';
+        var rep=/Replying to\s+@?([A-Za-z0-9_]{1,15})/i.exec(full);
+        var c={replies:0,reposts:0,likes:0,bookmarks:0,views:0};
+        lab.split(',').forEach(function(p){var m=/^\s*([\d.,]+[KkMm]?)\s+([A-Za-z]+)/.exec(p); if(!m) return; var w=m[2].toLowerCase();
+          if(w.indexOf('repl')===0) c.replies=hmNum(m[1]); else if(w.indexOf('repost')===0) c.reposts=hmNum(m[1]); else if(w.indexOf('like')===0) c.likes=hmNum(m[1]);
+          else if(w.indexOf('bookmark')===0) c.bookmarks=hmNum(m[1]); else if(w.indexOf('view')===0) c.views=hmNum(m[1]);});
+        acc[id]={id:id,author:who,created_at:hmWhen(id),text:((lang&&lang.innerText)||'').slice(0,600),reply:!!rep,reply_to:rep?rep[1]:null,
+          article:null,views:c.views,likes:c.likes,replies:c.replies,reposts:c.reposts,quotes:0,bookmarks:c.bookmarks,
+          pinned:/(^|\n)\s*Pinned\s*(\n|$)/i.test(full)};
+      });
+    }
+    """#
+
+    /// Your own posts, your follower and following counts, as JSON (the shape `parse` reads).
     public static func storeJS(handle: String) -> String {
         """
         (function(){
-          var root=document.getElementById('react-root'); if(!root) return JSON.stringify({error:'not an X page'});
-          var key=Object.keys(root).find(function(k){return k.indexOf('__reactContainer')===0});
-          var stack=key?[root[key]]:[], seen=0, store=null;
-          while(stack.length && seen<30000){ var f=stack.pop(); seen++;
-            var p=f.memoizedProps; if(p && p.store && typeof p.store.getState==='function'){ store=p.store; break; }
-            if(f.child) stack.push(f.child); if(f.sibling) stack.push(f.sibling); }
-          if(!store) return JSON.stringify({error:'still loading'});
-          var st=store.getState(), ents=st.entities||{};
-          var users=(ents.users&&ents.users.entities)||{}, tweets=(ents.tweets&&ents.tweets.entities)||{};
-          var me=Object.values(users).find(function(u){return (u.screen_name||'').toLowerCase()==='\(handle.lowercased())'});
-          if(!me) return JSON.stringify({error:'signed out or wrong account'});
-          var arts=(ents.publishedArticles&&ents.publishedArticles.entities)||{};
-          var out=Object.keys(tweets).filter(function(i){var t=tweets[i]; return (t.user===me.id_str||t.user_id_str===me.id_str) && !t.retweeted_status;})
-            .map(function(i){var t=tweets[i], a=t.article&&arts[t.article]; return {id:i, created_at:t.created_at, text:(t.full_text||t.text||'').slice(0,280),
-              reply:!!t.in_reply_to_status_id_str, reply_to:t.in_reply_to_screen_name||null, article:(a&&a.title)?String(a.title).slice(0,200):null,
-              views:(t.views&&t.views.count)||0, likes:t.favorite_count||0, replies:t.reply_count||0,
-              reposts:t.retweet_count||0, quotes:t.quote_count||0, bookmarks:t.bookmark_count||0};});
-          return JSON.stringify({followers:me.followers_count, following:me.friends_count,
-            pinned:(me.pinned_tweet_ids_str||[])[0]||null, pinned_ids:(me.pinned_tweet_ids_str||[]), tweets:out});
+          var ME='\(handle.lowercased())';
+          var acc=window.__hmPosts=window.__hmPosts||{};
+          \(scanFunction)
+          hmScan(acc);
+          function stat(sel,re){var a=document.querySelector(sel); var m=a&&re.exec(a.innerText||''); return m?hmNum(m[1]+m[2]):null;}
+          var fol=stat('a[href$="/verified_followers"], a[href$="/followers"]',/([\\d.,]+)\\s*([KkMm]?)\\s*Followers/i);
+          var fing=stat('a[href$="/following"]',/([\\d.,]+)\\s*([KkMm]?)\\s*Following/i);
+          if(/^\\/(i\\/flow|login)/.test(location.pathname.toLowerCase())) return JSON.stringify({error:'signed out or wrong account'});
+          var list=Object.keys(acc).map(function(k){return acc[k];}).filter(function(p){return (p.author||'').toLowerCase()===ME;});
+          if(!list.length) return JSON.stringify({error:'still loading', count:0});
+          var pins=list.filter(function(p){return p.pinned;}).map(function(p){return p.id;});
+          return JSON.stringify({followers:fol,following:fing,pinned:pins[0]||null,pinned_ids:pins,count:list.length,
+            tweets:list.map(function(p){var q=Object.assign({},p); delete q.pinned; delete q.author; return q;})});
         })()
         """
     }
@@ -85,6 +112,53 @@ public enum XNative {
         let pinnedIDs = parsedPinnedIDs.isEmpty ? (pinned.map { [$0] } ?? []) : parsedPinnedIDs
         return Read(followers: o["followers"] as? Int, following: o["following"] as? Int, posts: posts,
                     pinned: pinned ?? pinnedIDs.first, pinnedIDs: pinnedIDs)
+    }
+
+    /// X's "Replies" tab lists posts and replies together and the page no longer says which is which, but its "Posts" tab
+    /// lists only originals. So a post on the Replies tab that the Posts tab does not list, and that is newer than the
+    /// oldest original the Posts tab drew, is a reply. Older ones keep what the page said ("Replying to …").
+    public static func classify(all: [Post], originals: [Post]) -> [Post] {
+        let ids = Set(originals.map(\.url))
+        guard let oldest = originals.map(\.created_at).min() else { return all }
+        return all.map { p in
+            var q = p
+            if ids.contains(p.url) { q.type = "post" }
+            else if p.created_at > oldest { q.type = "reply" }
+            return q
+        }
+    }
+
+    /// This read's posts on top of the earlier ones (a background tab only draws the newest few): a post seen now
+    /// replaces its earlier copy; one not drawn this time keeps its last counts while it is in the 7-day window.
+    public static func merge(fresh: [Post], previous: [Post], now: Date) -> [Post] {
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime]
+        let frac = ISO8601DateFormatter(); frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let cutoff = now.addingTimeInterval(-7 * 86400)
+        var byURL = Dictionary(previous.filter { (iso.date(from: $0.created_at) ?? frac.date(from: $0.created_at) ?? .distantPast) >= cutoff }.map { ($0.url, $0) },
+                               uniquingKeysWith: { _, new in new })
+        for p in fresh {
+            var q = p
+            if let old = byURL[p.url] {                 // never lose what an earlier read knew
+                if q.replyTo == nil { q.replyTo = old.replyTo }
+                if q.article == nil { q.article = old.article }
+            }
+            byURL[p.url] = q
+        }
+        return Array(byURL.values)
+    }
+
+    /// The posts of an earlier X file (the shape `file(...)` writes), so a read can build on it.
+    public static func posts(fromFile any: Any, handle: String) -> [Post] {
+        guard let list = (any as? [String: Any])?["posts"] as? [[String: Any]] else { return [] }
+        func int(_ v: Any?) -> Int { (v as? Int) ?? Int((v as? String) ?? "") ?? 0 }
+        return list.compactMap { d in
+            guard let url = d["url"] as? String, url.hasPrefix("https://x.com/\(handle)/status/"),
+                  let at = d["created_at"] as? String else { return nil }
+            return Post(type: (d["type"] as? String) == "reply" ? "reply" : "post", text: (d["text"] as? String) ?? "", url: url,
+                        created_at: at, impressions: int(d["impressions"]), likes: int(d["likes"]), replies: int(d["replies"]),
+                        reposts: int(d["reposts"]), quotes: int(d["quotes"]), bookmarks: int(d["bookmarks"]),
+                        replyTo: (d["reply_to"] as? String).flatMap(validHandle), article: d["article"] as? String)
+        }
     }
 
     /// A post "takes off" when it earns this many times your average views (originals of the last 7 days)…

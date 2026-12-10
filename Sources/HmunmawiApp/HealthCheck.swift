@@ -125,7 +125,11 @@ struct HealthCheck: View {
     }
 
     private static func dateCheck(_ id: String, _ symbol: String, _ title: String, _ value: JSONValue?, note: String?) -> Check? {
-        guard let s = value?.string, let d = try? Date(String(s.prefix(10)) + "T12:00:00Z", strategy: .iso8601) else { return nil }
+        guard let d = MembershipDate.parse(value?.string) else { return nil }
+        return dateCheck(id, symbol, title, date: d, note: note)
+    }
+
+    private static func dateCheck(_ id: String, _ symbol: String, _ title: String, date d: Date, note: String?) -> Check? {
         let days = Calendar.current.dateComponents([.day], from: .now, to: d).day ?? 999
         var info = InfoModel(icon: .symbol(symbol), tint: Brand.Category.users, title: title, subtitle: d.dayText)
         let when = days < 0 ? ("Expired", "\(-days) \(days == -1 ? "day" : "days") ago") : ("In", "\(days) \(days == 1 ? "day" : "days")")
@@ -227,7 +231,10 @@ struct HealthCheck: View {
         }
 
         let account = model.snapshots("account.snapshot").first?.payload
-        if let c = dateCheck("member", "person.crop.circle.badge.checkmark", "Developer membership", account?[path: "renews"], note: account?[path: "fee"]?.string) { out.append(c) }
+        // The date you typed in the app (works for everyone) wins over the one a feed gives; with neither there is no row.
+        if let m = MembershipDate.effective(typed: ExpiryWatch.shared.membership, feed: account?[path: "renews"]?.string),
+           let c = dateCheck("member", "person.crop.circle.badge.checkmark", "Developer membership", date: m.date,
+                             note: MembershipDate.note(for: m, fee: account?[path: "fee"]?.string)) { out.append(c) }
         if let c = dateCheck("cert", "key.fill", "Certificate", certificateExpiry(for: model, account: account), note: nil) { out.append(c) }
         if let devices = account?[path: "devices"]?.number {
             var info = InfoModel(icon: .symbol("iphone"), tint: Brand.Category.users, title: "Developer account")

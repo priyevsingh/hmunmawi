@@ -292,7 +292,7 @@ final class XUnfollower {
             var confirmed = ""
             for _ in 0..<10 {
                 try await Task.sleep(for: .seconds(1.5))
-                if confirmed.isEmpty { confirmed = try await tab.js(XUnfollow.confirmJS) }
+                if confirmed.isEmpty { confirmed = try await tab.js(XUnfollow.confirmJS(a)) }
                 let after = try await probe(tab, a)
                 if after.trouble, case .safety(let why) = XUnfollow.classify(after, account: a, me: me) { return (.safety, why + " after clicking Unfollow") }
                 if XUnfollow.unfollowed(after) { return (.unfollowed, "button now says Follow") }

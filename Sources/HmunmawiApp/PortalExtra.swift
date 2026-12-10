@@ -235,7 +235,9 @@ extension PortalPublisher {
         // Developer account: membership renewal, devices, certificates and other end dates (no personal names).
         if let a = model.snapshots("account.snapshot").first?.payload {
             var st: [St] = []
-            if let r = a[path: "renews"]?.string { st.append(St(date(r), "Membership renews")) }
+            if let m = MembershipDate.effective(typed: ExpiryWatch.shared.membership, feed: a[path: "renews"]?.string) {
+                st.append(St(date(ISO8601DateFormatter().string(from: m.date)), "Membership renews"))
+            }
             if let d = num(a[path: "devices"]) { st.append(St(count(d), "Test devices")) }
             if let n = a[path: "next_certificate_expiry"]?.string { st.append(St(date(n), "Next certificate expires")) }
             let ends = (model.snapshots("expiry.snapshot").first?.payload[path: "items"]?.array ?? []).prefix(6).compactMap { i -> String? in

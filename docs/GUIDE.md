@@ -484,7 +484,7 @@ When and how Apple's on-device AI is used: [Apple's on-device AI](AI-AND-COSTS.m
 
 <details><summary>How it works</summary>
 
-Certificates, provisioning profiles, keys with an end date and domains, with days left. Under the slider button, **Plans and trials**: type a service, the day its trial ends or its plan renews, and an optional note (for example "set pay-as-you-go to $0"); it's reminded like a certificate, by your expiry rules. Vendors rarely share these dates through an API, so you type them once (agents: `hm plan-add`).
+Certificates, provisioning profiles, keys with an end date and domains, with days left. Under the slider button, **Plans and trials**: type a service, the day its trial ends or its plan renews, and an optional note (for example "set pay-as-you-go to $0"); it's reminded like a certificate, by your expiry rules. Vendors rarely share these dates through an API, so you type them once (agents: `hm plan-add`). The slider button also holds your **Apple Developer membership renewal date** (Apple's API doesn't share it; your developer account shows "Renews …" under Membership). Once saved, the Health page, the menu bar and your expiry alerts follow it, and it wins over a date a bot or feed provides. After you renew, set the new date there.
 
 </details>
 

@@ -12,10 +12,11 @@ import Testing
     }
     private let quiet = XUnfollow.Account(handle: "quiet", id: "42")
 
-    @Test func snapshotFromFollowingKeepsOnlyNonFollowbacksWithIdsAndNoBigAccounts() throws {
+    @Test func snapshotFromFollowingKeepsNonFollowbacksNoBigAccountsAndTakesAccountsWithoutAnId() throws {
         let json = #"{"users":[{"handle":"friend","id":"1","back":true,"followers":10},{"handle":"quiet","id":"42","back":false,"followers":300},{"handle":"famous","id":"7","back":false,"followers":2000000},{"handle":"noid","id":"","back":false},{"handle":"bad handle!","id":"9","back":false},{"handle":"quiet","id":"42","back":false}]}"#
         let list = try #require(XUnfollow.snapshot(fromFollowing: json))
-        #expect(list == [XUnfollow.Account(handle: "quiet", id: "42", followers: 300)])
+        // An account without an id (the redesigned page shows none) is kept by handle; the profile page is checked before acting.
+        #expect(list == [XUnfollow.Account(handle: "quiet", id: "42", followers: 300), XUnfollow.Account(handle: "noid")])
         #expect(XUnfollow.snapshot(fromFollowing: #"{"error":"still loading"}"#) == nil)
     }
 
@@ -126,5 +127,40 @@ import Testing
         let sw = SwitchFile.switches(in: obj)
         let s = try #require(sw.first { $0.id == "x_unfollows" })
         #expect(s.value && !s.isSet && s.group == SwitchFile.xGroup)
+    }
+
+    // MARK: X's page after its Dec 2026 redesign (no data-testid)
+
+    @Test func theScriptsReadTheDrawnPageAndOnlyActOnThisAccount() {
+        for js in [XUnfollow.probeJS(quiet), XUnfollow.clickFollowingJS(quiet, pageID: ""), XUnfollow.confirmJS(quiet), XUnfollow.ariaMenuJS(quiet)] {
+            #expect(!js.contains("data-testid"))
+        }
+        #expect(XUnfollow.probeJS(quiet).contains("Account menu") && XUnfollow.probeJS(quiet).contains("Follows you"))
+        #expect(XUnfollow.clickFollowingJS(quiet, pageID: "").contains(#""unfollow @quiet""#))
+        // The confirm button is only pressed inside a dialog that opens with exactly this account's name.
+        #expect(XUnfollow.confirmJS(quiet).contains(#""unfollow @quiet?""#))
+        #expect(XUnfollow.confirmJS(quiet).contains("indexOf(want)===0") && XUnfollow.confirmJS(quiet).contains("'Unfollow'"))
+    }
+
+    @Test func aRealProfileAnswerIsReadAndDecided() throws {
+        let json = #"{"url":"https://x.com/quiet","ready":"complete","me":"PS\n@me_here","username":"@quiet","follows_you":false,"followers":1200,"page_id":"","aria_unfollow":"Unfollow @quiet","btn":"following","btn_text":"Following","confirm":false}"#
+        let page = try #require(XUnfollow.Page(json: json))
+        #expect(page.settled && page.followers == 1200 && page.username == "@quiet")
+        #expect(XUnfollow.classify(page, account: quiet, me: "me_here") == .following(.following))
+    }
+
+    @Test func aBigAccountIsKeptWhenTheProfileShowsHowManyFollowThem() throws {
+        let json = #"{"ready":"complete","me":"PS\n@me_here","username":"@quiet","follows_you":false,"followers":12400000,"aria_unfollow":"Unfollow @quiet","btn":"following","btn_text":"Following"}"#
+        let page = try #require(XUnfollow.Page(json: json))
+        guard case .skip(let why) = XUnfollow.classify(page, account: quiet, me: "me_here") else { Issue.record("not skipped"); return }
+        #expect(why.contains("big account"))
+    }
+
+    @Test func aMutualOnTheDrawnPageIsKeptAndAMissingCountDoesNotBlock() throws {
+        let mutual = try #require(XUnfollow.Page(json: #"{"ready":"complete","me":"PS\n@me_here","username":"@quiet","follows_you":true,"followers":10,"aria_unfollow":"Unfollow @quiet","btn":"following","btn_text":"Following"}"#))
+        #expect(XUnfollow.classify(mutual, account: quiet, me: "me_here") == .skip("now follows you (mutual), kept"))
+        let unknown = try #require(XUnfollow.Page(json: #"{"ready":"complete","me":"PS\n@me_here","username":"@quiet","follows_you":false,"aria_unfollow":"Unfollow @quiet","btn":"following","btn_text":"Following"}"#))
+        #expect(unknown.followers == -1)
+        #expect(XUnfollow.classify(unknown, account: quiet, me: "me_here") == .following(.following))
     }
 }

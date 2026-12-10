@@ -158,3 +158,90 @@ import Testing
         #expect(out[path: "glance.pinned.title"]?.string == "Safari")
     }
 }
+
+/// X's page after its Dec 2026 redesign: no data store, so posts are read from the screen. The page answers in the
+/// same JSON shape; replies are told apart by the Posts tab, and older posts come from the previous read.
+@Suite struct XScreenReadTests {
+    static let now = try! Date("2026-12-10T12:00:00Z", strategy: .iso8601)
+    static func post(_ id: String, _ at: String, type: String = "post", views: Int = 10) -> XNative.Post {
+        .init(type: type, text: "t\(id)", url: "https://x.com/example/status/\(id)", created_at: at,
+              impressions: views, likes: 0, replies: 0, reposts: 0, quotes: 0, bookmarks: 0)
+    }
+
+    @Test func theScriptIsPlainDOMReadingAndNamesTheHandle() {
+        let js = XNative.storeJS(handle: "Example_1")
+        #expect(js.contains("var ME='example_1'"))
+        #expect(!js.contains("react-root") && !js.contains("data-testid") && !js.contains("getState"))
+        #expect(js.contains("role=group") && js.contains("__hmPosts") && js.contains("BigInt"))
+    }
+
+    @Test func aScreenReadAnswerParses() throws {
+        let json = #"{"followers":120,"following":300,"count":2,"oldest":"2026-12-09T16:40:11.247Z","tweets":[{"id":"2000000000000000001","created_at":"2026-12-10T10:10:54.761Z","text":"hi","reply":false,"reply_to":null,"article":null,"views":4,"likes":1,"replies":0,"reposts":0,"quotes":0,"bookmarks":0},{"id":"2000000000000000002","created_at":"2026-12-09T16:40:11.247Z","text":"amazing","reply":true,"reply_to":"friend","article":null,"views":30,"likes":1,"replies":0,"reposts":0,"quotes":0,"bookmarks":0}]}"#
+        let r = try XNative.parse(json, handle: "example")
+        #expect(r.followers == 120 && r.following == 300 && r.posts.count == 2)
+        #expect(r.posts.first { $0.url.hasSuffix("/2000000000000000002") }?.type == "reply")
+        #expect(r.posts.first { $0.url.hasSuffix("/2000000000000000002") }?.replyTo == "friend")
+    }
+
+    @Test func aPostTheOriginalsTabDoesNotListIsAReply() {
+        let all = [Self.post("3", "2026-12-10T10:00:00.000Z"), Self.post("2", "2026-12-10T08:00:00.000Z"),
+                   Self.post("1", "2026-12-08T08:00:00.000Z")]
+        let originals = [Self.post("3", "2026-12-10T10:00:00.000Z"), Self.post("1", "2026-12-08T08:00:00.000Z")]
+        let out = XNative.classify(all: all, originals: originals)
+        #expect(out.map(\.type) == ["post", "reply", "post"])
+    }
+
+    @Test func olderThanTheOriginalsTabKeepsWhatThePageSaid() {
+        let all = [Self.post("9", "2026-12-01T08:00:00.000Z", type: "reply")]
+        let originals = [Self.post("3", "2026-12-10T10:00:00.000Z")]
+        #expect(XNative.classify(all: all, originals: originals).first?.type == "reply")
+        #expect(XNative.classify(all: all, originals: []).first?.type == "reply")
+    }
+
+    @Test func mergeKeepsEarlierPostsInTheWeekAndRefreshesSeenOnes() {
+        let prev = [Self.post("1", "2026-12-08T08:00:00.000Z", views: 50), Self.post("2", "2026-12-10T08:00:00.000Z", views: 5),
+                    Self.post("0", "2026-11-20T08:00:00.000Z", views: 99)]
+        let fresh = [Self.post("2", "2026-12-10T08:00:00.000Z", views: 8), Self.post("3", "2026-12-10T11:00:00.000Z", views: 1)]
+        let out = XNative.merge(fresh: fresh, previous: prev, now: Self.now).sorted { $0.url < $1.url }
+        #expect(out.map { $0.url.split(separator: "/").last! } == ["1", "2", "3"])     // the November post fell out of the week
+        #expect(out.first { $0.url.hasSuffix("/2") }?.impressions == 8)                 // refreshed
+        #expect(out.first { $0.url.hasSuffix("/1") }?.impressions == 50)                // kept
+    }
+
+    @Test func anEarlierFileRoundTrips() throws {
+        let read = XNative.Read(followers: 10, following: 5, posts: [Self.post("2", "2026-12-10T08:00:00Z", type: "reply", views: 7)])
+        var history: [String: Int] = [:]
+        let doc = XNative.file(handle: "example", read: read, now: Self.now, today: "2026-12-10", history: &history)
+        let back = XNative.posts(fromFile: doc, handle: "example")
+        #expect(back.count == 1 && back[0].type == "reply" && back[0].impressions == 7)
+        #expect(XNative.posts(fromFile: doc, handle: "someoneelse").isEmpty)
+    }
+}
+
+@Suite struct XScreenListTests {
+    @Test func followingAndSearchScriptsReadTheScreenToo() {
+        for js in [XSafariFinds.followingJS(handle: "Example"), XUnfollow.followingScrollJS(handle: "Example"),
+                   XSafariFinds.searchJS(handle: "Example")] {
+            #expect(!js.contains("react-root") && !js.contains("getState") && !js.contains("data-testid"))
+            #expect(js.contains("var me='example'"))
+        }
+        let following = XSafariFinds.followingJS(handle: "example")
+        #expect(following.contains("Unfollow @") && following.contains("Follows you") && following.contains("__hmFollowing"))
+        // A row the script cannot read as a whole counts as a follow-back, so nobody is suggested by mistake.
+        #expect(following.contains("c?/Follows you/i.test(c.innerText||''):true"))
+        #expect(XSafariFinds.searchJS(handle: "example").contains("hmScan(acc)"))
+    }
+
+    @Test func nonFollowbacksFromTheScreenKeepsOnlyThoseNotFollowingBack() throws {
+        let json = #"{"users":[{"handle":"a","id":"","back":false,"followers":0},{"handle":"b","id":"","back":true,"followers":0}]}"#
+        let list = try #require(XSafariFinds.nonFollowbacks(json))
+        #expect(list.map { $0["handle"] } == ["a"])
+    }
+
+    @Test func theUnfollowListWorksWithoutUserIds() throws {
+        let screen = #"{"users":[{"handle":"a","id":"","back":false,"followers":0},{"handle":"b","id":"","back":true,"followers":0},{"handle":"a","id":"","back":false}]}"#
+        let list = try #require(XUnfollow.snapshot(fromFollowing: screen))
+        #expect(list.map(\.handle) == ["a"] && list[0].id == nil && list[0].key == "@a")
+        #expect(XUnfollow.snapshot(fromFollowing: "not json") == nil)
+    }
+}
