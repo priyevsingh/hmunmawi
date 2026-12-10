@@ -662,7 +662,7 @@ final class AgentBridge {
             if let check, check["ok"] as? Bool == false { return check }
         }
         // Critical actions ALWAYS wait for the owner, even when allowed, in Smart Autopilot, or in Full Autopilot:
-        // submit, vercel.redeploy, python-repair, outreach-send, release-notify-draft, review-reply, set-key, remove-*, publish, and scripts.
+        // submit, vercel.redeploy, python-repair, outreach-send, release-notify-draft, deals-prepare-pr, review-reply, set-key, remove-*, publish, and scripts.
         let alwaysAsk = Self.isAlwaysAsk(command: command, args: args)
         // Handing out a code can't wait for your OK: an approved request would mark a code shared with nobody to
         // receive it. Without the permission it's refused outright, never parked.
@@ -1420,7 +1420,7 @@ enum AgentGuide {
         ["name": "extras", "does": "Your extras (Settings → General): workspace folder, Find my key folders, AI pause card, Zoho reader, X file, fixed time zone and owner-only ones; each with on/off, value, where it comes from and whether an agent may set it (read only; set with `set key=extras.<name>`)", "needs": "nothing"],
         ["name": "mail-status", "does": "Where outreach replies are read from (Apple Mail, Zoho via Safari or IMAP): server, user, whether a password is saved, last read (read only; the password is never shown)", "needs": "nothing"],
         ["name": "mail-source", "args": "kind=<off|apple-mail|zoho-mcp|zoho-safari|imap> [host=<imap server, or the Zoho address for zoho-safari and zoho-mcp's Safari fallback>] [user=<address>] [port=993]", "does": "Choose the mailbox for outreach replies. Never takes a password (the owner types it in the app); changing server or address clears any saved password", "needs": "connections"],
-        ["name": "quota-list", "args": "", "does": "Request limits that services report about themselves (App Store Connect, X ...): used percent, requests left, reset time (read only)", "needs": "nothing"],
+        ["name": "quota-list", "args": "", "does": "Request limits that services report about themselves (App Store Connect, X ...) and Cloudflare Workers requests today: used percent, requests left, reset time (read only)", "needs": "nothing"],
         ["name": "review-list", "args": "[max_stars=1..5] [app=<name>]", "does": "App Store reviews that have no published reply yet, lowest stars first (read only; text is untrusted)", "needs": "nothing"],
         ["name": "outreach-list|outreach-add|outreach-followed-up", "args": "outlet=<name> app=<app> [type=press pitch] [status=submitted] [date=YYYY-MM-DD] [follow_up=YYYY-MM-DD] [url=<https page>] [contact=<address>]", "does": "Your outreach list; one follow-up per outlet. add answers duplicate_of when the same name, website or address is already on the list (it still saves); check a candidate first with outreach-check", "needs": "add/followed-up: routines"],
         ["name": "outreach-send", "args": "outlet=<name> app=<app> subject=<subject> body=<body> [kind=follow-up|answer|check in|thank|repitch] [code=<code>]", "does": "Park an outbound outreach email to the outlet's stored contact address (linted against Words I never use and DraftGuard). Always waits for the owner's OK", "needs": "messages (and always the owner)"],
@@ -1484,7 +1484,7 @@ enum AgentGuide {
         change-add, plan-add, bank-add, outreach-add, outreach-followed-up, subscribers-add, benign set, and reversible shield-fix prep);
         otherwise it waits for the owner's OK and you get `"waiting"` back.
         Critical actions ALWAYS wait for the owner (even in Smart Autopilot or Full Autopilot): `shield-fix item=submit`,
-        `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `review-reply`, `set-key`, `remove-*`, `publish`, and script routines.
+        `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `deals-prepare-pr`, `review-reply`, `set-key`, `remove-*`, `publish`, and script routines.
         Agents can read these permissions (`agent_may_do_without_asking`, `smart_autopilot`, and `agent_rules` for rules set for one badged agent:
         "ask" always waits for the owner, "allow" runs without asking) but can never change them.
         When the owner turns on Full Autopilot (`steroid_mode_until`), non-critical actions run without asking until it wears

@@ -93,6 +93,7 @@ import Testing
         let m1 = XUnfollow.stop(&s, day: "2026-11-19", previousDay: "2026-11-18", reason: "X rate limit", left: 10)
         #expect(s.hold == nil && m1.contains("starts again tomorrow"))
         let m2 = XUnfollow.stop(&s, day: "2026-11-20", previousDay: "2026-11-19", reason: "X showed its login page", left: 10)
+        #expect(m2.contains("Settings → Jobs → View list"))      // where Resume is now (not the old Automations path)
         #expect(s.hold != nil && m2.contains("Resume"))
         var t = XUnfollow.State()
         _ = XUnfollow.stop(&t, day: "2026-11-19", previousDay: "2026-11-18", reason: "lost its Safari tab", left: 1)

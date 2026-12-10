@@ -2,6 +2,16 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.8.3",
+      "items": [
+        {
+          "title": "Small fixes to X unfollows and the agent guide",
+          "detail": "A held X unfollows plan now says where to press Resume (Settings, Jobs, View list), and hm guide lists every action that always asks you first.",
+          "action": "settings:jobs"
+        }
+      ]
+    },
+    {
       "version": "1.8.2",
       "items": [
         {

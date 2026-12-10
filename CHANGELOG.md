@@ -2,6 +2,23 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.3 (build 207), 10 Dec 2026
+
+**In plain English**
+- **A held X unfollows plan tells you where to resume.** The message now says Settings → Jobs → View list, where Resume really is.
+- **`hm guide` lists every critical action.** `deals-prepare-pr` was missing from its "always asks the owner" list, and the request-limits row now mentions Cloudflare Workers requests.
+
+**Also in this update (from 1.8.2, published a few hours earlier)**
+- **X unfollows is now a proper feature for everyone.** You choose what it unfollows (people who don't follow you back, or a number of accounts at random), how many a day, who it never touches, and your most recent follows are protected. It never turns itself on and asks every time you switch it on.
+- **See what it did.** A list screen shows who it unfollowed, who is next, who it skipped and why, and your Keep list; the status says Running, Paused, Held or Complete.
+- **Far fewer leftover Safari tabs.** Hmunmawi found and closed tabs that X and Zoho jobs used to leave behind, and the old cleanup that never worked now does. A tab it can't tell from yours is shown with a Close button, never guessed at.
+- Paused Mac jobs stay on the Automations timeline as a **Paused** row with their Resume button. The full technical notes for 1.8.2 are in its own section below.
+
+**Fixed**
+- **Held message:** `XUnfollow.stop` and the runner's note named "Automations → X unfollows" as the place to press Resume; the plan is resumed from Settings → Jobs → View list.
+- **Agent guide text:** `AgentGuide.text` (`hm guide`) now lists `deals-prepare-pr` among the critical actions that always wait for the owner (as `alwaysAskCommands` already did), and the `quota-list` row mentions Cloudflare Workers requests (as the command already returned them).
+- Comments that still said "Rebuild list" now say what the app does today.
+
 ## 1.8.2 (build 206), 10 Dec 2026
 
 **In plain English**
