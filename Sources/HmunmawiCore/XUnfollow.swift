@@ -12,7 +12,7 @@ import Foundation
 /// challenge, rate limit, "Something went wrong", wrong account, lost tab, 3 accounts failing in a row) stops it
 /// for the rest of the day with one message; the same hard stop two days running holds it until you press Resume.
 public enum XUnfollow {
-    public static let defaultPerDay = 25
+    public static let defaultPerDay = 10
     public static let maxPerDay = 40
     public static let minGap: TimeInterval = 600
     public static let defaultWindow = "10:00-20:00"
@@ -58,6 +58,12 @@ public enum XUnfollow {
         public var streakDay: String?
         public var days: [String: Day] = [:]
         public var hold: String?
+        /// When the list ran out (the plan is Complete); nil while there is more to do.
+        public var completedAt: Date?
+        /// "non-followbacks" or "random": how this list was chosen.
+        public var criteria: String?
+        /// When "Try 3 (no unfollow)" last passed; a real run waits for it.
+        public var tryOutAt: Date?
         public init() {}
 
         public var handled: Set<String> { Set(done.map(\.key)).union(skipped.map(\.key)) }
@@ -124,10 +130,19 @@ public enum XUnfollow {
         (function(){
           var me='\(handle.lowercased())';
           \(XSafariFinds.followingRows)
-          window.scrollBy(0, Math.max(window.innerHeight*2, 1600));
-          return JSON.stringify({users:users});
+          // X draws about 20 rows at a time and drops the ones scrolled past, so each step is less than one screen:
+          // every row is on screen at some poll, and the rows seen so far are kept in window.__hmFollowing.
+          window.scrollBy(0, Math.max(window.innerHeight*0.8, 500));
+          var atBottom=(window.scrollY+window.innerHeight)>=(document.scrollingElement.scrollHeight-80);
+          return JSON.stringify({users:users, atBottom:atBottom});
         })()
         """
+    }
+
+    /// Whether the Following page has been scrolled to its end (its answer carries `atBottom`).
+    public static func followingAtBottom(_ json: String) -> Bool {
+        guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return false }
+        return (o["atBottom"] as? Bool) == true
     }
 
     // MARK: Reading one profile

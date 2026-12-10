@@ -21,6 +21,9 @@ struct JobSwitchesForm: View {
     @State private var builtIn: [MyRoutine] = []
     /// The kind whose routine form is open (Set up…).
     @State private var settingUp: RoutineKind?
+    /// X unfollows: the sheet that asks what to unfollow (every time it is switched on) and the list screen.
+    @State private var startingUnfollows: String?
+    @State private var viewingUnfollows: String?
     static let ownJobKinds: [RoutineKind] = [.xUnfollows, .serviceWatch, .heartbeat, .linkCheck, .pythonCheck]
 
     var body: some View {
@@ -46,6 +49,13 @@ struct JobSwitchesForm: View {
                     }
                     .toggleStyle(.switch)
                     .accessibilityIdentifier("switch.routine.\(r.id)")
+                    if r.does == RoutineKind.xUnfollows.rawValue {
+                        HStack {
+                            Button("View list") { viewingUnfollows = r.id }.buttonStyle(.pill)
+                                .accessibilityIdentifier("xunfollows.view")
+                            Spacer()
+                        }
+                    }
                 }
             } header: { Text("Run by Hmunmawi") } footer: {
                 Text("Each is off until you set it up (here, or in Automations → +). X unfollows also stop with the X switch below (or X unfollows (automatic) in your switch file). Nothing here deploys, repairs or posts without your OK.")
@@ -95,6 +105,12 @@ struct JobSwitchesForm: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: Binding(get: { startingUnfollows != nil }, set: { if !$0 { startingUnfollows = nil; reload() } })) {
+            if let id = startingUnfollows { XUnfollowStartSheet(routineID: id) { reload() } }
+        }
+        .sheet(isPresented: Binding(get: { viewingUnfollows != nil }, set: { if !$0 { viewingUnfollows = nil; reload() } })) {
+            if let id = viewingUnfollows { XUnfollowsView(routineID: id) { reload() } }
+        }
         .sheet(isPresented: Binding(get: { settingUp != nil }, set: { if !$0 { settingUp = nil } })) {
             if let k = settingUp {
                 NewRoutineForm(kind: k) { reload(); note = "\(k.title) is set up; switch it on or off here." }
@@ -126,6 +142,8 @@ struct JobSwitchesForm: View {
     }
 
     private func setOn(_ r: MyRoutine, _ on: Bool) {
+        // X unfollows never switches itself on: turning it on always asks what to unfollow (criteria, pace, who to keep).
+        if on, r.does == RoutineKind.xUnfollows.rawValue { startingUnfollows = r.id; return }
         var list = MyRoutines.read()
         guard let i = list.firstIndex(where: { $0.id == r.id }) else { return }
         list[i].off = on ? nil : true   // `off` isn't signed: the routine stays approved

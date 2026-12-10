@@ -476,7 +476,7 @@ final class AgentBridge {
     /// Runs one request, parks it for your OK, or refuses it.
     /// Replies that carry text from other people, bots, websites or AI (routines, bank posts, outreach, reviews,
     /// release checks, watched changes) say so, the same way state.json labels its fields (security audit, Nov 2026).
-    static let untrustedReplies: Set<String> = ["routine-list", "bot-setup", "bank-list", "outreach-list", "change-list",
+    static let untrustedReplies: Set<String> = ["routine-list", "unfollow-list", "bot-setup", "bank-list", "outreach-list", "change-list",
                                                 "metric-list", "shield", "usage", "ai-pause-status", "ai-pause-check",
                                                 "promo-status", "status", "review-list", "data-read", "subscribers-list", "deals-list", "deals-links"]
     /// An AI account name for the pause file: 1-32 letters, digits, - or _ (default "team").
@@ -764,6 +764,36 @@ final class AgentBridge {
                         "file_late": BotSetup.lateSince(r) != nil]
             }
             return ["ok": true, "result": list]
+        case "unfollow-status", "unfollow-list":
+            let wanted = InputRule.identifier.clean(args["id"] ?? "")
+            let routines = MyRoutines.read().filter { $0.does == RoutineKind.xUnfollows.rawValue && (wanted.isEmpty || $0.id == wanted) }
+            guard let r = routines.first else { return ["ok": false, "error": "No X unfollows routine\(wanted.isEmpty ? "" : " with that id"). It is set up in Settings → Jobs."] }
+            let st = XUnfollower.load(r.id), set = XUnfollowPlan.settings(r.params)
+            let status = XUnfollowPlan.status(st, on: r.off != true, keep: set.keep)
+            let p = XUnfollowPlan.progress(st, keep: set.keep)
+            let iso = ISO8601DateFormatter()
+            if command == "unfollow-status" {
+                return ["ok": true, "result": [
+                    "id": r.id, "status": status.rawValue, "switch": r.off == true ? "off" : "on",
+                    "criteria": set.criteria.rawValue, "random_count": set.randomCount, "include_mutuals": set.includeMutuals,
+                    "per_day": set.perDay, "window": set.window, "protect_recent": set.protectRecent, "keep": set.keep.sorted(),
+                    "done": p.done, "skipped": p.skipped, "left": p.left,
+                    "list_made": st.snapshotAt.map { iso.string(from: $0) } ?? NSNull(),
+                    "completed": st.completedAt.map { iso.string(from: $0) } ?? NSNull(),
+                    "try_out_passed": st.tryOutAt != nil, "held": st.hold ?? NSNull(),
+                    "today": ["done": st.days[Date.now.localDay]?.done ?? 0, "stopped": st.days[Date.now.localDay]?.stopped ?? NSNull()]] as [String: Any]]
+            }
+            let which = (args["which"] ?? "next").lowercased()
+            let limit = min(max(Int(args["limit"] ?? "") ?? 50, 1), 500)
+            let rows: [[String: Any]]
+            switch which {
+            case "done": rows = st.done.sorted { $0.at > $1.at }.prefix(limit).map { ["handle": $0.handle, "at": iso.string(from: $0.at), "note": $0.note] }
+            case "skipped": rows = st.skipped.sorted { $0.at > $1.at }.prefix(limit).map { ["handle": $0.handle, "at": iso.string(from: $0.at), "reason": $0.note] }
+            case "keep": rows = set.keep.sorted().prefix(limit).map { ["handle": $0] }
+            case "next": rows = XUnfollowPlan.nextUp(st, keep: set.keep, count: limit).map { ["handle": $0.handle] }
+            default: return ["ok": false, "error": "which must be done, next, skipped or keep."]
+            }
+            return ["ok": true, "result": ["id": r.id, "which": which, "count": rows.count, "accounts": rows] as [String: Any]]
         case "bot-setup":
             // The message for a bot without a shell, exactly as the app shows it (read-only; pasting it stays yours).
             return ["ok": true, "result": ["bot": BotName.current, "folder": BotSetup.folder, "needs_update": BotSetup.needsUpdate,
@@ -1380,6 +1410,7 @@ enum AgentGuide {
         ["name": "job-run|job-pause|job-resume", "args": "label=<launchd label>", "does": "Control a Mac job", "needs": "jobs"],
         ["name": "wall-plan", "args": "app=<App Store id or link>", "does": "What adding an app to the project's Wall of Apps would do (sends nothing; the owner confirms in Settings → About)", "needs": "nothing"],
         ["name": "routine-list", "does": "Your routines: what each does, when, its state and last run", "needs": "nothing"],
+        ["name": "unfollow-status|unfollow-list", "args": "[id=<routine id>] [which=done|next|skipped|keep] [limit=50]", "does": "X unfollows (read only): the plan's status (Not started, Running, Paused, Held, Complete), its settings and progress; unfollow-list gives the handles in one list (done, next up, skipped, keep). An agent can pause it with routine-pause, and resume a plan the owner paused; starting one is only done in the app", "needs": "nothing"],
         ["name": "calendar-test", "does": "Add one test event to the Hmunmawi calendar (needs the Calendar permission in Settings)", "needs": "routines"],
         ["name": "routine-run|routine-pause|routine-resume", "args": "id=<routine id>", "does": "Run a routine now (at most once per 10 minutes), or switch it off/on (X unfollows (automatic) is owner-only: agents may only pause or resume it)", "needs": "routines"],
         ["name": "routine-add|routine-set", "args": "[id=<id>] title=<name> does=<remind|site-watch|offer-expiry|ai-brief|post-drafts|reply-ideas|unfollow-list|follow-ups|key-watch|judge-changes|mac-job|service-watch|heartbeat|link-check|python-check> [at=HH:MM or HH:MM,HH:MM,…] [every=<1|5|15|30|60> min] [label=<your Mac job, for mac-job>] [takeover=1 (Hmunmawi owns its schedule; its own timer is backed up)] [days=Mon,Thu] [text=<message>] [url=https://…] [warn=30,7,1] [brief=<what to ask the AI>] [input=numbers|search|crashes] [cap=<USD a month>] [bank=posts] [per_day=3] [gap=<hours>] [max=280] [follow_x=1|0 (post drafts follow X's published algorithm; on by default)] [best_hours=1|0 (send drafts at your best hours from your X posts; on by default)] [source=bot|safari (who reads X for reply-ideas and unfollow-list: bot = Grok Bot's files, safari = Hmunmawi through your Safari login)] [about=<what you work on, for Safari reply drafts>] [drafts=auto|ondevice|ai|none (who drafts Safari replies; auto = Apple's on-device AI first, else your AI key)] [folder=<Grok Bot's reply-targets folder, for reply-ideas>] [topics=<a,b,c>] [avoid=<words a draft or reply must never be about>] [long=1 (key-watch: also a connection failing for a day)] [issues=1|0] [deploys=1|0] [checks=1|0 (failing GitHub checks on the website repository)] [behind=<minutes, service-watch>] [dsn=<Sentry DSN, heartbeat>] [slug=<monitor name>] [jobs=1 (heartbeat reports error while a Mac job fails)] [pages=<1-200, link-check>] [folders=<venvs, python-check>] [repair=ask] [file=<Grok Bot's unfollow list, for unfollow-list>] [keep=<handles to always keep>] [tell=imessage|ntfy] [done=1 (also tell me each time it runs)]", "does": "Make or change a routine Hmunmawi runs (mac-job: only jobs whose names start with your Mac jobs prefixes, never com.apple.*)", "needs": "routines (mac-job: jobs)"],

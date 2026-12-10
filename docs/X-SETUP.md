@@ -193,8 +193,28 @@ hm routine-add title="Reply ideas" does=reply-ideas source=safari drafts=auto ab
 hm routine-add title="Unfollow list" does=unfollow-list source=safari at=10:00 per_day=10 keep="<handle>,<handle>" tell=imessage --agent "<name>" --reason "X unfollows"
 ```
 
-**Automatic unfollows** are owner-only: an agent can't add, change or start them (it may `routine-pause` /
-`routine-resume` one). Tell the user to add **Automations → + → X unfollows (automatic)** in the app if they want it.
+**Automatic unfollows** are owner-only: an agent can't add, change or start them. It may read them
+(`hm unfollow-status`, `hm unfollow-list which=done|next|skipped|keep`), `routine-pause` one, and `routine-resume` a plan
+the owner paused. Tell the user to add **Automations → + → X unfollows (automatic)** in the app if they want it, then switch
+it on in **Settings → Jobs**.
+
+How it works (for the user):
+- **Off until you turn it on, and it asks every time.** Switching it on opens **Start X unfollows**: *Only people who don't
+  follow me back* or *A number of accounts, chosen at random* (people who follow you back are left out unless you allow them),
+  how many a day (default 10, at most 40), the hours it may run, an **Always keep** list, and **Protect my most recent
+  follows** (default 50: the newest follows on your Following page are never touched).
+- **1. Read my Following list.** Safari comes to the front for about a minute: X draws a long list only in a tab you can see.
+  The list is made once and then stays as it is. **2. Try 3 (no unfollow)** checks three profiles exactly like a real run
+  without clicking; it must pass before the first real run. **3. Start** switches it on.
+- **Every account is checked on its own profile first:** the right person, signed in as you, the button says Following,
+  no "Follows you", and not a big account (50,000+ followers, read from the profile). It confirms X's dialog only when it names that
+  account. Any sign of trouble (login page, challenge, rate limit, "Something went wrong", three failures in a row) stops it for
+  the day with one message.
+- **X unfollows (list):** from **Settings → Jobs → View list**: *Done*, *Next up* (add a handle to Keep before it runs),
+  *Skipped* (with the reason) and *Keep*; a status of Not started, Running, Paused, Held or **Complete**; Pause and Resume.
+  When the list is used up it says Complete (and sends one message); turning it on again starts a new plan.
+- **Bring in progress** (in the list screen) takes the done and skipped accounts of an earlier run (a JSON file with `done` and
+  `skipped` lists, or a plain list of handles), matched by handle, so nobody is offered twice.
 
 **Both paths:**
 
