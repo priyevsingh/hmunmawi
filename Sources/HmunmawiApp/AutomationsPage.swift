@@ -366,11 +366,11 @@ struct LivingFlow: View {
     }
 
     static func statusColor(_ s: String) -> Color {
-        switch s { case "ran": Brand.good; case "failed": Brand.bad; case "missed": Brand.caution; case "due": Brand.Category.web; default: Brand.adaptive(light: (0.45, 0.46, 0.50), dark: (0.58, 0.60, 0.65)) }
+        switch s { case "ran": Brand.good; case "failed": Brand.bad; case "missed": Brand.caution; case "due": Brand.Category.web; case "paused": Brand.caution; default: Brand.adaptive(light: (0.45, 0.46, 0.50), dark: (0.58, 0.60, 0.65)) }
     }
 
     static func statusText(_ s: String) -> String {
-        switch s { case "ran": "ran today"; case "failed": "failed"; case "missed": "didn't run"; case "due": "due now"; case "untracked": "not tracked"; default: "later today" }
+        switch s { case "ran": "ran today"; case "failed": "failed"; case "missed": "didn't run"; case "due": "due now"; case "untracked": "not tracked"; case "paused": "paused"; default: "later today" }
     }
 }
 

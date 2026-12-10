@@ -98,12 +98,12 @@ final class XSafariReader {
             let xOnly = ["https://x.com/"]
             for _ in 0..<15 {
                 try? await Task.sleep(for: .seconds(2))
-                do { answer = try await tab.js(js, allowed: xOnly) }
+                do { answer = try await tab.js(js) }
                 catch SafariAuto.Failure.noTab { break }
                 catch { answer = "{\"error\":\"\(error)\"}" }
                 if answer.contains(until.replacingOccurrences(of: "\\\"", with: "\"")) || answer.contains("signed out") { break }
             }
-            _ = await tab.close(allowed: xOnly)
+            _ = await tab.close()
         } catch {
             await session.exit()
             return nil

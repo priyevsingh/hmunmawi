@@ -19,7 +19,7 @@ struct AutomationDay: View {
         let title: String
         let detail: String
         let bot: Bool
-        /// What actually happened today: ran, failed, missed, due, later or untracked (from the Mac's logs).
+        /// What actually happened today: ran, failed, missed, due, later, untracked (from the Mac's logs) or paused.
         var status = "later"
         var statusDetail: String?
         /// Unique source identifier (launchd label or joblist id) so concurrent runs at the same minute stay distinct.
@@ -85,6 +85,19 @@ struct AutomationDay: View {
         return out
     }
 
+    /// The row a paused job keeps on the timeline (its first time of the day), with what Resume needs; nil when it has no
+    /// time of the day or doesn't run today.
+    static func pausedRun(_ j: MacAutomations.Job, title: String, detail: String, today: String) -> Run? {
+        guard j.state == "off", !j.times.isEmpty, j.days.isEmpty || j.days.contains(today),
+              let first = j.times.first, case let p = first.split(separator: ":").compactMap({ Int($0) }), p.count == 2 else { return nil }
+        var run = Run(minute: p[0] * 60 + p[1], title: title, detail: detail, bot: false, sourceID: j.label)
+        run.status = "paused"
+        run.statusDetail = "paused: it won't run until you resume it (… → Resume)"
+        run.paused = true
+        run.label = j.label; run.plist = j.plist; run.log = j.log
+        return run
+    }
+
     private static func computeRuns(_ model: AppModel, on date: Date) -> [Run] {
         let today = dayNames[india.component(.weekday, from: date) - 1]
         let start = india.startOfDay(for: date)
@@ -129,6 +142,13 @@ struct AutomationDay: View {
                 run.log = j.log
                 out.append(run)
             }
+        }
+        // A job you paused (or that isn't loaded) stays on the page as a "Paused" row, so its Resume button is still there.
+        for j in MacAutomations.shared.jobs where j.state == "off" {
+            guard !notes.note(j.label).hidden,
+                  notes.file.notes[j.label] != nil || ProjectStore.shared.belongs(jobLabel: j.label),
+                  let run = Self.pausedRun(j, title: notes.note(j.label).title, detail: notes.note(j.label).detail, today: today) else { continue }
+            out.append(run)
         }
         for e in JobLists.read() where !e.off {
             guard let at = e.at, e.days.isEmpty || e.days.contains(today) else { continue }
@@ -444,7 +464,7 @@ struct AutomationDay: View {
     private func bead(_ r: Run, chosen: Bool, now: Int, isNext: Bool) -> some View {
         let state = Self.state(r, now: now, isNext: false)
         let later = r.status == "later" || (r.status == "due" && r.minute > now)
-        let untracked = r.status == "untracked"
+        let untracked = r.status == "untracked" || r.status == "paused"
         let delay = Double(r.minute) / 1440 * 2.4
         return ZStack {
             // One soft ring as the bead lands (timed with its arrival).
