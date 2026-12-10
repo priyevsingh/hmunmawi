@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import HmunmawiCore
 
 /// The one way Hmunmawi uses a Safari tab on its own (X unfollows and numbers, the Zoho reader, Payouts, Offer codes).
 ///
@@ -155,61 +156,85 @@ enum SafariAuto {
     end run
     """#
 
-    static let runScript = find + #"""
-
-    on run argv
-      set t to my findTab(item 1 of argv, item 2 of argv)
-      if t is missing value then return "__NOTAB__"
-      tell application "Safari" to return (do JavaScript (item 3 of argv) in t) as text
-    end run
-    """#
-
-    /// The tab by its window and position, only when it is still on one of the allowed addresses (argv: mode "js" |
-    /// "close", window id, tab index, allowed parts joined by "|", code). For a page that clears `window.name` on load
-    /// (X's profile page does): safe while the lock is held, because no other job changes Safari's tab list then.
-    static let byIndexScript = #"""
+    /// The one script that reaches a tab we opened: find it, then act, all inside ONE Safari call so a tab closing in
+    /// between (yours, for instance) can't leave a stale position behind ("Invalid index").
+    ///
+    /// argv: mode ("js" | "close" | "url"), tag, needle, window id, tab position (from the open), allowed address parts
+    /// joined by "|", code (js mode). Finds the tab by its tag. Some pages wipe `window.name` after the tag is set (X's
+    /// profile page does), and then no tag lookup can ever find the tab again; so when the tag is gone the tab at the
+    /// recorded window and position is used, but only while its address still contains an allowed part and it carries
+    /// no tag of another job, and it is tagged again at once so the next lookup works. This is safe because the Safari
+    /// lock is held (no other job moves tabs) and the tag is checked at every poll (a few seconds), so the position
+    /// can't have drifted. Returns "__NOTAB__" when the tab is not there.
+    static let actScript = #"""
     on run argv
       set mode to item 1 of argv
-      set wid to (item 2 of argv) as integer
-      set idx to (item 3 of argv) as integer
+      set tag to item 2 of argv
+      set needle to item 3 of argv
+      set wid to (item 4 of argv) as integer
+      set idx to (item 5 of argv) as integer
       set AppleScript's text item delimiters to "|"
-      set okList to text items of (item 4 of argv)
+      set okList to text items of (item 6 of argv)
       set AppleScript's text item delimiters to ""
+      set code to ""
+      if (count of argv) > 6 then set code to item 7 of argv
       tell application "Safari"
+        set found to missing value
+        repeat with w in windows
+          try
+            repeat with t in tabs of w
+              try
+                if (URL of t) contains needle then
+                  if ((do JavaScript "window.name" in t) as text) is tag then
+                    set found to t
+                    exit repeat
+                  end if
+                end if
+              end try
+            end repeat
+          end try
+          if found is not missing value then exit repeat
+        end repeat
+        if found is missing value and wid > 0 and idx > 0 then
+          try
+            set w to window id wid
+            if (count of tabs of w) >= idx then
+              set t to tab idx of w
+              set u to URL of t
+              set good to false
+              repeat with a in okList
+                if (contents of a) is not "" and u contains (contents of a) then set good to true
+              end repeat
+              if good then
+                set nm to ""
+                try
+                  set nm to (do JavaScript "window.name" in t) as text
+                end try
+                if nm is "" or nm is "missing value" then
+                  set found to t
+                  do JavaScript ("window.name='" & tag & "'") in t
+                end if
+              end if
+            end if
+          end try
+        end if
+        if found is missing value then return "__NOTAB__"
         try
-          set w to window id wid
+          set u2 to URL of found
         on error
           return "__NOTAB__"
         end try
-        if (count of tabs of w) < idx then return "__NOTAB__"
-        set t to tab idx of w
-        set u to ""
-        try
-          set u to URL of t
-        end try
-        set good to false
-        repeat with a in okList
-          if u contains (contents of a) then set good to true
-        end repeat
-        if not good then return "__NOTAB__"
         if mode is "close" then
-          close t
+          close found
           return "closed"
         end if
-        return (do JavaScript (item 5 of argv) in t) as text
+        if mode is "url" then return u2
+        return (do JavaScript code in found) as text
       end tell
     end run
     """#
 
-    static let closeScript = find + #"""
-
-    on run argv
-      set t to my findTab(item 1 of argv, item 2 of argv)
-      if t is missing value then return "__NOTAB__"
-      tell application "Safari" to close t
-      return "closed"
-    end run
-    """#
+    static let closeScript = actScript
 
     /// Brings our tagged tab forward in Safari and activates Safari (used only when the user needs to sign in).
     static let revealScript = #"""
@@ -282,7 +307,7 @@ enum SafariAuto {
               end repeat
               if match then
                 set nm to (do JavaScript "window.name" in t) as text
-                if nm is not "" and nm is not "missing value" then set out to out & u & tab & nm & linefeed
+                if nm is not "" and nm is not "missing value" then set out to out & u & (ASCII character 9) & nm & linefeed
               end if
             end try
           end repeat
@@ -312,18 +337,94 @@ enum SafariAuto {
         }.value
     }
 
-    /// Closes tabs that carry an old tag of ours or an older mark. Returns how many.
+    /// argv: window id, tab position. What that place in Safari holds now: "url<TAB>window name", or "__NOTAB__".
+    static let peekScript = #"""
+    on run argv
+      set wid to (item 1 of argv) as integer
+      set idx to (item 2 of argv) as integer
+      tell application "Safari"
+        try
+          set w to window id wid
+          if (count of tabs of w) < idx then return "__NOTAB__"
+          set t to tab idx of w
+          set u to URL of t
+          set nm to ""
+          try
+            set nm to (do JavaScript "window.name" in t) as text
+          end try
+          return u & (ASCII character 9) & nm
+        on error
+          return "__NOTAB__"
+        end try
+      end tell
+    end run
+    """#
+
+    static var ledgerURL: URL { URL.hmSupport.appending(path: "safari-tabs-ledger.json") }
+    /// Every read-modify-write happens while the Safari lock is held (sessions and the sweep), so there is one writer.
+    static func ledgerEdit(_ change: (SafariTabLedger.File) -> SafariTabLedger.File) {
+        SafariTabLedger.save(change(SafariTabLedger.load(ledgerURL)), to: ledgerURL)
+    }
+
+    /// How many leftover tabs the app can't tell from yours (shown with a Close button).
+    static var unmatchedTabs: [SafariTabLedger.Entry] { SafariTabLedger.load(ledgerURL).tabs.filter(\.unmatched) }
+
+    /// Closes tabs that carry an old tag of ours or an older mark, then handles the notes of tabs that lost their tag.
+    /// Returns how many were closed.
     @discardableResult
     static func sweep(hosts: [String] = sweepHosts, now: Date = .now) async -> Int {
-        guard case .success(let listing) = await run(listScript, args: [hosts.joined(separator: "|")], timeout: 45) else { return 0 }
         var closed = 0
-        for line in listing.split(separator: "\n") {
-            let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-            guard parts.count == 2, isLeftover(parts[1], now: now) else { continue }
-            let needle = hosts.first { parts[0].contains($0) } ?? host(of: parts[0])
-            if case .success("closed") = await run(closeScript, args: [parts[1], needle], timeout: 30) { closed += 1 }
+        if case .success(let listing) = await run(listScript, args: [hosts.joined(separator: "|")], timeout: 45) {
+            for line in listing.split(separator: "\n") {
+                let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+                guard parts.count == 2, isLeftover(parts[1], now: now) else { continue }
+                let needle = hosts.first { parts[0].contains($0) } ?? host(of: parts[0])
+                if case .success("closed") = await run(actScript, args: ["close", parts[1], needle, "0", "0", "", ""], timeout: 30) {
+                    closed += 1
+                    ledgerEdit { SafariTabLedger.removing(tag: parts[1], from: $0) }
+                }
+            }
+        }
+        closed += await sweepLedger(now: now)
+        return closed
+    }
+
+    /// Tabs a job opened and never closed, and whose tag the page may have wiped. See `SafariTabLedger.decide`.
+    static func sweepLedger(now: Date = .now) async -> Int {
+        let t = now.timeIntervalSince1970
+        var closed = 0
+        for e in SafariTabLedger.pruned(SafariTabLedger.load(ledgerURL), now: t).tabs {
+            var peek: SafariTabLedger.Peek?
+            if case .success(let out) = await run(peekScript, args: [String(e.windowID), String(e.index)], timeout: 30), out != "__NOTAB__" {
+                let p = out.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+                peek = .init(url: p.first ?? "", name: p.count > 1 ? p[1] : "")
+            }
+            switch SafariTabLedger.decide(e, peek: peek, now: t) {
+            case .wait: break
+            case .forget: ledgerEdit { SafariTabLedger.removing(tag: e.tag, from: $0) }
+            case .unmatched:
+                ledgerEdit { f in var f = f; if let i = f.tabs.firstIndex(where: { $0.tag == e.tag }) { f.tabs[i].unmatched = true }; return f }
+            case .close:
+                if case .success("closed") = await run(actScript, args: ["close", e.tag, e.needle, String(e.windowID), String(e.index), e.needle, ""], timeout: 30) {
+                    closed += 1
+                    ledgerEdit { SafariTabLedger.removing(tag: e.tag, from: $0) }
+                }
+            }
         }
         return closed
+    }
+
+    /// Closes the tab the user was shown as "leftover" (checked again right before closing). True when it is gone.
+    static func closeUnmatched(_ e: SafariTabLedger.Entry) async -> Bool {
+        guard case .success(let out) = await run(peekScript, args: [String(e.windowID), String(e.index)], timeout: 30) else { return false }
+        if out == "__NOTAB__" { ledgerEdit { SafariTabLedger.removing(tag: e.tag, from: $0) }; return true }
+        let p = out.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard SafariTabLedger.origin(of: p.first ?? "") == e.origin else { return false }       // not the same page any more
+        if case .success("closed") = await run(actScript, args: ["close", e.tag, e.needle, String(e.windowID), String(e.index), e.needle, ""], timeout: 30) {
+            ledgerEdit { SafariTabLedger.removing(tag: e.tag, from: $0) }
+            return true
+        }
+        return false
     }
 
     // MARK: Tab and session
@@ -335,29 +436,27 @@ enum SafariAuto {
             self.windowID = windowID; self.index = index; self.tag = tag; self.needle = needle
         }
 
-        /// Runs JavaScript in the tab. `allowed`: address parts that let a tab whose tag the page cleared be found by its
-        /// position instead (X's profile page clears it); nothing else is ever reached that way.
-        func js(_ code: String, timeout: Int = 45, allowed: [String] = []) async throws -> String {
-            switch await SafariAuto.run(SafariAuto.runScript, args: [tag, needle, code], timeout: timeout) {
+        /// Runs JavaScript in the tab, found by its tag, or (when the page wiped the tag) by its window and position and
+        /// tagged again; see `SafariAuto.actScript`. `allowed` narrows the addresses that fallback may touch.
+        func js(_ code: String, timeout: Int = 45, allowed: [String]? = nil) async throws -> String {
+            let ok = (allowed ?? (SafariAuto.sweepHosts + [needle])).joined(separator: "|")
+            switch await SafariAuto.run(SafariAuto.actScript, args: ["js", tag, needle, String(windowID), String(index), ok, code], timeout: timeout) {
             case .success(let out) where out != "__NOTAB__": return out
-            case .success:
-                guard !allowed.isEmpty, windowID > 0, index > 0,
-                      case .success(let out) = await SafariAuto.run(SafariAuto.byIndexScript,
-                          args: ["js", String(windowID), String(index), allowed.joined(separator: "|"), code], timeout: timeout),
-                      out != "__NOTAB__" else { throw Failure.noTab }
-                return out
+            case .success: throw Failure.noTab
             case .failure(let e): throw e
             }
         }
 
         /// True when the tab is closed or was already gone. Never throws.
-        func close(allowed: [String] = []) async -> Bool {
+        @discardableResult
+        func close(allowed: [String]? = nil) async -> Bool {
             if closed { return true }
-            guard case .success(var out) = await SafariAuto.run(SafariAuto.closeScript, args: [tag, needle], timeout: 30) else { return false }
-            if out == "__NOTAB__", !allowed.isEmpty, windowID > 0, index > 0,
-               case .success(let byPosition) = await SafariAuto.run(SafariAuto.byIndexScript,
-                   args: ["close", String(windowID), String(index), allowed.joined(separator: "|"), ""], timeout: 30) { out = byPosition }
+            let ok = (allowed ?? (SafariAuto.sweepHosts + [needle])).joined(separator: "|")
+            guard case .success(let out) = await SafariAuto.run(SafariAuto.actScript, args: ["close", tag, needle, String(windowID), String(index), ok, ""], timeout: 30) else { return false }
             closed = out == "closed" || out == "__NOTAB__"
+            // Only a real close forgets the note: "not found" may just be a tag the page wiped, and a later sweep can
+            // still try by place.
+            if out == "closed" { SafariAuto.ledgerEdit { SafariTabLedger.removing(tag: tag, from: $0) } }
             return closed
         }
 
@@ -372,6 +471,7 @@ enum SafariAuto {
         @discardableResult
         func releaseToUser() async -> Bool {
             closed = true
+            SafariAuto.ledgerEdit { SafariTabLedger.removing(tag: tag, from: $0) }      // it is yours now, never swept
             guard case .success("untagged") = await SafariAuto.run(SafariAuto.untagScript, args: [tag, needle], timeout: 20) else { return false }
             return true
         }
@@ -400,6 +500,11 @@ enum SafariAuto {
                 let p = out.split(separator: " ").compactMap { Int($0) }
                 let tab = Tab(windowID: p.first ?? 0, index: p.count > 1 ? p[1] : 0, tag: tag, needle: needle)
                 tabs.append(tab)
+                if tab.windowID > 0, tab.index > 0 {
+                    let note = SafariTabLedger.Entry(tag: tag, job: job, windowID: tab.windowID, index: tab.index, needle: needle,
+                                                     origin: SafariTabLedger.origin(of: url), at: Date.now.timeIntervalSince1970)
+                    SafariAuto.ledgerEdit { SafariTabLedger.recording(note, in: $0, now: note.at) }
+                }
                 return tab
             }
         }

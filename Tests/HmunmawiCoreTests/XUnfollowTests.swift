@@ -113,7 +113,7 @@ import Testing
         #expect(XUnfollow.window(nil)! == (600, 1200))
         #expect(XUnfollow.window("08:30-22:00")! == (510, 1320))
         #expect(XUnfollow.window("20:00-10:00") == nil && XUnfollow.window("10-20") == nil && XUnfollow.window("10:00-10:30") == nil)
-        #expect(XUnfollow.perDay(nil) == 25 && XUnfollow.perDay("500") == XUnfollow.maxPerDay && XUnfollow.perDay("0") == 1)
+        #expect(XUnfollow.perDay(nil) == 10 && XUnfollow.perDay("500") == XUnfollow.maxPerDay && XUnfollow.perDay("0") == 1)
     }
 
     @Test func scriptsQuoteHandlesSafely() {

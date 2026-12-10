@@ -50,13 +50,15 @@ final class XUnfollower {
         return nil
     }
 
-    /// One line for the routine form: the list, what's done and today's state.
+    /// One line for the routine form: the plan's status, the list, what's done and today's state.
     func status(_ r: MyRoutine, now: Date = .now) -> String {
-        let s = Self.load(r.id)
-        guard s.snapshotAt != nil else { return "No list yet: it's made once, the first time it runs (or press Rebuild list)." }
-        let left = XUnfollow.remaining(s, keep: XUnfollow.keepSet(r.params?["keep"])).count
+        let s = Self.load(r.id), keep = XUnfollowPlan.settings(r.params).keep
+        let st = XUnfollowPlan.status(s, on: r.off != true, keep: keep)
+        guard s.snapshotAt != nil else { return "Not started. Press Start to choose what to unfollow and read your Following list." }
+        let p = XUnfollowPlan.progress(s, keep: keep)
         let made = s.snapshotAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
-        var t = "List: \(s.snapshot.count) accounts (made \(made)) · \(s.done.count) unfollowed · \(s.skipped.count) skipped · \(left) left"
+        var t = "\(st.rawValue) · \(p.done) unfollowed · \(p.skipped) skipped · \(p.left) left (list made \(made))"
+        if st == .complete, let c = s.completedAt { t = "Complete · \(p.done) unfollowed · \(p.skipped) skipped · finished \(c.formatted(date: .abbreviated, time: .omitted))" }
         if let d = s.days[now.localDay] { t += " · today \(d.done) done" + (d.stopped.map { ", stopped: \($0)" } ?? "") }
         if let h = s.hold { t += " · HELD: \(h)" }
         return t
@@ -71,50 +73,65 @@ final class XUnfollower {
 
     // MARK: The frozen list
 
-    /// Makes the list once (Rebuild list replaces it). Done and skipped accounts are remembered across rebuilds.
+    /// Makes the list once, from what you chose (Rebuild list replaces it). Done and skipped accounts are remembered
+    /// across rebuilds. Only ever started by you: reading a long Following list needs Safari in front for a minute,
+    /// so it is never done by a background run.
     func rebuild(_ r: MyRoutine) async -> String {
         guard !busy else { return "X unfollows is busy; try again in a minute." }
         busy = true; defer { busy = false }
-        switch await makeList(r) {
-        case .failure(let why): return why.text
-        case .success(let (list, source)):
-            var s = Self.load(r.id)
-            s.snapshot = list; s.snapshotAt = .now; s.snapshotSource = source
-            Self.save(s, r.id)
-            let left = XUnfollow.remaining(s, keep: XUnfollow.keepSet(r.params?["keep"])).count
-            return "Made the list from \(source): \(list.count) accounts that don't follow you back (\(left) to do). It stays as it is until you rebuild it."
+        let settings = XUnfollowPlan.settings(r.params)
+        let list: [XUnfollow.Account], source: String
+        if Self.fromSafari(r) {
+            switch await readFollowing() {
+            case .failure(let why): return why.text
+            case .success(let rows):
+                var rng = SystemRandomNumberGenerator()
+                list = XUnfollowPlan.build(rows: rows, settings: settings, using: &rng)
+                source = "your Following page (\(rows.count) accounts read)"
+            }
+        } else {
+            guard let d = try? Data(contentsOf: Self.file(r)), let any = try? JSONSerialization.jsonObject(with: d) else {
+                return "No unfollow list from Grok Bot yet (\(Self.file(r).path))."
+            }
+            list = XUnfollow.snapshot(fromFile: any); source = "Grok Bot's file"
         }
+        var s = Self.load(r.id)
+        XUnfollowPlan.startPlan(&s, list: list, criteria: settings.criteria, source: source, now: .now)
+        s.tryOutAt = nil                      // a new list needs its own dry run
+        Self.save(s, r.id)
+        let left = XUnfollow.remaining(s, keep: settings.keep).count
+        let what = settings.criteria == .random ? "\(left) accounts chosen at random" : "\(left) accounts that don't follow you back"
+        return "Made the list from \(source): \(what). Your \(settings.protectRecent) most recent follows and your Keep list are left out. It stays as it is until you rebuild it."
     }
 
     struct Why: Error { let text: String }
 
-    private func makeList(_ r: MyRoutine) async -> Result<([XUnfollow.Account], String), Why> {
-        if !Self.fromSafari(r) {
-            guard let d = try? Data(contentsOf: Self.file(r)), let any = try? JSONSerialization.jsonObject(with: d) else {
-                return .failure(Why(text: "No unfollow list from Grok Bot yet (\(Self.file(r).path))."))
-            }
-            return .success((XUnfollow.snapshot(fromFile: any), "Grok Bot's file"))
-        }
+    /// Every account you follow, newest follow first, with whether it follows you back. Opens your Following page in
+    /// its own Safari tab and brings it to the front, because X draws only the first few rows in a hidden tab; scrolls
+    /// a screen at a time, keeping the rows seen so far; closes the tab.
+    private func readFollowing() async -> Result<[XUnfollowPlan.Row], Why> {
         guard XSafariReader.shared.enabled, let me else { return .failure(Why(text: "Switch on Read via your Safari login and enter your handle (Settings → General → X numbers).")) }
         if let wait = Permissions.shared.deferIfNeeded([.safari]) { return .failure(Why(text: wait)) }
         let tab = SafariTab(path: "\(me)/following")
         guard await tab.open() else {
-            return .failure(Why(text: tab.wasBusy ? "Safari is busy with another Hmunmawi job. It will be tried again at the next run."
+            return .failure(Why(text: tab.wasBusy ? "Safari is busy with another Hmunmawi job. Try again in a minute."
                                                   : "Couldn't use Safari. Allow Hmunmawi to control Safari (Settings → Permissions)."))
         }
-        var best: [XUnfollow.Account]? = nil, lastCount = -1, still = 0
-        for _ in 0..<60 {
-            try? await Task.sleep(for: .seconds(2.5))
+        _ = await tab.reveal()
+        var rows: [XUnfollowPlan.Row]? = nil, lastCount = -1, still = 0
+        for _ in 0..<220 {
+            try? await Task.sleep(for: .seconds(1.6))
             guard let out = try? await tab.js(XUnfollow.followingScrollJS(handle: me)) else { continue }
-            _ = try? await tab.tag()
-            guard let all = XUnfollow.allFollowing(out) else { continue }
-            if all == lastCount { still += 1; if still >= 4 { best = XUnfollow.snapshot(fromFollowing: out); break } } else { still = 0 }
-            lastCount = all
-            best = XUnfollow.snapshot(fromFollowing: out)
+            guard let now = XUnfollowPlan.rows(fromFollowing: out) else { continue }
+            rows = now
+            if now.count == lastCount { still += 1 } else { still = 0; lastCount = now.count }
+            if still >= 6, XUnfollow.followingAtBottom(out) { break }      // nothing new for a while, and at the end
+            if still >= 14 { break }                                       // not growing any more
+            if now.count >= 5000 { break }
         }
         _ = await tab.close()
-        guard let best else { return .failure(Why(text: "X didn't show your Following list. Are you signed in to x.com as @\(me) in Safari?")) }
-        return .success((best, "your Following page"))
+        guard let rows, !rows.isEmpty else { return .failure(Why(text: "X didn't show your Following list. Are you signed in to x.com as @\(me) in Safari?")) }
+        return .success(rows)
     }
 
     // MARK: A run (every 5 minutes; most runs only see it isn't time yet)
@@ -124,9 +141,9 @@ final class XUnfollower {
         if let off = Self.switchedOff() { return .init(ok: true, note: off, message: nil) }
         guard let me else { return .init(ok: false, note: "Enter your X handle (Settings → General → X numbers).", message: nil) }
         var s = Self.load(r.id)
-        if s.snapshotAt == nil {
-            let note = await rebuild(r)
-            return .init(ok: Self.load(r.id).snapshotAt != nil, note: note, message: nil)
+        // Reading a long Following list needs Safari in front, so it is only ever done when you press Start or Rebuild.
+        guard s.snapshotAt != nil else {
+            return .init(ok: true, note: "No list yet. Open Settings → Jobs and press Start on X unfollows to choose what to unfollow.", message: nil)
         }
         let keep = XUnfollow.keepSet(r.params?["keep"]), perDay = XUnfollow.perDay(r.params?["per_day"])
         guard let win = XUnfollow.window(r.params?["window"]) else { return .init(ok: false, note: "The window must look like 10:00-20:00.", message: nil) }
@@ -141,9 +158,17 @@ final class XUnfollower {
             return .init(ok: true, note: "Sent today's summary.", message: XUnfollow.summary(d, left: XUnfollow.remaining(s, keep: keep).count))
         }
         if let h = s.hold { return .init(ok: true, note: "Held: \(h). Press Resume in the routine to start again.", message: nil) }
-        if XUnfollow.remaining(s, keep: keep).isEmpty { return .init(ok: true, note: "The list is finished. Rebuild it to start a new one.", message: nil) }
+        if XUnfollow.remaining(s, keep: keep).isEmpty {
+            let newly = XUnfollowPlan.updateCompletion(&s, keep: keep, now: now)
+            if newly { Self.save(s, r.id) }
+            return .init(ok: true, note: "Complete. Turn it on again to start a new plan.",
+                         message: newly ? "X unfollows are complete: \(s.done.count) unfollowed, \(s.skipped.count) skipped." : nil)
+        }
         if let why = s.days[day]?.stopped { return .init(ok: true, note: "Stopped for today: \(why).", message: nil) }
         guard now >= start, now < end else { return .init(ok: true, note: "Outside today's window.", message: nil) }
+        guard s.tryOutAt != nil else {
+            return .init(ok: true, note: "Waiting for a try-out: press \"Try 3 (no unfollow)\" once before the first real run.", message: nil)
+        }
         var rng = SystemRandomNumberGenerator()
         guard let due = s.days[day]?.nextDue else {
             var d = s.days[day] ?? .init()
@@ -159,7 +184,11 @@ final class XUnfollower {
         var opens = 0
         while opens < XUnfollow.opensPerRun {
             let todo = XUnfollow.remaining(s, keep: keep)
-            guard let a = todo.first else { Self.save(s, r.id); return .init(ok: true, note: "The list is finished.", message: nil) }
+            guard let a = todo.first else {
+                let newly = XUnfollowPlan.updateCompletion(&s, keep: keep, now: .now)
+                Self.save(s, r.id)
+                return .init(ok: true, note: "Complete.", message: newly ? "X unfollows are complete: \(s.done.count) unfollowed, \(s.skipped.count) skipped." : nil)
+            }
             let d0 = s.days[day] ?? .init()
             if d0.done >= perDay || d0.opened >= perDay * 2 {
                 Self.save(s, r.id)
@@ -210,16 +239,8 @@ final class XUnfollower {
         guard let me else { return "Enter your X handle (Settings → General → X numbers)." }
         if let wait = Permissions.shared.deferIfNeeded([.safari]) { return wait }
         var s = Self.load(r.id)
-        var about = "saved list of \(s.snapshot.count) accounts"
-        if s.snapshotAt == nil {
-            busy = true
-            let made = await makeList(r)
-            busy = false
-            switch made {
-            case .failure(let why): return why.text
-            case .success(let (list, source)): s.snapshot = list; about = "list read from \(source) just now (not saved): \(list.count) accounts"
-            }
-        }
+        guard s.snapshotAt != nil else { return "Press Start first: the list is read from your Following page before a try-out." }
+        let about = "saved list of \(s.snapshot.count) accounts"
         busy = true; defer { busy = false }
         let todo = XUnfollow.remaining(s, keep: XUnfollow.keepSet(r.params?["keep"])).prefix(min(max(count, 1), 5))
         guard !todo.isEmpty else { return "Try-out: nothing left on the list." }
@@ -231,7 +252,11 @@ final class XUnfollower {
             lines.append("\(mark) @\(a.handle): \(why)")
             if result == .safety { break }
         }
-        return "Try-out (nothing clicked, nothing saved), \(about):\n" + lines.joined(separator: "\n")
+        // A passing try-out (every account checked, none failed or stopped it) unlocks the first real run.
+        let passed = !lines.isEmpty && lines.allSatisfy { $0.hasPrefix("✓") || $0.hasPrefix("–") }
+        if passed { s = Self.load(r.id); s.tryOutAt = .now; Self.save(s, r.id) }
+        return "Try-out (nothing clicked), \(about):\n" + lines.joined(separator: "\n")
+            + (passed ? "\nPassed: the first real run is unlocked." : "\nNot passed: fix what is shown, then try again.")
     }
 
     // MARK: One account
@@ -360,6 +385,10 @@ final class SafariTab {
 
     /// The tab is tagged when it opens; kept so the callers read the same.
     func tag() async throws -> Bool { tab != nil }
+
+    /// Brings the tab to the front. X draws more of a long list only in a tab you can see.
+    @discardableResult
+    func reveal() async -> Bool { await tab?.revealInSafari() ?? false }
 
     func close() async -> Bool {
         guard let session else { return true }

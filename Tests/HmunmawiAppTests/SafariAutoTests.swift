@@ -51,15 +51,29 @@ import Testing
         b.release()
     }
 
-    @Test func tabsAreFoundByTagNeverByPositionAndCloseOnTheErrorPath() {
-        // The tab is only ever looked up by its tag; the open script closes its own tab when anything goes wrong.
-        for script in [SafariAuto.runScript, SafariAuto.closeScript] {
-            #expect(script.contains("window.name") && script.contains("findTab"))
-            #expect(!script.contains("last tab") && !script.contains("front") && !script.contains("tab idx"))
-        }
+    @Test func tabsAreFoundByTagFirstAndByPositionOnlyWhenTheTagIsGoneAndTheSiteIsAllowed() {
+        let script = SafariAuto.actScript
+        #expect(SafariAuto.closeScript == script)
+        // 1. by tag; 2. only then by the recorded window and position, never "the last/front tab".
+        #expect(script.contains("window.name") && script.contains("is tag then"))
+        #expect(!script.contains("last tab") && !script.contains("front") && !script.contains("current tab"))
+        // The fallback needs an allowed address and a blank name (no other job's tag), and it tags the tab again.
+        #expect(script.contains("tab idx of w") && script.contains("good") && script.contains("nm is \"\""))
+        #expect(script.contains("window.name='\" & tag"))
+        // Finding and acting are one call, so a tab closing in between can't leave a stale position ("Invalid index").
+        #expect(script.contains("set found to") && script.contains("return \"__NOTAB__\""))
+        #expect(!script.contains("my findTab"))
         #expect(SafariAuto.openScript.contains("on error errMsg") && SafariAuto.openScript.contains("close t"))
         #expect(SafariAuto.openScript.contains("window.name='\" & tag"))
         // Nothing here touches pages outside the allowed hosts: the sweep lists only tabs on them.
         #expect(SafariAuto.sweepHosts.contains("x.com") && !SafariAuto.sweepHosts.contains("github.com"))
+    }
+
+    @Test func listingScriptsUseARealTabCharacter() {
+        // Inside `tell application "Safari"` the word `tab` is Safari's tab class, not a tab character: a listing built
+        // with it never parses, and the sweep of leftover tabs silently did nothing (found 10 Dec 2026).
+        for script in [SafariAuto.listScript, SafariAuto.peekScript] {
+            #expect(script.contains("(ASCII character 9)") && !script.contains("& tab &"))
+        }
     }
 }

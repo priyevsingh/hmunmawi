@@ -49,6 +49,7 @@ struct AutomationExtras: View {
         let failures = notes.file.failures.map { Failure(id: $0.id, failure: $0.failure, happens: $0.happens, result: $0.result) }
         VStack(alignment: .leading, spacing: 26) {
             ThisWeek(items: weekly) { lists = JobLists.read() }
+            LeftoverTabsCard()
             ExpiryCard(model: model)
             if !always.isEmpty || !safety.isEmpty || !failures.isEmpty {
                 AlwaysOn(items: always, safety: safety, failures: failures, model: model)

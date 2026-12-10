@@ -280,6 +280,8 @@ struct RoutinesSheet: View {
     private func setOn(_ r: MyRoutine, _ on: Bool) {
         // An AI routine sends your data to your AI provider: the first time, say exactly what, and wait for an OK.
         if on, Self.aiData(r) != nil, !UserDefaults.standard.bool(forKey: Self.consentKey(r)) { consenting = r; return }
+        // X unfollows never switches itself on: turning it on always asks what to unfollow.
+        if on, r.does == RoutineKind.xUnfollows.rawValue { openSheet?({ AnyView(XUnfollowStartSheet(routineID: r.id).buttonStyle(.pill)) }); return }
         change { list in
             guard let i = list.firstIndex(where: { $0.id == r.id }) else { return }
             let wasTrusted = Routines.isTrusted(list[i], key: AppModel.trustKey(KeychainSecretStore())) && Routines.isListedJob(list[i])
@@ -481,7 +483,7 @@ private struct RoutineForm: View {
                 routine.does = v.isEmpty ? nil : v
                 if !v.isEmpty { routine.who = "mac"; if v == RoutineKind.siteWatch.rawValue, routine.every == nil { routine.every = "30 min" } }
                 if v == RoutineKind.postDrafts.rawValue || v == RoutineKind.keyWatch.rawValue { routine.every = "60 min"; routine.catchUp = 60 }
-                else if v == RoutineKind.xUnfollows.rawValue { routine.every = "5 min"; routine.catchUp = 5 }
+                else if v == RoutineKind.xUnfollows.rawValue { routine.every = "5 min"; routine.catchUp = 5; routine.off = true }   // starts off: turning it on asks what to unfollow
                 else if v == RoutineKind.serviceWatch.rawValue || v == RoutineKind.heartbeat.rawValue { routine.every = "15 min"; routine.catchUp = 15 }
                 else if v == RoutineKind.linkCheck.rawValue { routine.every = nil; if routine.days.isEmpty { routine.days = ["Mon"] } }
                 else if v != RoutineKind.siteWatch.rawValue && v != RoutineKind.linkCheck.rawValue { routine.every = nil }
@@ -571,23 +573,14 @@ private struct RoutineForm: View {
                 if source != "safari" {
                     PathField(label: "Grok Bot's list", prompt: "Optional (Hmunmawi's unfollow-queue.json)", text: param("file"), folders: false)
                 }
-                TextField("Unfollows a day (at most \(XUnfollow.maxPerDay))", text: param("per_day"), prompt: Text("\(XUnfollow.defaultPerDay)")).input(.number, param("per_day"))
-                TextField("Only between", text: param("window"), prompt: Text(XUnfollow.defaultWindow)).input(.text(20), param("window"))
-                TextField("Always keep", text: param("keep"), prompt: Text("handles, comma separated")).input(.list, param("keep"))
-                Text("Unfollows accounts that don't follow you back, for you, through your own Safari login: one tab per account, checked (right person, signed in as you, says Following, no \"Follows you\"), Following → Unfollow, checked again, tab closed. At least 10 minutes apart, spread through the window. The list is made once (from \(source == "safari" ? "your Following page" : "Grok Bot's file")) and never grows by itself; mutuals, your keeps and accounts with 50,000+ followers are never on it. Anything odd on X (login page, challenge, rate limit, an error, the wrong account) stops it for the day and tells you once. Automated actions can get an X account limited; keep the number low.")
+                Text("What it unfollows (people who don't follow you back, or a number at random), how many a day, and who it never touches are chosen when you switch it on in Settings → Jobs. It never switches itself on and asks every time you turn it on. Each account is checked on its profile first (right person, signed in as you, no \"Follows you\", not a big account).")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 let saved = MyRoutines.read().contains { $0.id == routine.id }
-                if saved { Text(XUnfollower.shared.status(routine)).font(.callout.monospacedDigit()).foregroundStyle(.secondary).textSelection(.enabled) }
-                HStack {
-                    Button("Try 3 (no unfollow)") { xRun { await XUnfollower.shared.tryOut(routine, count: 3) } }
-                        .accessibilityIdentifier("xunfollow.try")
-                    if saved {
-                        Button("Rebuild list") { xRun { await XUnfollower.shared.rebuild(routine) } }
-                        Button("Resume") { XUnfollower.shared.resume(routine); xNote = "Resumed: it carries on at its next time." }
-                    }
-                    if xBusy { ProgressView().controlSize(.small) }
+                if saved {
+                    Text(XUnfollower.shared.status(routine)).font(.callout.monospacedDigit()).foregroundStyle(.secondary).textSelection(.enabled)
+                    Button("View list") { openSheet?({ AnyView(XUnfollowsView(routineID: routine.id).buttonStyle(.pill)) }) }
+                        .accessibilityIdentifier("xunfollow.view")
                 }
-                .disabled(xBusy)
                 if let xNote { Text(xNote).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("xunfollow.note") }
             case .followUps?:
                 Text("Reads your outreach list (agents add to it with hm outreach-add). One follow-up per outlet.")

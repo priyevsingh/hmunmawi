@@ -682,6 +682,15 @@ final class Routines {
         switch command {
         case "routine-pause", "routine-resume":
             guard let i = index else { return fail("No routine with that id.") }
+            // X unfollows: an agent may pause it, and resume a plan the owner paused; starting or restarting one (a new
+            // list, other criteria) is only done by the owner, in the app.
+            if command == "routine-resume", list[i].does == RoutineKind.xUnfollows.rawValue {
+                let st = XUnfollower.load(list[i].id)
+                let keep = XUnfollowPlan.settings(list[i].params).keep
+                guard XUnfollowPlan.status(st, on: false, keep: keep) == .paused else {
+                    return fail("Only the owner starts or restarts X unfollows, in the app (Settings → Jobs). An agent can only resume a plan the owner paused.")
+                }
+            }
             // `off` isn't signed, so pausing or resuming never signs (and so never approves) anything.
             let wasTrusted = Self.isListedJob(list[i]) && trusted(list[i])
             list[i].off = command == "routine-pause" ? true : nil
