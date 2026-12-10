@@ -17,7 +17,7 @@ Start a thread in [GitHub Discussions](https://github.com/priyevsingh/hmunmawi/d
 - anything that sends data somewhere new or reads files it didn't read before,
 - large refactors.
 
-A short conversation up front avoids a pull request that can't be merged. Use [Bug report](../../issues/new?template=bug_report.yml) when something in the app is broken.
+A short conversation up front avoids a pull request that can't be merged. Use [Bug report](https://github.com/priyevsingh/hmunmawi/issues/new?template=bug_report.yml) when something in the app is broken.
 
 ## Where to start
 

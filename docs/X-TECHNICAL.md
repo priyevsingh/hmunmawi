@@ -41,8 +41,8 @@ flowchart TB
     GB --> UL
     RI --> YOU["iMessage / ntfy / Calendar → you"]
     UL --> YOU
-    SS -. "once, or Rebuild list" .-> XL["x-unfollows/routine.json · frozen list + progress"]
-    GB -. "once, or Rebuild list" .-> XL
+    SS -. "once, when you press Read my Following list" .-> XL["x-unfollows/routine.json · frozen list + progress"]
+    GB -. "once" .-> XL
     XL --> XU["X unfollows (automatic) · opt-in · one Safari tab per account"]
     XU --> YOU
 ```
@@ -57,7 +57,7 @@ The Safari route writes **the same file shapes** Grok Bot does, so both routes g
 - Opens one **background tab** in Safari's front window, runs a read-only script in it every 2 s until the page
   answers (up to ~30 s), then closes **only that tab**. Needs Safari → Develop → *Allow JavaScript from Apple Events*
   and the Automation permission for Safari (checked first, never prompted mid-run).
-- **X is opened as rarely as possible** (an account that is visited too often can be flagged). The app's own read runs at most every 6 h, and not at all when another reader (a bot or the Mac job) already refreshed your X file in the last 6 h; a failed read waits the full 6 h before trying again; each read opens two pages, one tab at a time, closed straight after. The Mac job (`x_native_read.py`) keeps 90 min between tries and stays off for 6 h after two failures in a row. Reply ideas and the unfollow list read once a day.
+- **X is opened as rarely as possible** (an account that is visited too often can be flagged). The app's own read runs at most every 6 h, and not at all when another reader (a bot or the Mac job) already refreshed your X file in the last 6 h; a failed read waits the full 6 h before trying again; each read opens two pages, one tab at a time, closed straight after. A Mac job of your own that reads X through Safari should keep 90 min between tries and stays off for 6 h after two failures in a row. Reply ideas and the unfollow list read once a day.
 - Only `https://x.com/` URLs with URL-safe characters are opened (search queries are percent-encoded).
 - Since X's page redesign (Dec 2026) there is no in-page data store to read (no `#react-root`, no `data-testid`). The script
   reads what the page **drew**: each post's engagement row (for example "8 replies, 1 repost, 590 views"), its text and
@@ -132,9 +132,11 @@ one of your Words I never use (`wording-rules.json`, `WordingRules`), or naming 
 **Safari route:** each run reads your Following page and rewrites `unfollow-queue.json` with the accounts where
 `followed_by` is false. Accounts with **50,000+ followers** are marked `keep (big account)`.
 
-**Limit:** a background tab only loads X's first page of your Following list (about 50, your most recent follows).
-Hmunmawi doesn't page through X's private API, because that's the kind of automated traffic that gets accounts
-limited. In practice the list refreshes itself: as you unfollow, the next accounts appear the next day.
+**Limit:** a background Safari tab draws only the first few rows of your Following page (usually fewer than 15, your
+most recent follows), because X draws a long list only in a tab you can see. Hmunmawi doesn't page through X's
+private API, because that's the kind of automated traffic that gets accounts limited. In practice this daily list
+refreshes itself: as you unfollow, the next accounts appear the next day. For a complete list use the automatic
+unfollows below (they read your whole list in a visible tab, once, when you ask) or Grok Bot's file.
 
 **Both routes:** `per_day` (default 10, at most 25) handles a day, never your `keep` list, never a handle already
 sent (the last 3,000 are remembered), once a day.
@@ -145,18 +147,22 @@ Opt-in and owner-only: added in the app (Automations → + → X unfollows (auto
 `routine-add`/`routine-set`/`routine-run` and may only `routine-pause`/`routine-resume` it. Off also through
 Settings → Jobs (the routine's switch, or `x` / `x_unfollows` set to false in your switch file).
 
-- **List:** made once, the first time it runs or when you press **Rebuild list**, from your Following page
-  (`followed_by` false, with user ids; X loads only its first page in a background tab, about your 50 most recent
-  follows, so a Safari list is short: press Rebuild list when it's done, or use Grok Bot's file for a longer list) or from Grok Bot's file (`suggestion` keep,
-  `mutuals` and 50,000+ followers left out). It is never refreshed by itself, so accounts you follow later are never
-  added. Done and skipped accounts are kept by user id (or handle), so it is idempotent and resumable, also across rebuilds.
-- **Pace:** a run every 5 minutes; at most `per_day` (default 25, at most 40) inside `window` (default `10:00-20:00`,
+- **List:** made once, when you press **1. Read my Following list** in the Start sheet (or **Change what it unfollows…**
+  and read again); a background run never builds it. Safari comes to the front for about a minute and scrolls your
+  Following page a screen at a time, keeping every row it has seen (X draws about 20 rows and drops the rest), then
+  the list is built from your choices: *people who don't follow you back* or *a number at random* (mutuals left out
+  unless allowed), without your Keep list, your most recent follows (`protect_recent`, default 50) and, at run time,
+  50,000+ followers. The page shows no user ids, so accounts are kept by handle. With `source=bot` the list comes from
+  Grok Bot's file instead (`suggestion` keep and `mutuals` left out; the criteria and protect-recent settings do not
+  apply to it). It is never refreshed by itself, so accounts you follow later are never added. Done and skipped
+  accounts are remembered, so it is idempotent and resumable, also across new plans.
+- **Pace:** a run every 5 minutes; at most `per_day` (default 10, at most 40) inside `window` (default `10:00-20:00`,
   your Mac's time); the first one 0-20 minutes after the window opens; then gaps of (time left ÷ number left),
   jittered ×0.6-1.3, never under 10 minutes. At most 4 profiles are opened per run (skips move straight on) and
   2 × `per_day` a day.
 - **Per account:** one new background tab in Safari's front window, tagged with `window.name` once it loads; only tabs
   showing that profile and carrying the tag are used, and it is closed at the end whatever happened. Checks: the
-  page's `@handle` matches exactly, the user id matches, the signed-in account is your handle, no *Follows you*, the
+  page's `@handle` matches exactly (and the user id too when the list has one, as Grok Bot's file can), the signed-in account is your handle, no *Follows you*, the
   button says exactly *Following* (or, on subscription profiles, an icon labelled exactly *Unfollow @handle*). Then
   Following → Unfollow (confirm sheet only if its button says Unfollow) and a check that it now says *Follow*.
 - **Stops:** login page, challenge or captcha, rate limit, "Something went wrong", another signed-in account or a
@@ -206,7 +212,7 @@ Routine parameters (`hm routine-add`, need the *routines* permission):
 | `file` | unfollow-list, `source=bot` | Grok Bot's unfollow list (must exist) |
 | `keep` | unfollow-list | up to 500 handles never to list |
 | `per_day` | both | replies a day (1–12) / accounts a day (1–25) |
-| `per_day`, `window`, `keep`, `source`, `file` | x-unfollows (set in the app only) | unfollows a day (1–40, default 25), `HH:MM-HH:MM` (default 10:00-20:00), handles never to unfollow, where the list comes from |
+| `per_day`, `window`, `keep`, `source`, `file` | x-unfollows (set in the app only) | unfollows a day (1–40, default 10), `HH:MM-HH:MM` (default 10:00-20:00), handles never to unfollow, where the list comes from |
 | `best_hours`, `follow_x` | post-drafts | `1` / `0`, both on by default |
 
 `hm routine-list` shows each routine's `needs`: exactly what's still missing (for example *Read via your Safari login,

@@ -1,8 +1,8 @@
 # hm commands
 
-Every command of the `hm` tool (`Hmunmawi.app/Contents/Helpers/hm`), exactly as the app's own `hm guide` prints it.
+Every command of the `hm` tool (`Hmunmawi.app/Contents/Helpers/hm`), as the app's own `hm guide` lists them (this page adds a little detail).
 Run `hm guide` for the version that matches your copy. The MCP server (`hm mcp`) offers the same commands as the
-tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`.
+tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-key`, which is CLI-only (the key goes in on stdin and never through a chat).
 
 ## How to use it
 - **Install `hm` / MCP in 1 click:** open Hmunmawi -> **Settings -> Rules -> Agents** and click **Install** (`~/.local/bin/hm`) or **Copy MCP setup** (`hm mcp`). If `~/.local/bin` is not on your shell `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` or call `/Applications/Hmunmawi.app/Contents/Helpers/hm`.
@@ -14,7 +14,7 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`.
 | Command | Arguments | Does | Permission |
 |---|---|---|---|
 | `status` |  | Everything the app shows, as JSON (same as state.json) | nothing |
-| `doctor` |  | 1-app setup check: reports App Store Connect approval, missing field keys, discovered apps, and the exact next human/agent step | nothing |
+| `doctor` |  | 1-app setup check: reports App Store Connect approval, missing field keys, discovered apps, and the exact next human/agent step (read only) | nothing |
 | `refresh` |  | Fetch new data now | nothing |
 | `publish` |  | Publish your portal now (Settings → Publish: sections, safe-to-show-anyone) and run your approved upload command | connections |
 | `check` | connection=<add-on id> | Check one connection now | nothing |
@@ -25,7 +25,7 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`.
 | `job-run|job-pause|job-resume` | label=<launchd label> | Control a Mac job | jobs |
 | `wall-plan` | app=<App Store id or link> | What adding an app to the project's Wall of Apps would do (sends nothing; the owner confirms in Settings → About) | nothing |
 | `routine-list` |  | Your routines: what each does, when, its state and last run | nothing |
-| `unfollow-status|unfollow-list` | [id=<routine id>] [which=done|next|skipped|keep] [limit=50] | X unfollows (read only): the plan's status (Not started, Running, Paused, Held, Complete), its settings and progress; unfollow-list gives the handles in one list (done, next up, skipped, keep). An agent can pause it with routine-pause, and resume a plan the owner paused; starting one is only done in the app | nothing |
+| `unfollow-status|unfollow-list` | [id=<routine id>] [which=done|next|skipped|keep] [limit=50] | X unfollows (read only): the plan's status (Not started, Running, Paused, Held, Complete), its settings and progress; unfollow-list gives the handles in one list (done, next up, skipped, keep; default `next`, `limit` 1 to 500). An agent can pause it with routine-pause, and resume a plan the owner paused; starting one is only done in the app | nothing |
 | `calendar-test` |  | Add one test event to the Hmunmawi calendar (needs the Calendar permission in Settings) | routines |
 | `routine-run|routine-pause|routine-resume` | id=<routine id> | Run a routine now (at most once per 10 minutes), or switch it off/on (X unfollows (automatic) is owner-only: agents may only pause or resume it) | routines |
 | `routine-add|routine-set` | [id=<id>] title=<name> does=<remind|site-watch|offer-expiry|ai-brief|post-drafts|reply-ideas|unfollow-list|follow-ups|key-watch|judge-changes|mac-job|service-watch|heartbeat|link-check|python-check> [at=HH:MM or HH:MM,HH:MM,…] [every=<1|5|15|30|60> min] [label=<your Mac job, for mac-job>] [takeover=1 (Hmunmawi owns its schedule; its own timer is backed up)] [days=Mon,Thu] [text=<message>] [url=https://…] [warn=30,7,1] [brief=<what to ask the AI>] [input=numbers|search|crashes] [cap=<USD a month>] [bank=posts] [per_day=3] [gap=<hours>] [max=280] [follow_x=1|0 (post drafts follow X's published algorithm; on by default)] [best_hours=1|0 (send drafts at your best hours from your X posts; on by default)] [source=bot|safari (who reads X for reply-ideas and unfollow-list: bot = Grok Bot's files, safari = Hmunmawi through your Safari login)] [about=<what you work on, for Safari reply drafts>] [drafts=auto|ondevice|ai|none (who drafts Safari replies; auto = Apple's on-device AI first, else your AI key)] [folder=<Grok Bot's reply-targets folder, for reply-ideas>] [topics=<a,b,c>] [avoid=<words a draft or reply must never be about>] [long=1 (key-watch: also a connection failing for a day)] [issues=1|0] [deploys=1|0] [checks=1|0 (failing GitHub checks on the website repository)] [behind=<minutes, service-watch>] [dsn=<Sentry DSN, heartbeat>] [slug=<monitor name>] [jobs=1 (heartbeat reports error while a Mac job fails)] [pages=<1-200, link-check>] [folders=<venvs, python-check>] [repair=ask] [file=<Grok Bot's unfollow list, for unfollow-list>] [keep=<handles to always keep>] [tell=imessage|ntfy] [done=1 (also tell me each time it runs)] | Make or change a routine Hmunmawi runs (mac-job: only jobs whose names start with your Mac jobs prefixes, never com.apple.*) | routines (mac-job: jobs) |
@@ -62,7 +62,7 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`.
 | `python-repair` | venv=<path from python-check> | Rebuild a broken venv (old folder kept as .broken-<date>, saved packages reinstalled). Always waits for the owner's OK | jobs (and always the owner) |
 | `shield` |  | Rejection Shield: what would get each version in progress rejected | nothing |
 | `shield-fix` | app=<name> item=<build\|promo\|contact\|review_notes\|submit> [notes=<text>] | Sort it for me: fix one Shield item (reversible); submit always waits for the owner's OK | releases |
-| `review-reply` | app=<name> review_id=<id> text=<reply> | Queue a public reply to an App Store review in Log → Waiting (linted against Words I never use). Always waits for the owner's OK | releases (and always the owner) |
+| `review-reply` | app=<name> review_id=<id> text=<reply> | Post a public reply to an App Store review (linted against Words I never use); it is queued in Log → Waiting and always waits for the owner's OK | releases (and always the owner) |
 | `usage` |  | AI & subscription usage: % used, reset time, where each number came from, `stale` reset flag and `problem` note (read only) | nothing |
 | `ai-pause-status` |  | AI job pause for your own scripts: blocked, reasons, until | nothing |
 | `ai-pause-set` | until=<ISO8601>\|indefinite=true [account=<name>] reason=<text> | Pause your AI jobs until a time, or until cleared | routines |
@@ -78,7 +78,7 @@ Settings → Rules → Agents (or Smart Autopilot for safe prep: refresh, check,
 change-add, plan-add, bank-add, outreach-add, outreach-followed-up, subscribers-add, benign `set`, and reversible `shield-fix` prep);
 otherwise it waits for the owner's OK and you get `"waiting"` back.
 **Critical actions always wait for the owner in the app** (`alwaysAsk`), even under Smart Autopilot or Full Autopilot:
-`shield-fix item=submit`, `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `review-reply`, `set-key`, `remove-connection`, `routine-remove`, `change-remove`, `plan-remove`, `publish`, and script routines.
+`shield-fix item=submit`, `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `deals-prepare-pr`, `review-reply`, `set-key`, `remove-connection`, `routine-remove`, `change-remove`, `plan-remove`, `publish`, and script routines.
 Agents can read these permissions (`agent_may_do_without_asking`, `smart_autopilot`, and `agent_rules` for rules set for one badged agent:
 "ask" always waits for the owner, "allow" runs without asking) but can never change them.
 When the owner turns on Full Autopilot (`steroid_mode_until`), non-`alwaysAsk` agent permissions run without asking until it wears

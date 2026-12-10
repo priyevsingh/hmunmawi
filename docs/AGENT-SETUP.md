@@ -20,7 +20,7 @@ Give this guide to your coding agent when you want it to help connect and inspec
 | **Later** | Switch things on in **Settings → Jobs** | Reads and reports (`hm unfollow-status`, `hm routine-list`), can pause a job; never starts one |
 
 > [!IMPORTANT]
-> **Guard rails for agents:** never run bare `swift build` / `swift run`; never put a secret on a command line or in chat; never start automatic X unfollows, add a routine that acts on an outside account, or approve your own change. Those are the owner's clicks, in the app.
+> **Guard rails for agents:** never run bare `swift build` / `swift run`; never put a secret on a command line or in chat; never start automatic X unfollows, add a routine that acts on an outside account, or approve your own change. Those are the owner's clicks, in the app. Approving a key is always the owner's click, even in Full Autopilot.
 
 ## How the Human + Agent Handoff Works
 
@@ -37,7 +37,7 @@ sequenceDiagram
     Human->>App: 2. Settings -> Rules -> Agents -> Install / Copy MCP
     Human->>App: 3. Click "Allow App Store Connect" in Setup or Connections
     Agent->>CLI: 4. Run `hm doctor` (read-only setup check)
-    CLI->>Agent: Reports missing field keys (`issuerID`, `keyID`, `privateKey`, `vendorNumber`)
+    CLI->>Agent: Reports missing field keys (`issuerID`, `keyID`, `privateKey`) and whether `vendorNumber` is still empty
     Agent->>CLI: 5. Pipe key via stdin (`hm set-key ... value=- < AuthKey.p8`)
     CLI->>App: Parks secret change in Log -> Waiting
     Human->>App: 6. Click "Approve" in Log -> Waiting
@@ -64,7 +64,9 @@ hm doctor
 
 `hm doctor` returns:
 - `ready_for_1_app`: whether App Store Connect is approved and all required fields are saved
-- `missing_fields`: exact `key` names (`issuerID`, `keyID`, `privateKey`, `vendorNumber`)
+- `missing_fields`: exact `key` names of required fields that are still empty (`issuerID`, `keyID`, `privateKey`)
+- `vendor_number_missing`: `true` until a Vendor Number is saved (optional for free apps)
+- also returned: `asc_allowed`, `asc_connected`, `apps`, `apps_count`, `waiting_set_key_count`, `cli_link_installed`, `is_demo`
 - `next_step`: plain-English instruction on what is missing or waiting for click
 
 ### 3. Agent: Send Keys Safely Without Printing Secrets in Chat

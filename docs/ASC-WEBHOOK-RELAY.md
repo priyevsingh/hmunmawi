@@ -100,7 +100,7 @@ Consumer isolation uses `consumer` (query param, default `mac-default`) and rela
 
 1. Wait until KV list quota has reset and you are ready to cut over (do **not** run KV import while quota is exhausted).
 2. Set `LivePurchases.shared.deployAscEventQueueV2 = true` and redeploy the hooks worker from the app (adds `ASC_RELAY` + `ASC_QUEUE_V2`).
-3. One-time bounded KV → DO import (script TBD; must dedupe on Apple event `id`, respect 7-day retention).
+3. One-time bounded KV → DO import (not written yet; it must dedupe on Apple event `id`, respect 7-day retention).
 4. Set `HMUseAscEventStream` (or app UI toggle when added) so the Mac uses WebSocket + seq catchup instead of `/asc/outbox` polling.
 
 Until step 2, production stays on KV outbox only.
