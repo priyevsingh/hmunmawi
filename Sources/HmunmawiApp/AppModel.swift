@@ -595,9 +595,20 @@ final class AppModel {
                 await MacAutomations.shared.refresh()
             }
             let jobStates = HealthCheck.macJobStates(), jobsReadAt = HealthCheck.macReadAt()
+            let routineIDs = Set(MyRoutines.read().map(\.id))
+            // Self-healing: a failure or "needs a look" whose job is gone gets a stored closing note, so every reader
+            // (menu bar, portal, hm, rules) agrees, not only the screens that run the check. Idempotent.
+            for r in JobFailures.retirements(all, states: jobStates, readAt: jobsReadAt, routines: routineIDs) {
+                var payload: [String: JSONValue] = [:]
+                if let l = r.label { payload["label"] = .string(l) }
+                if let id = r.routine { payload["routine"] = .string(id) }
+                let ev = Event(source: "hmunmawi", kind: JobFailures.retiredKind, app: r.app, payload: .object(payload),
+                               occurredAt: nowMs, dedupeKey: r.dedupeKey)
+                _ = try? await store.ingest(ev, rules: [])
+            }
             let failingJobs = jobStates.filter { $0.value == "failed" }.keys.sorted().joined(separator: ",")
             let webhookAt = LivePurchases.shared.ascWebhookReport?.at.timeIntervalSince1970 ?? 0
-            let signature = "\(failingJobs)|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
+            let signature = "\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
             var iw = insightWindow
@@ -622,7 +633,7 @@ final class AppModel {
             // The picked project only, like every other number on screen (all projects when none is picked).
             let scoped = recent.filter { ProjectStore.shared.shows($0.app) }
             // A Mac job that failed and has since run fine again isn't Today's worry (Health already says so).
-            card = try await store.today(recent: JobFailures.withoutRecovered(scoped, states: jobStates, readAt: jobsReadAt))
+            card = try await store.today(recent: JobFailures.withoutRecovered(scoped, states: jobStates, readAt: jobsReadAt, routines: routineIDs))
             apps = await store.appSummaries(recent: scoped)
             // Sorting and grouping happen off the main thread; the screen only receives the finished lookup.
             var cache = await Task.detached(priority: .userInitiated) { Self.buildSnapshots(fresh) }.value

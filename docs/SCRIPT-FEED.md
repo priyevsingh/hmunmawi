@@ -146,6 +146,8 @@ flowchart LR
     S -->|"routine.ok, same job"| C["Cleared"]
 ```
 
+A `site.down` row clears when your script later sends `site.up` for the same `app` (otherwise it fades after a day).
+
 ## Events that start a fix script
 
 The script feed accepts any event kind. Four kinds can start a **fix script** you picked in Settings → General:

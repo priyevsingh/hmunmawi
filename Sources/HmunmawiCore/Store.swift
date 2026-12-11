@@ -11,7 +11,7 @@ public actor Store {
     /// Events older than this never send an alert (see ingest).
     static let alertMaxAgeMillis: Millis = 48 * 3_600_000
     /// Events the app records for its own logic (a routine ran fine): never in the activity log, never a rule trigger.
-    public static let internalKinds: Set<String> = ["routine.ok"]
+    public static let internalKinds: Set<String> = ["routine.ok", "job.retired"]
 
     let db: SQLiteConnection
     let now: @Sendable () -> Millis

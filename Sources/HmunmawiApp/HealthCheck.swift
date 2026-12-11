@@ -59,6 +59,19 @@ struct HealthCheck: View {
                                         routines: Set(MyRoutines.read().map(\.id)))
     }
 
+    /// True once a failure, "needs a look" or website-down row is over (the job recovered, is gone or off, or the site is back).
+    static func isOver(_ e: StoredEvent, events: [StoredEvent]) -> Bool {
+        let successes = events.filter { JobFailures.successKinds.contains($0.kind) }
+        switch e.kind {
+        case "job.failed": return stillFailing([e], successes: successes).isEmpty
+        case JobFailures.attentionKind:
+            return JobFailures.needingLook([e], successes: successes, states: macJobStates(), readAt: macReadAt(),
+                                           routines: Set(MyRoutines.read().map(\.id))).isEmpty
+        case SiteStatus.downKind: return SiteStatus.stillDown([e], closers: events).isEmpty
+        default: return false
+        }
+    }
+
     /// launchd's latest reading of every job (label -> running / ok / failed / off) and when it was taken.
     static func macJobStates() -> [String: String] {
         Dictionary(MacAutomations.shared.jobs.map { ($0.label, $0.state) }, uniquingKeysWith: { a, _ in a })
@@ -184,10 +197,11 @@ struct HealthCheck: View {
         let crashes = latest(model, "crash.daily")
         let crashing = crashes.filter { ($0.payload[path: "crashed"]?.number ?? 0) > 0 }
         let failed = stillFailing(latest(model, "job.failed", within: 1), successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
-        let down = latest(model, "site.down", within: 1)
-        // A script's "needs a look" (amber): open until a success for the same job arrives.
+        let down = SiteStatus.stillDown(latest(model, "site.down", within: 1), closers: model.events)
+        // A script's "needs a look" (amber): open until a success for the same job arrives, or the job is gone or off.
         let look = JobFailures.needingLook(latest(model, JobFailures.attentionKind, within: 1),
-                                           successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
+                                           successes: model.events.filter { JobFailures.successKinds.contains($0.kind) },
+                                           states: macJobStates(), readAt: macReadAt(), routines: Set(MyRoutines.read().map(\.id)))
         let trend = crashTrend(model), worstRate = trend.last?.1
         let approved = Set(model.addOns.filter(\.approved).map(\.id))
         let hasJobStates = !Self.macJobStates().isEmpty
