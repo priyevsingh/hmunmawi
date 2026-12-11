@@ -30,6 +30,14 @@ import Testing
         #expect(JobFailures.errorLine("error: " + String(repeating: "x", count: 400)).count == 160)
     }
 
+    @Test func retiredMacJobIsNotTodaysWorry() {
+        let fail = StoredEvent(id: 9, source: "macjobs", kind: "job.failed", app: "x-unfollow",
+                               payload: .object(["label": .string("com.example.gone")]), occurredAt: 1_000)
+        // launchd read later and the job is no longer listed: dropped. An empty reading proves nothing: kept.
+        #expect(JobFailures.stillFailing([fail], states: ["com.example.other": "ok"], readAt: 2_000).isEmpty)
+        #expect(JobFailures.stillFailing([fail], states: [:], readAt: 2_000).map(\.id) == [9])
+    }
+
     @Test func recoveredMacJobIsNotTodaysWorry() throws {
         let label = "com.example.x-unfollow"
         let failedAt: Millis = 1_000_000
