@@ -2,6 +2,14 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.4 (build 208), 11 Dec 2026
+
+**In plain English**
+- **A Mac job you removed no longer stays red.** If a job failed and you then retired or deleted it, the Mac jobs card kept saying it failed for a whole day. It now clears as soon as Hmunmawi sees the job is gone.
+
+**Fixed**
+- **Retired jobs:** `JobFailures.stillFailing` dropped a `job.failed` event only on a later success or a launchd state other than `failed`; a label launchd no longer lists matched neither, so the failure lingered for its 24-hour window. A failure is now dropped when launchd was read after it and the label is absent from a non-empty reading (an empty reading proves nothing and keeps it). Test: `retiredMacJobIsNotTodaysWorry`.
+
 ## 1.8.3 (build 207), 10 Dec 2026
 
 **In plain English**

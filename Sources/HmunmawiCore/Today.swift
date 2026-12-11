@@ -581,8 +581,9 @@ public enum JobFailures {
         return events.filter { e in
             guard e.kind == "job.failed" else { return true }
             if let k = jobKey(e), let t = ok[k], t > e.occurredAt { return false }
-            guard e.occurredAt < readAt, let label = e.payload[path: "label"]?.string,
-                  let state = states[label] else { return true }
+            guard e.occurredAt < readAt, let label = e.payload[path: "label"]?.string else { return true }
+            // launchd was read after the failure and no longer lists this job (retired or removed): nothing left to fail.
+            guard let state = states[label] else { return states.isEmpty }
             return state == "failed"
         }
     }
