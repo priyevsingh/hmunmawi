@@ -576,10 +576,12 @@ public enum JobFailures {
     }
 
     public static func stillFailing(_ events: [StoredEvent], states: [String: String], readAt: Millis,
-                                    successes: [StoredEvent] = []) -> [StoredEvent] {
+                                    successes: [StoredEvent] = [], routines: Set<String> = []) -> [StoredEvent] {
         let ok = lastSuccess(successes)
         return events.filter { e in
             guard e.kind == "job.failed" else { return true }
+            // A routine that was deleted since it failed has nothing left to fail (a non-empty list proves it was read).
+            if !routines.isEmpty, let r = e.payload[path: "routine"]?.string, !r.isEmpty, !routines.contains(r) { return false }
             if let k = jobKey(e), let t = ok[k], t > e.occurredAt { return false }
             guard e.occurredAt < readAt, let label = e.payload[path: "label"]?.string else { return true }
             // launchd was read after the failure and no longer lists this job (retired or removed): nothing left to fail.

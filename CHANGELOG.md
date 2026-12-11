@@ -2,6 +2,14 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.5 (build 209), 11 Dec 2026
+
+**In plain English**
+- **A deleted routine no longer stays red either.** 1.8.4 cleared removed Mac jobs; a routine you deleted after it failed still showed on the Mac jobs card and under "Needs fixing" for a day. It now disappears as soon as the routine is gone.
+
+**Fixed**
+- **Deleted routines:** `JobFailures.stillFailing` takes the ids of the routines that still exist and drops a `job.failed` event whose `routine` is no longer among them (an empty list is ignored). `HealthCheck.stillFailing` passes `MyRoutines.read()`. Test: `deletedRoutineFailureIsNotTodaysWorry`.
+
 ## 1.8.4 (build 208), 11 Dec 2026
 
 **In plain English**
