@@ -55,7 +55,8 @@ struct HealthCheck: View {
     static func stillFailing(_ events: [StoredEvent], successes: [StoredEvent] = []) -> [StoredEvent] {
         let mac = MacAutomations.shared
         if mac.lastRead == nil || Date.now.timeIntervalSince(mac.lastRead!) > 300 { Task { await mac.refresh() } }
-        return JobFailures.stillFailing(events, states: macJobStates(), readAt: macReadAt(), successes: successes)
+        return JobFailures.stillFailing(events, states: macJobStates(), readAt: macReadAt(), successes: successes,
+                                        routines: Set(MyRoutines.read().map(\.id)))
     }
 
     /// launchd's latest reading of every job (label -> running / ok / failed / off) and when it was taken.

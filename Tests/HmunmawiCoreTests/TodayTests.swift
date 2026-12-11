@@ -38,6 +38,14 @@ import Testing
         #expect(JobFailures.stillFailing([fail], states: [:], readAt: 2_000).map(\.id) == [9])
     }
 
+    @Test func deletedRoutineFailureIsNotTodaysWorry() {
+        let fail = StoredEvent(id: 11, source: "routine", kind: "job.failed", app: "X unfollows",
+                               payload: .object(["routine": .string("gone")]), occurredAt: 1_000)
+        #expect(JobFailures.stillFailing([fail], states: [:], readAt: 0, routines: ["other"]).isEmpty)
+        #expect(JobFailures.stillFailing([fail], states: [:], readAt: 0, routines: ["gone"]).map(\.id) == [11])
+        #expect(JobFailures.stillFailing([fail], states: [:], readAt: 0, routines: []).map(\.id) == [11])
+    }
+
     @Test func recoveredMacJobIsNotTodaysWorry() throws {
         let label = "com.example.x-unfollow"
         let failedAt: Millis = 1_000_000
