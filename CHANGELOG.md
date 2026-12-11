@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.6 (build 210), 11 Dec 2026
+
+**In plain English**
+- **Old problems now clear themselves, everywhere.** A red failure or amber "needs a look" row for a job that was deleted, retired or switched off, or that works again, disappears on every screen at once. A website-down row clears when that site reports it is back up. 1.8.5 had missed the Today card.
+
+**Fixed and added**
+- **One decision point:** `JobFailures.withoutRecovered` now decides what is still open for failures, "needs a look" rows (`needingLook` takes launchd states and routine ids) and website-down rows (`SiteStatus.stillDown`); the Today card passes the routines list too (the 1.8.5 gap). A test fails the build if a screen reads these rows without the shared check.
+- **Self-healing:** `JobFailures.retirements` finds open rows whose job is provably gone (routines or launchd list read and not empty); the app stores one internal `job.retired` note per row (idempotent), which closes it for every reader. A newer failure always shows again. `site.up` (from a script) closes `site.down` for the same app.
+- Tests: `StaleRowsTests` (every row type against deleted, retired, off, recovered, failing again, unreadable).
+
 ## 1.8.5 (build 209), 11 Dec 2026
 
 **In plain English**

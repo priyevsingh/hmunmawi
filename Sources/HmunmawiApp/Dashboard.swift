@@ -432,6 +432,8 @@ enum ActivityText {
         "routine.ran": "Routine ran",
         "routine.failed": "Routine failed",
         "routine.ok": "Routine ran",
+        "job.retired": "Job removed",
+        "site.up": "Website back up",
     ]
     /// Who did it, in plain words (internal add-on ids mean nothing to a reader).
     private static let actors: [String: String] = [
