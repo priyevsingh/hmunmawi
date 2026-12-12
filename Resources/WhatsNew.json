@@ -7,7 +7,7 @@
         {
           "title": "Crash numbers you can trust",
           "detail": "Crash-free now counts only production sessions over the last 7 days and turns red only when several people are affected. A single TestFlight tester's loop can no longer show \"1 needs fixing\".",
-          "action": "page:health"
+          "action": "page:today"
         },
         {
           "title": "No Mac job noise from Sentry",
