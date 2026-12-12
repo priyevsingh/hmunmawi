@@ -362,6 +362,12 @@ struct Stability: View {
         let date: Date
         let crashed: Int
         let sessions: Int
+        /// The report's own day ("2026-12-11"), people who used the app and who crashed that day, and which builds
+        /// the figures cover; nil when the sender didn't say.
+        var dayKey: String? = nil
+        var users: Int? = nil
+        var crashedUsers: Int? = nil
+        var environments: String? = nil
         var id: Date { date }
     }
 
@@ -376,7 +382,10 @@ struct Stability: View {
         return (0..<7).reversed().compactMap { back -> Day? in
             guard let day = Calendar.current.date(byAdding: .day, value: -back, to: end) else { return nil }
             guard let event = latest[day] else { return Day(date: day, crashed: -1, sessions: 0) }
-            return Day(date: day, crashed: Int(safe: event.payload[path: "crashed"]?.number ?? 0), sessions: Int(safe: event.payload[path: "sessions"]?.number ?? 0))
+            let p = event.payload
+            return Day(date: day, crashed: Int(safe: p[path: "crashed"]?.number ?? 0), sessions: Int(safe: p[path: "sessions"]?.number ?? 0),
+                       dayKey: p[path: "day"]?.string, users: p[path: "users"]?.number.map { Int(safe: $0) },
+                       crashedUsers: p[path: "crashed_users"]?.number.map { Int(safe: $0) }, environments: p[path: "environments"]?.string)
         }
     }
 
@@ -398,7 +407,7 @@ struct Stability: View {
                 .font(.headline)
                 Kit.glow(Self.headline(today), tint: today.crashed == 0 ? Brand.good : needsFixing ? Brand.bad : Brand.caution).font(.title3)
                 HStack(spacing: 6) {
-                    ForEach(week) { DaySquare(date: $0.date, crashed: $0.crashed) }
+                    ForEach(week) { DaySquare(date: $0.date, crashed: $0.crashed, info: dayInfo($0)) }
                 }
                 Text((badDays > 0 ? "\(badDays) of the last 7 days had session crashes" : known >= 7 ? "Crash-free sessions all week" : "Crash-free sessions on every day with data")
                      + (known < 7 ? " · grey = no report that day" : ""))
@@ -459,9 +468,60 @@ struct Stability: View {
             : "\(day.crashed) crash\(day.crashed == 1 ? "" : "es") \(when) in \(sessions)"
     }
 
+    /// The card shown when a day's square is clicked: what the number means, how it was counted, and which open
+    /// Sentry issues line up with that day (so one red square is never a mystery).
+    private func dayInfo(_ d: Day) -> InfoModel {
+        let tint = d.crashed < 0 ? Color.secondary.opacity(0.35) : d.crashed == 0 ? Brand.good : Brand.bad
+        var c = InfoModel(icon: .symbol(d.crashed == 0 ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill"),
+                          tint: tint, title: d.crashed < 0 ? "No report that day" : d.crashed == 0 ? "No crashes" : "\(d.crashed) crash\(d.crashed == 1 ? "" : "es")",
+                          subtitle: d.date.dayText)
+        guard d.crashed >= 0 else {
+            c.paragraphs = ["Sentry sent no session numbers for this day, so nothing is known about it."]
+            c.source = "Sentry release health"
+            return c
+        }
+        let percent = d.sessions > 0 ? (1 - Double(d.crashed) / Double(d.sessions)) * 100 : nil
+        c.facts = [c.fact("calendar", "Day", d.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))),
+                   c.fact("play.circle", "Sessions", d.sessions > 0 ? "\(d.sessions)" : nil),
+                   c.fact("bolt.trianglebadge.exclamationmark", "Crashed sessions", "\(d.crashed)"),
+                   c.fact("checkmark.shield", "Crash-free", percent.map { String(format: "%.1f%%", $0) }),
+                   c.fact("person.2", "People", d.users.map { u in d.crashedUsers.map { "\($0) of \(u) crashed" } ?? "\(u) used the app" }),
+                   c.fact("shippingbox", "Builds counted", d.environments.map { $0 == "production" ? "Production (App Store) only" : "Production and TestFlight" })].compactMap { $0 }
+        if d.crashed > 0 {
+            let key = d.dayKey ?? d.date.formatted(.iso8601.year().month().day())
+            let appName = app ?? ""
+            let issues = (model?.snapshots("issues.snapshot").flatMap { SentryIssues.parse($0.payload) } ?? [])
+            let likely = CrashDay.likelyIssues(issues, app: appName, day: key)
+            c.paragraphs = ["A crash here is a session that ended because the app crashed, as counted by Sentry."]
+            if likely.isEmpty {
+                c.paragraphs.append("No open Sentry issue lines up with this day. It may have been resolved or archived; in Sentry, open Issues and set the date to this day to see it.")
+            } else {
+                c.paragraphs.append("Open Sentry issues seen on this day:")
+                for i in likely {
+                    var line = "• \(i.title)"
+                    var facts: [String] = []
+                    if i.count > 0 { facts.append("\(i.count) time\(i.count == 1 ? "" : "s") in all") }
+                    if let u = i.users { facts.append("\(u) \(u == 1 ? "person" : "people")") }
+                    if let f = i.firstSeen { facts.append("first seen \(String(f.prefix(10)))") }
+                    if !facts.isEmpty { line += " (" + facts.joined(separator: ", ") + ")" }
+                    c.paragraphs.append(line)
+                    if let link = i.permalink, let url = URL(string: link), url.scheme == "https" {
+                        c.links.append((title: "Open in Sentry: \(String(i.title.prefix(48)))", url: url))
+                    }
+                }
+            }
+            if d.crashedUsers == 1 && d.crashed > 1 {
+                c.next = "All of it came from one person, so it looks like a single device repeating, not many users."
+            }
+        }
+        c.source = "Sentry release health"
+        return c
+    }
+
     private struct DaySquare: View {
         let date: Date
         let crashed: Int
+        let info: InfoModel
 
         var body: some View {
             let tint = crashed < 0 ? Color.secondary.opacity(0.35) : crashed == 0 ? Brand.good : Brand.bad
@@ -474,14 +534,7 @@ struct Stability: View {
                     }
                 Text(date, format: .dateTime.weekday(.abbreviated)).font(.callout).foregroundStyle(.secondary)
             }
-            .clickForDetail({
-                var c = InfoModel(icon: .symbol(crashed == 0 ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill"),
-                                  tint: tint, title: crashed < 0 ? "No report that day" : crashed == 0 ? "No crashes" : "\(crashed) crash\(crashed == 1 ? "" : "es")", subtitle: date.dayText)
-                c.facts = [c.fact("calendar", "Day", date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))),
-                           c.fact("bolt.trianglebadge.exclamationmark", "Crashes", crashed < 0 ? "unknown" : "\(crashed)")].compactMap { $0 }
-                c.source = "Sentry release health"
-                return c
-            }())
+            .clickForDetail(info)
         }
     }
 }

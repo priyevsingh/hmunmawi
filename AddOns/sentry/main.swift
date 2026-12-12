@@ -113,6 +113,8 @@ struct Sentry: HmunmawiPlugin {
             if let p = i[path: "permalink"]?.string, p.hasPrefix("https://") { o["permalink"] = .string(p) }
             if let s = i[path: "shortId"]?.string { o["short_id"] = .string(s) }
             if let f = i[path: "firstSeen"]?.string { o["first_seen"] = .string(f) }
+            if let l = i[path: "lastSeen"]?.string { o["last_seen"] = .string(l) }
+            if let u = Double(i[path: "userCount"]?.string ?? "") ?? i[path: "userCount"]?.number { o["users"] = .number(u) }
             return .object(o)
         }
         _ = projects

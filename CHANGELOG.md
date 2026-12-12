@@ -2,6 +2,14 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.10 (build 214), 12 Dec 2026
+
+**In plain English**
+- **A red crash square now explains itself.** Click a day on the Stability card and you see what the number means, how many sessions that day had and the crash-free share, how many different people crashed (so you can tell one device repeating from many users), whether TestFlight is counted, and which open Sentry issues were seen that day, with a button to open each in Sentry. When no open issue lines up (it was resolved or archived) it says so and tells you where to look.
+
+**Added**
+- `CrashDay.likelyIssues` (Core) matches open crash issues of the app to a day by their first and last seen days (App Hangs, Cron and uptime issues left out); the Sentry add-on now also sends `last_seen` and `users` per issue; `InfoModel.links` shows buttons in a detail card. Tests: `CrashDayTests`.
+
 ## 1.8.9 (build 213), 12 Dec 2026
 
 **In plain English**
