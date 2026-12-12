@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/images/design/hero.svg" alt="Hmunmawi: every morning, one calm answer. Win, Worry, Next." width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/design/hero-dark.jpg">
+    <img src="docs/images/design/hero-light.jpg" alt="Hmunmawi: every morning, one calm answer. Win. Worry. Next." width="100%">
+  </picture>
 </p>
 
 <h1 align="center">Hmunmawi</h1>
@@ -21,9 +24,18 @@
 > [!TIP]
 > **Only have 1 iOS app?** Start with [docs/QUICKSTART.md](docs/QUICKSTART.md) (5 minutes, App Store Connect key only). Want **Claude Code / Cursor / Codex** to set it up with you? Give your agent [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md). You do **not** need Private Workspace, websites, X, or Python scripts.
 
-<p align="center">
-  <a href="docs/QUICKSTART.md"><img src="docs/images/design/paths.svg" alt="Choose your path: one iOS app in 5 minutes, set up with an AI agent, or the full studio" width="100%"></a>
-</p>
+<table width="100%">
+<tr>
+<td width="33%" align="center"><a href="docs/QUICKSTART.md"><img src="docs/images/design/path-1-one-app.jpg" alt="One app, 5 minutes"></a></td>
+<td width="33%" align="center"><a href="docs/AGENT-SETUP.md"><img src="docs/images/design/path-2-ai-agent.jpg" alt="Set up with an AI agent"></a></td>
+<td width="33%" align="center"><a href="#get-started-in-10-minutes"><img src="docs/images/design/path-3-full-studio.jpg" alt="The full studio"></a></td>
+</tr>
+<tr>
+<td align="center"><sub><a href="docs/QUICKSTART.md"><b>1-App Quickstart</b></a><br>One iOS app, App Store Connect key only</sub></td>
+<td align="center"><sub><a href="docs/AGENT-SETUP.md"><b>Set up with an agent</b></a><br>Claude Code, Cursor or Codex does it with you</sub></td>
+<td align="center"><sub><a href="#get-started-in-10-minutes"><b>The full studio</b></a><br>Apps, websites, search, social and Mac jobs</sub></td>
+</tr>
+</table>
 
 <p align="center">
   <a href="https://github.com/priyevsingh/hmunmawi/actions/workflows/ci.yml"><img alt="CI: build and tests" src="https://github.com/priyevsingh/hmunmawi/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -50,11 +62,19 @@
 
 Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 from your Mac's menu bar—turning revenue, search traffic, crashes, and background jobs into one calm morning answer, catching broken deploys or sites before users notice, and queueing every fix and outreach draft for your one-click OK.
 
+<table width="100%">
+<tr>
+<td width="33%" align="center"><img src="docs/images/design/glyph-win.png" width="110" alt="Win"><br><b>Win</b><br><sub>What grew since you looked</sub></td>
+<td width="33%" align="center"><img src="docs/images/design/glyph-worry.png" width="110" alt="Worry"><br><b>Worry</b><br><sub>Only what is still true</sub></td>
+<td width="33%" align="center"><img src="docs/images/design/glyph-next.png" width="110" alt="Next"><br><b>Next</b><br><sub>The one thing to do about it</sub></td>
+</tr>
+</table>
+
 | | 🍎 Your Apple apps | 🌐 Your website projects, growth & scripts (via add-ons) |
 |---|---|---|
-| **🌱 Win** | Downloads, proceeds, active subscribers, ratings and new reviews, in one sentence from your own numbers. Every payment shows up as it happens, including free trials, intro offers and refunds. | Website visits, Google and Bing search clicks, daily active users, subscriptions, YouTube and X growth, in the same sentence. |
-| **👀 Worry** | Refunds, crashes, what could get a version rejected, where your version is in review, offer codes about to expire. Told once, quietly, only if it's still true 7 minutes later. | A failed Mac job, a website that stopped answering, a new Sentry problem in plain words, a website deploy that failed or never started, a dead link on your site, a broken Python environment, a search problem your own monitor found, a crash spike, trouble that one of your own scripts reports, a connection or key that stopped working. Same calm alert on iMessage, your phone or Calendar. |
-| **➡️ Next** | What to do about it, plus chores that run for you: review replies and X reply ideas drafted for you to edit, offer codes handed out one by one, and share cards sized for posts and stories. | The creative work you run, tracked and queued: YouTube channel stats and Shorts plans, Instagram Reels and carousels, Reddit and Discord post ideas, X posts and reply ideas, articles. Your own scripts or AI jobs write the drafts; each shows up as a to-do and nothing goes out until you say so. |
+| **Win** | Downloads, proceeds, active subscribers, ratings and new reviews, in one sentence from your own numbers. Every payment shows up as it happens, including free trials, intro offers and refunds. | Website visits, Google and Bing search clicks, daily active users, subscriptions, YouTube and X growth, in the same sentence. |
+| **Worry** | Refunds, crashes, what could get a version rejected, where your version is in review, offer codes about to expire. Told once, quietly, only if it's still true 7 minutes later. | A failed Mac job, a website that stopped answering, a new Sentry problem in plain words, a website deploy that failed or never started, a dead link on your site, a broken Python environment, a search problem your own monitor found, a crash spike, trouble that one of your own scripts reports, a connection or key that stopped working. Same calm alert on iMessage, your phone or Calendar. |
+| **Next** | What to do about it, plus chores that run for you: review replies and X reply ideas drafted for you to edit, offer codes handed out one by one, and share cards sized for posts and stories. | The creative work you run, tracked and queued: YouTube channel stats and Shorts plans, Instagram Reels and carousels, Reddit and Discord post ideas, X posts and reply ideas, articles. Your own scripts or AI jobs write the drafts; each shows up as a to-do and nothing goes out until you say so. |
 
 ### What it can run for you
 

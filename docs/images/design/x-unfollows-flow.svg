@@ -1,40 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-labelledby="t">
-  <title id="t">X unfollows: choose, read the list, try three, start, runs inside your window, Complete</title>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B0E16"/><stop offset="1" stop-color="#141A2B"/></linearGradient>
-    <filter id="soft" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#000" flood-opacity="0.4"/></filter>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5E6A88"/></marker>
-  </defs>
-  <rect width="1200" height="520" rx="24" fill="url(#bg)"/>
-  <rect x="0.5" y="0.5" width="1199" height="519" rx="23.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"/>
-  <g font-family="-apple-system, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif">
-    <text x="48" y="50" font-size="14" font-weight="700" fill="#7AA2FF" letter-spacing="2">X UNFOLLOWS</text>
-    <text x="48" y="84" font-size="26" font-weight="800" fill="#F2F4FA">Off until you turn it on. It asks every time.</text>
-    <g stroke="#5E6A88" stroke-width="2" fill="none" marker-end="url(#arrow)"><path d="M262 168H300"/><path d="M542 168H580"/><path d="M822 168H860"/></g>
-    <g transform="translate(48,112)"><g filter="url(#soft)"><rect width="214" height="112" rx="16" fill="#1B2236"/></g><rect width="214" height="112" rx="16" fill="none" stroke="#7AA2FF" stroke-opacity="0.5"/>
-      <text x="18" y="34" font-size="13" font-weight="800" fill="#7AA2FF">1  CHOOSE</text><text x="18" y="60" font-size="15" fill="#E6EAF5">Who to unfollow:</text><text x="18" y="80" font-size="14" fill="#9AA4BC">no follow-back, or a number</text><text x="18" y="98" font-size="14" fill="#9AA4BC">at random. Pace, window, Keep.</text></g>
-    <g transform="translate(300,112)"><g filter="url(#soft)"><rect width="242" height="112" rx="16" fill="#1B2236"/></g><rect width="242" height="112" rx="16" fill="none" stroke="#7AA2FF" stroke-opacity="0.5"/>
-      <text x="18" y="34" font-size="13" font-weight="800" fill="#7AA2FF">2  READ YOUR FOLLOWING LIST</text><text x="18" y="60" font-size="15" fill="#E6EAF5">Safari comes forward for</text><text x="18" y="80" font-size="15" fill="#E6EAF5">about a minute (X draws a</text><text x="18" y="100" font-size="15" fill="#E6EAF5">long list only when seen).</text></g>
-    <g transform="translate(580,112)"><g filter="url(#soft)"><rect width="242" height="112" rx="16" fill="#1B2236"/></g><rect width="242" height="112" rx="16" fill="none" stroke="#7AA2FF" stroke-opacity="0.5"/>
-      <text x="18" y="34" font-size="13" font-weight="800" fill="#7AA2FF">3  TRY 3 (NO UNFOLLOW)</text><text x="18" y="60" font-size="15" fill="#E6EAF5">Three real profiles are</text><text x="18" y="80" font-size="15" fill="#E6EAF5">checked, nothing is clicked.</text><text x="18" y="100" font-size="14" fill="#9AA4BC">It must pass to unlock a run.</text></g>
-    <g transform="translate(860,112)"><g filter="url(#soft)"><rect width="292" height="112" rx="16" fill="#1B2236"/></g><rect width="292" height="112" rx="16" fill="none" stroke="#34D399" stroke-opacity="0.55"/>
-      <text x="18" y="34" font-size="13" font-weight="800" fill="#34D399">4  START</text><text x="18" y="60" font-size="15" fill="#E6EAF5">A few a day, inside your</text><text x="18" y="80" font-size="15" fill="#E6EAF5">window, 10+ minutes apart.</text><text x="18" y="100" font-size="14" fill="#9AA4BC">Status: Running. Pause any time.</text></g>
-    <text x="48" y="276" font-size="14" font-weight="700" fill="#FBBF24" letter-spacing="2">EVERY ACCOUNT IS CHECKED ON ITS OWN PROFILE FIRST</text>
-    <g font-size="15" fill="#C3CBE0">
-      <g transform="translate(48,296)"><rect width="260" height="62" rx="12" fill="#161C2E"/><text x="16" y="26" font-weight="700" fill="#F2F4FA">Right person</text><text x="16" y="46" fill="#9AA4BC">handle in the page title matches</text></g>
-      <g transform="translate(324,296)"><rect width="260" height="62" rx="12" fill="#161C2E"/><text x="16" y="26" font-weight="700" fill="#F2F4FA">Signed in as you</text><text x="16" y="46" fill="#9AA4BC">no other account in Safari</text></g>
-      <g transform="translate(600,296)"><rect width="260" height="62" rx="12" fill="#161C2E"/><text x="16" y="26" font-weight="700" fill="#F2F4FA">No "Follows you"</text><text x="16" y="46" fill="#9AA4BC">mutuals are never touched</text></g>
-      <g transform="translate(876,296)"><rect width="276" height="62" rx="12" fill="#161C2E"/><text x="16" y="26" font-weight="700" fill="#F2F4FA">Not a big account</text><text x="16" y="46" fill="#9AA4BC">50,000+ followers are skipped</text></g>
-    </g>
-    <text x="48" y="400" font-size="14" font-weight="700" fill="#F87171" letter-spacing="2">STOPS FOR THE DAY ON ANY SIGN OF TROUBLE</text>
-    <text x="48" y="426" font-size="15" fill="#9AA4BC">Login page, challenge, rate limit, "Something went wrong", or three accounts failing in a row. One message, no retries.</text>
-    <g transform="translate(48,448)">
-      <rect width="1104" height="48" rx="12" fill="#161C2E"/>
-      <circle cx="26" cy="24" r="6" fill="#34D399"/><text x="42" y="29" font-size="15" font-weight="700" fill="#F2F4FA">Running</text>
-      <text x="120" y="29" font-size="15" fill="#5E6A88">·</text><circle cx="146" cy="24" r="6" fill="#FBBF24"/><text x="162" y="29" font-size="15" font-weight="700" fill="#F2F4FA">Paused</text>
-      <text x="232" y="29" font-size="15" fill="#5E6A88">·</text><circle cx="258" cy="24" r="6" fill="#F87171"/><text x="274" y="29" font-size="15" font-weight="700" fill="#F2F4FA">Held</text>
-      <text x="324" y="29" font-size="15" fill="#5E6A88">·</text><circle cx="350" cy="24" r="6" fill="#34D399" stroke="#34D399" stroke-width="2" fill-opacity="0.4"/><text x="366" y="29" font-size="15" font-weight="700" fill="#F2F4FA">Complete</text>
-      <text x="460" y="29" font-size="15" fill="#9AA4BC">When the list is used up it says Complete. Turning it on again starts a new plan and asks again.</text>
-    </g>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="t">
+<title id="t">X unfollows: choose, read the list, try three, start, runs inside your window, Complete</title>
+<style>
+  :root{--bg:#F5F5F7;--ink:#1D1D1F;--mut:#6E6E73;--line:#D2D2D7;--b1:#F2F2F4;--b2:#B9B9BE}
+  @media (prefers-color-scheme: dark){:root{--bg:#0E0F13;--ink:#F5F5F7;--mut:#9A9AA2;--line:#2C2D33;--b1:#8B8B92;--b2:#3A3A40}}
+  text{font-family:-apple-system,"SF Pro Display","SF Pro Text","Helvetica Neue",Inter,system-ui,sans-serif}
+  .h{font-size:13px;font-weight:600;letter-spacing:.14em;fill:var(--mut)}
+  .t{font-size:22px;font-weight:600;fill:var(--ink);letter-spacing:-.01em}
+  .s{font-size:16px;fill:var(--mut)}
+  .n{font-size:18px;font-weight:600;fill:var(--ink)}
+  .big{font-size:30px;font-weight:600;fill:var(--ink);letter-spacing:-.02em}
+  .st{font-size:15px;font-weight:600;fill:var(--ink)}
+  .sm{font-size:14px;fill:var(--mut)}
+  .rule{stroke:var(--line);stroke-width:1}
+</style>
+<defs><linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--b1)"/><stop offset="1" stop-color="var(--b2)"/></linearGradient></defs>
+<rect width="1200" height="560" rx="24" fill="var(--bg)"/>
+<text class="big" x="56" y="70">X unfollows</text>
+<text class="s" x="56" y="100">Off until you turn it on. It asks every time.</text>
+<line class="rule" x1="56" y1="120" x2="1144" y2="120"/>
+<circle cx="76" cy="152" r="20" fill="url(#m)"/><text class="n" x="76" y="158.5" text-anchor="middle">1</text><text class="st" x="56" y="196">CHOOSE</text><text class="s" x="56" y="222">Who to unfollow: no</text><text class="s" x="56" y="244">follow-back, or a number</text><text class="s" x="56" y="266">at random. Pace, window, Keep.</text><circle cx="352" cy="152" r="20" fill="url(#m)"/><text class="n" x="352" y="158.5" text-anchor="middle">2</text><text class="st" x="332" y="196">READ YOUR FOLLOWING LIST</text><text class="s" x="332" y="222">Safari comes forward for</text><text class="s" x="332" y="244">about a minute (X draws a</text><text class="s" x="332" y="266">long list only when seen).</text><circle cx="628" cy="152" r="20" fill="url(#m)"/><text class="n" x="628" y="158.5" text-anchor="middle">3</text><text class="st" x="608" y="196">TRY 3, NO UNFOLLOW</text><text class="s" x="608" y="222">Three real profiles are</text><text class="s" x="608" y="244">checked, nothing is clicked.</text><text class="s" x="608" y="266">It must pass to unlock a run.</text><circle cx="904" cy="152" r="20" fill="url(#m)"/><text class="n" x="904" y="158.5" text-anchor="middle">4</text><text class="st" x="884" y="196">START</text><text class="s" x="884" y="222">A few a day, inside your</text><text class="s" x="884" y="244">window, 10+ minutes apart.</text><text class="s" x="884" y="266">Status: Running. Pause any time.</text><line class="rule" x1="56" y1="314" x2="1144" y2="314"/>
+<text class="h" x="56" y="348">EVERY ACCOUNT IS CHECKED ON ITS OWN PROFILE FIRST</text>
+<circle cx="61" cy="382" r="5" fill="#34C759"/><text class="st" x="76" y="387">Right person</text><text class="sm" x="76" y="410">handle in the page title matches</text><circle cx="337" cy="382" r="5" fill="#34C759"/><text class="st" x="352" y="387">Signed in as you</text><text class="sm" x="352" y="410">no other account in Safari</text><circle cx="613" cy="382" r="5" fill="#34C759"/><text class="st" x="628" y="387">No "Follows you"</text><text class="sm" x="628" y="410">mutuals are never touched</text><circle cx="889" cy="382" r="5" fill="#34C759"/><text class="st" x="904" y="387">Not a big account</text><text class="sm" x="904" y="410">50,000+ followers are skipped</text><line class="rule" x1="56" y1="440" x2="1144" y2="440"/>
+<text class="h" x="56" y="472">STOPS FOR THE DAY ON ANY SIGN OF TROUBLE</text>
+<text class="s" x="56" y="500">Login page, challenge, rate limit, "Something went wrong", or three accounts failing in a row. One message, no retries.</text>
+<circle cx="61" cy="533" r="5" fill="#34C759"/><text class="st" x="76" y="538">Running</text>
+<circle cx="171" cy="533" r="5" fill="#FF9F0A"/><text class="st" x="186" y="538">Paused</text>
+<circle cx="270" cy="533" r="5" fill="#FF6B5B"/><text class="st" x="285" y="538">Held</text>
+<circle cx="357" cy="533" r="5" fill="#8E8E93"/><text class="st" x="372" y="538">Complete</text>
+<text class="sm" x="480" y="538">When the list is used up it says Complete. Turning it on again starts a new plan and asks again.</text>
 </svg>
