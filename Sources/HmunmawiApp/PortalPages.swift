@@ -385,15 +385,18 @@ struct Stability: View {
         if let today = week.last {
             let badDays = week.filter { $0.crashed > 0 }.count
             let known = week.filter { $0.crashed >= 0 }.count
+            // Red only when the shared rule says this app needs fixing (CrashFree); a few crashes are amber, none green.
+            let needsFixing = CrashFree.apps(events).first { $0.app == app }?.needsFixing ?? false
+            let crashTint: Color = badDays == 0 ? Brand.good : needsFixing ? Brand.bad : Brand.caution
             VStack(alignment: .leading, spacing: 10) {
                 Label {
                     Text("Stability").foregroundStyle(.primary)
                 } icon: {
                     Image(systemName: badDays == 0 ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill")
-                        .foregroundStyle(badDays == 0 ? Brand.good : Brand.bad)
+                        .foregroundStyle(crashTint)
                 }
                 .font(.headline)
-                Kit.glow(Self.headline(today), tint: today.crashed == 0 ? Brand.good : Brand.bad).font(.title3)
+                Kit.glow(Self.headline(today), tint: today.crashed == 0 ? Brand.good : needsFixing ? Brand.bad : Brand.caution).font(.title3)
                 HStack(spacing: 6) {
                     ForEach(week) { DaySquare(date: $0.date, crashed: $0.crashed) }
                 }
