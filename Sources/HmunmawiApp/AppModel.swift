@@ -2011,6 +2011,13 @@ final class AppModel {
         await act { try await $0.skip(job.id, by: "you") }
     }
 
+    /// The app itself closes a request that no longer applies (recorded as skipped by "hmunmawi", not by you).
+    func expire(_ job: Job) async {
+        guard !approving.contains(job.id), !skipping.contains(job.id) else { return }
+        skipping.insert(job.id); defer { skipping.remove(job.id) }
+        await act { try await $0.skip(job.id, by: "hmunmawi") }
+    }
+
     private func act(_ body: (Store) async throws -> Void) async {
         guard let store = currentStore else { return }
         do { try await body(store) } catch { errorText = "\(error)" }

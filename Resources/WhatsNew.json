@@ -10,6 +10,11 @@
           "action": "page:today"
         },
         {
+          "title": "Stale requests clear themselves",
+          "detail": "A Rejection Shield request waiting for your OK now disappears by itself once its version has moved on to review or gone live.",
+          "action": "page:today"
+        },
+        {
           "title": "No Mac job noise from Sentry",
           "detail": "Sentry Cron (job check-in) issues are hidden by default; crashes and website uptime still show. Turn them on in the Sentry settings if you want them.",
           "action": "settings:connections"
