@@ -80,19 +80,17 @@ struct HealthCheck: View {
         Millis((MacAutomations.shared.lastRead ?? .distantPast).timeIntervalSince1970 * 1000)
     }
 
+    /// The little crash-free chart: one point per complete day, all apps together (the shared rule, see `CrashFree`).
     static func crashTrend(_ model: AppModel) -> [(Date, Double)] {
-        var byDay: [Date: Double] = [:]
-        // The last two weeks only, so "crash-free now" is never weeks old.
-        let since = Millis(Date.now.timeIntervalSince1970 * 1000) - 14 * TodayBuilder.day
-        for e in model.events where e.kind == "crash.daily" && e.occurredAt > since {
-            guard var r = e.payload[path: "crash_free_rate"]?.number else { continue }
-            if r <= 1 { r *= 100 }
-            let d = e.reportDay
-            // Today isn't over: its crash-free figure covers only part of the day, so it waits until tomorrow.
-            guard d < Calendar.current.startOfDay(for: .now) else { continue }
-            byDay[d] = min(byDay[d] ?? 100, r)
+        crashPoints(CrashFree.trend(model.events))
+    }
+
+    static func crashPoints(_ trend: [(day: String, percent: Double)]) -> [(Date, Double)] {
+        trend.compactMap { t in
+            let p = t.day.split(separator: "-").compactMap { Int($0) }
+            guard p.count == 3, let d = Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return nil }
+            return (d, t.percent)
         }
-        return byDay.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     /// App Store Connect lists every cert; the health row should reflect the **newest still-valid cert per type**
@@ -194,30 +192,32 @@ struct HealthCheck: View {
     }
 
     static func checks(_ model: AppModel, permissions: MacPermissionSnapshot? = nil) -> [Check] {
-        let crashes = latest(model, "crash.daily")
-        let crashing = crashes.filter { ($0.payload[path: "crashed"]?.number ?? 0) > 0 }
+        // One rule for every screen (CrashFree): production sessions, 7 complete days, weighted; red only when an app
+        // is below the threshold on enough sessions with more than one person affected.
+        let rates = CrashFree.apps(model.events)
+        let crashing = rates.filter(\.needsFixing)
         let failed = stillFailing(latest(model, "job.failed", within: 1), successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
         let down = SiteStatus.stillDown(latest(model, "site.down", within: 1), closers: model.events)
         // A script's "needs a look" (amber): open until a success for the same job arrives, or the job is gone or off.
         let look = JobFailures.needingLook(latest(model, JobFailures.attentionKind, within: 1),
                                            successes: model.events.filter { JobFailures.successKinds.contains($0.kind) },
                                            states: macJobStates(), readAt: macReadAt(), routines: Set(MyRoutines.read().map(\.id)))
-        let trend = crashTrend(model), worstRate = trend.last?.1
+        let trend = crashTrend(model), overallRate = CrashFree.overall(model.events)
         let approved = Set(model.addOns.filter(\.approved).map(\.id))
         let hasJobStates = !Self.macJobStates().isEmpty
         var out: [Check] = []
 
-        if !crashes.isEmpty || approved.contains("sentry") {
+        if !rates.isEmpty || approved.contains("sentry") {
             var crash = InfoModel(icon: .symbol("checkmark.shield.fill"), tint: Brand.Category.users, title: "Crash-free sessions",
-                                  subtitle: "From Sentry sessions, lowest of your apps each day. App Store Connect stays the official release-quality number.")
-            crash.facts = crashes.compactMap { e in
-                crash.fact("app.fill", e.app ?? "App", e.payload[path: "crashed"]?.number.map { $0 == 0 ? "No crashes" : "\(Int(safe: $0)) crashed sessions" })
+                                  subtitle: "From Sentry sessions of production builds, the last 7 complete days, per app. TestFlight and debug builds are not counted. App Store Connect stays the official release-quality number.")
+            crash.facts = rates.compactMap { r in
+                crash.fact("app.fill", r.app, r.crashed == 0 ? "No crashes" : "\(r.crashed) of \(r.sessions) sessions crashed" + (r.isNote ? " (too few to call it a problem)" : ""))
             }
             crash.points = trend
             out.append(Check(id: "crash", symbol: crashing.isEmpty ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill",
                              title: "Crash-free",
-                             value: worstRate.map { String(format: "%.1f%%", $0) } ?? (crashing.isEmpty ? "All apps" : "\(crashing.count) crashed"),
-                             apps: crashes.compactMap(\.app), level: crashing.isEmpty ? .good : .bad, detail: crash))
+                             value: (crashing.first?.percent ?? overallRate).map { String(format: "%.1f%%", $0) } ?? "All apps",
+                             apps: rates.map(\.app), level: crashing.isEmpty ? .good : .bad, detail: crash))
         }
 
         if !failed.isEmpty || approved.contains("macjobs") || hasJobStates {

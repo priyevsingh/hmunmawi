@@ -15,6 +15,8 @@
     { "key": "org", "label": "Organization slug (the part after /organizations/ in your Sentry web address, e.g. my-team)", "type": "text", "required": true },
     { "key": "region", "label": "Data region: leave empty for sentry.io, or type de.sentry.io if your Sentry account is hosted in the EU", "type": "text" },
     { "key": "apps", "label": "App names (optional): project-slug=App Name, separated by commas, e.g. my-app=My App. Empty uses the Sentry project names", "type": "text" },
+    { "key": "includeTestFlight", "label": "Also count TestFlight sessions in crash-free figures (off: production builds only, which is what your users run)", "type": "toggle" },
+    { "key": "includeCronIssues", "label": "Also show Sentry Cron monitor issues (a scheduled job that stopped checking in). Off: only crashes and website uptime", "type": "toggle" },
     { "key": "authToken", "label": "Auth token (Sentry → Settings → Auth Tokens → Create New Token, scopes: org:read, project:read; add event:read to get open issues, website-down and job alerts)", "type": "secret", "required": true }
   ]
 }

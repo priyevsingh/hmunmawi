@@ -120,15 +120,15 @@ struct FakeMac: MacAbilities {
                         occurredAt: now - Millis(8 - i) * TodayBuilder.day + 1000)
         }
         events.append(StoredEvent(id: 20, source: "scriptfeed", kind: "crash.daily", app: "Other App",
-                                  payload: .object(["crashed": .number(3), "crash_free_rate": .number(0.987)]),
+                                  payload: .object(["sessions": .number(200), "crashed": .number(12), "crashed_users": .number(6), "crash_free_rate": .number(94)]),
                                   occurredAt: now - 3_600_000))
         events.append(StoredEvent(id: 21, source: "scriptfeed", kind: "mail.reply", app: "My App",
                                   payload: .object(["subject": .string("Re: review request"), "unread": .bool(true)]),
                                   occurredAt: now - 60_000))
         let card = TodayBuilder.build(events: events, waitingApprovals: 0, failedJobs: 0, now: now)
         #expect(card.win.title == "My App downloads up 100%")
-        #expect(card.worry.title == "Other App: 3 crashes in 24 hours")
-        #expect(card.worry.evidence == "Sentry · 98.7% crash-free")
+        #expect(card.worry.title == "Other App: 12 crashes in 7 days")
+        #expect(card.worry.evidence == "Sentry · 94.0% crash-free")
         #expect(card.next.title == "Answer 1 email")
 
         let summary = SummaryBuilder.apps(events: events, now: now).first { $0.name == "My App" }

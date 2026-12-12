@@ -197,18 +197,18 @@ struct HealthPage: View {
     }
 
     var body: some View {
-        let crashes = latest("crash.daily")
-        let crashing = crashes.filter { ($0.payload[path: "crashed"]?.number ?? 0) > 0 }
+        let rates = CrashFree.apps(model.events)   // the shared rule: production, 7 complete days, weighted
+        let crashing = rates.filter(\.needsFixing)
         let failed = HealthCheck.stillFailing(latest("job.failed", within: 1), successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
         let down = SiteStatus.stillDown(latest("site.down", within: 1), closers: model.events)
         VStack(alignment: .leading, spacing: 14) {
             // Three equal status tiles: each says the outcome in a line, nothing stretched or empty.
             EqualRowsGrid(minWidth: 280) {
-                HealthTile(title: "Crashes, last 24 hours", ok: crashing.isEmpty,
-                           headline: crashes.isEmpty ? "No crash data yet" : crashing.isEmpty ? (crashes.count == 1 ? "Your app is crash-free" : "All \(crashes.count) apps crash-free")
-                               : "\(crashing.count) app\(crashing.count == 1 ? "" : "s") crashed",
-                           detail: crashing.isEmpty ? "No crashes in any session" : crashing.compactMap(\.app).joined(separator: ", "),
-                           apps: crashes.compactMap(\.app))
+                HealthTile(title: "Crashes, last 7 days", ok: crashing.isEmpty,
+                           headline: rates.isEmpty ? "No crash data yet" : crashing.isEmpty ? (rates.count == 1 ? "Your app is crash-free" : "All \(rates.count) apps crash-free")
+                               : "\(crashing.count) app\(crashing.count == 1 ? "" : "s") crashing",
+                           detail: crashing.isEmpty ? "No crash problem in production builds" : crashing.map(\.app).joined(separator: ", "),
+                           apps: rates.map(\.app))
                 HealthTile(title: "Mac jobs", ok: failed.isEmpty,
                            headline: failed.isEmpty ? "Every watched routine ran fine" : "\(failed.count) routine\(failed.count == 1 ? "" : "s") failed",
                            detail: failed.isEmpty ? "Checked through the day" : failed.map { EventText.describe($0) }.joined(separator: ", "), apps: [])
@@ -238,14 +238,7 @@ struct HealthPage: View {
     }
 
     private var crashTrend: [(Date, Double)] {
-        var byDay: [Date: Double] = [:]
-        for e in model.events where e.kind == "crash.daily" {
-            guard var r = e.payload[path: "crash_free_rate"]?.number else { continue }
-            if r <= 1 { r *= 100 }
-            let d = e.reportDay
-            byDay[d] = min(byDay[d] ?? 100, r)
-        }
-        return byDay.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        HealthCheck.crashPoints(CrashFree.trend(model.events))
     }
 }
 

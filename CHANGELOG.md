@@ -2,6 +2,17 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.7 (build 211), 12 Dec 2026
+
+**In plain English**
+- **The crash-free number no longer cries wolf.** It was the lowest single app on the lowest single day, and any crashed session turned the health card red ("1 needs fixing · Crash-free 60.4%"). That figure was one TestFlight tester's relaunch loop (58 sessions from one person in 42 minutes). Now one shared rule counts **production sessions only**, as a rate over the **last 7 complete days**, and an app needs fixing only when it is below 98% on at least 40 sessions **and** at least 2 different people crashed. A lower figure on too few sessions or one person is a grey note, never red.
+- **No Mac-job noise from Sentry.** Sentry Cron (job check-in) issues are hidden unless you switch them on in the Sentry add-on settings; crashes and website uptime always show.
+
+**Fixed and added**
+- **`CrashFree` (Core)** is the single rule behind the health card, the Health tile, the overview tile and chart, and Today's crash worry (`apps`, `overall`, `trend`, `needsFixing`, `isNote`); the newest row of an app and day wins, today is excluded, days outside the 7 are dropped.
+- **Sentry add-on:** sessions are read with `environment=production` (new toggle *Also count TestFlight sessions*, off); each day also carries `users` and `crashed_users` (Sentry `count_unique(user)` / `crash_free_rate(user)`) and the environments it covers; open issues skip Cron / `monitor_check_in` issues unless the new toggle *Also show Sentry Cron monitor issues* is on.
+- Tests: `CrashFreeTests` (the real 11 Dec case with TestFlight mixed in and production only, a real multi-person drop, one crash in 500 sessions, too few sessions, today and old days, the trend); the Today test now uses a real drop.
+
 ## 1.8.6 (build 210), 11 Dec 2026
 
 **In plain English**

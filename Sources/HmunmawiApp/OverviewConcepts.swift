@@ -60,8 +60,10 @@ struct OverviewFacts {
             .compactMap { e in e.payload[path: "users"]?.number.map { (Date(timeIntervalSince1970: Double(e.occurredAt) / 1000), $0) } }
         // Some senders send 0.996, others 99.6: one scale before picking the lowest.
         let rates = model.snapshots("app.snapshot").compactMap { $0.payload[path: "crash_free"]?.number }.map { $0 <= 1 ? $0 * 100 : $0 }
-        crashFree = rates.min()
-        crashRates = model.snapshots("app.snapshot").compactMap { s in
+        // Sessions of the last 7 complete days (the shared rule); the apps' own snapshots only while there are none.
+        let sessionRates = CrashFree.apps(model.events)
+        crashFree = CrashFree.overall(model.events) ?? rates.min()
+        crashRates = !sessionRates.isEmpty ? sessionRates.map { ($0.app, $0.percent) } : model.snapshots("app.snapshot").compactMap { s in
             s.payload[path: "crash_free"]?.number.map { (s.app ?? "App", $0 <= 1 ? $0 * 100 : $0) }
         }
         card = model.card
@@ -307,16 +309,9 @@ struct HeroSection: View {
         }
     }
 
-    /// The lowest crash-free rate across apps for each of the last days.
+    /// Crash-free per complete day, all apps together (the shared rule, see `CrashFree`).
     private var crashTrend: [(Date, Double)] {
-        var byDay: [Date: Double] = [:]
-        for e in model?.events ?? [] where e.kind == "crash.daily" {
-            guard var r = e.payload[path: "crash_free_rate"]?.number else { continue }
-            if r <= 1 { r *= 100 }
-            let d = e.reportDay
-            byDay[d] = min(byDay[d] ?? 100, r)
-        }
-        return byDay.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        HealthCheck.crashPoints(CrashFree.trend(model?.events ?? []))
     }
 }
 
