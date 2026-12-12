@@ -115,13 +115,11 @@ public enum TodayBuilder {
         }
         if let topRefunds, topRefunds.value >= 3 { return refundItem(topRefunds.key, topRefunds.value) }
 
-        let crashes = latestByApp(c.all.filter { $0.kind == "crash.daily" && $0.occurredAt > c.now - day * 3 / 2 })
-            .filter { ($0.payload[path: "crashed"]?.number ?? 0) > 0 }
-            .max { ($0.payload[path: "crashed"]?.number ?? 0) < ($1.payload[path: "crashed"]?.number ?? 0) }
-        if let crash = crashes {
-            let crashed = Int(safe: crash.payload[path: "crashed"]?.number ?? 0)
-            let rate = crash.payload[path: "crash_free_rate"]?.number.map { " · \(String(format: "%.1f", rateAsPercent($0)))% crash-free" } ?? ""
-            return item(.worry, "\(crash.app ?? "An app"): \(plural(crashed, "crash")) in 24 hours", "Sentry\(rate)")
+        // The shared rule (CrashFree): an app is a worry only when it crashes below the threshold on enough sessions
+        // with more than one person affected, never for one stray session or a single tester's loop.
+        if let crash = CrashFree.apps(c.all, now: Date(timeIntervalSince1970: Double(c.now) / 1000)).first(where: \.needsFixing) {
+            return item(.worry, "\(crash.app): \(plural(crash.crashed, "crash")) in 7 days",
+                        "Sentry · \(String(format: "%.1f", crash.percent))% crash-free")
         }
 
         let brokenJobs = Array(Set(c.recent(["job.failed"]).compactMap(\.app))).sorted()
@@ -233,10 +231,6 @@ public enum TodayBuilder {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(newest) / 1000))
         return matching.filter { calendar.startOfDay(for: Date(timeIntervalSince1970: Double($0.occurredAt) / 1000)) == day }
-    }
-
-    private static func latestByApp(_ events: [StoredEvent]) -> [StoredEvent] {
-        Dictionary(grouping: events, by: { $0.app ?? "" }).compactMap { $0.value.max { $0.occurredAt < $1.occurredAt } }
     }
 
     private static func countByApp(_ events: [StoredEvent], kinds: Set<String>) -> [String: Int] {

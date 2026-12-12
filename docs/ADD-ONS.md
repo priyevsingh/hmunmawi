@@ -64,10 +64,10 @@ pull requests only while they are open, so a merged or closed branch never stays
 (`workflow`, `branch`, `sha`, `pr`, `url`; at most 10). **Watch my services** tells each red check once per commit and once when it stops failing;
 `hm services` lists them for agents.
 
-**Sentry** (0.2.0). Every 30 minutes. Strictly **read-only**: besides sessions and crash-free rate, it reads your unresolved issues of the
+**Sentry** (0.2.0). Every 30 minutes. Strictly **read-only**: besides sessions (production builds only; the toggle *Also count TestFlight sessions* adds TestFlight) with crash-free rate and the people who crashed (`users`, `crashed_users`), it reads your unresolved issues of the
 last 14 days (`GET /api/0/organizations/{org}/issues/?query=is:unresolved`, up to 50) as one `issues.snapshot`
 event. That needs the token's `event:read` scope; without it the issues part is skipped (noted in the add-on's log)
-and the crash numbers still arrive. `hm services` ranks open issues by triage priority (non-hang crashes/uptime issues first, hangs next, and aggregate `mac-jobs-ok` rollups last) with `is_hang` and `is_aggregate` flags.
+and the crash numbers still arrive. Cron / monitor check-in issues are left out unless *Also show Sentry Cron monitor issues* is on. `hm services` ranks open issues by triage priority (non-hang crashes/uptime issues first, hangs next, and aggregate `mac-jobs-ok` rollups last) with `is_hang` and `is_aggregate` flags.
 
 **Google Search Console.** Reads 50 top pages (by clicks) with their average position, so Next steps can name pages
 that rank on Google's first page but get under half your site's own click rate.

@@ -29,7 +29,12 @@ struct Sentry: HmunmawiPlugin {
             projects[id] = (slug, project[path: "name"]?.string ?? slug)
         }
 
-        let query = "field=sum(session)&field=crash_free_rate(session)&groupBy=project&interval=1d&statsPeriod=8d&project=-1"
+        // Production sessions only: a tester's TestFlight relaunch loop or a debug run is not a crash your users have
+        // (it once made one app read 60% crash-free). The toggle adds TestFlight for people who want it.
+        let withTestFlight = settings[path: "includeTestFlight"].map { $0 == .bool(true) || $0 == .string("true") } ?? false
+        let environments = withTestFlight ? "&environment=production&environment=testflight" : "&environment=production"
+        let query = ("field=sum(session)&field=crash_free_rate(session)&field=count_unique(user)&field=crash_free_rate(user)"
+                     + "&groupBy=project&interval=1d&statsPeriod=8d&project=-1" + environments)
             .replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
         let sessionsResponse = try await core.http(HTTPRequestSpec(url: "\(base)/sessions/?\(query)", headers: headers))
         let sessions = try Self.checked(sessionsResponse)
@@ -46,6 +51,8 @@ struct Sentry: HmunmawiPlugin {
             let app = mapping[project.slug] ?? project.name
             let counts = group[path: "series"].flatMap { $0[path: "sum(session)"]?.array } ?? []
             let rates = group[path: "series"].flatMap { $0[path: "crash_free_rate(session)"]?.array } ?? []
+            let people = group[path: "series"].flatMap { $0[path: "count_unique(user)"]?.array } ?? []
+            let peopleRates = group[path: "series"].flatMap { $0[path: "crash_free_rate(user)"]?.array } ?? []
             for (index, start) in intervals.enumerated() {
                 guard let start, index < counts.count, index < rates.count,
                       let total = counts[index].number, total > 0, let rate = rates[index].number else { continue }
@@ -53,14 +60,21 @@ struct Sentry: HmunmawiPlugin {
                 let endOfDay = startMs + 86_400_000 - 1
                 guard endOfDay < nowMs else { continue } // today is still filling up
                 let day = Self.dayFormat.string(from: start)
+                var payload: [String: JSONValue] = [
+                    "day": .string(day),
+                    "sessions": .number(total),
+                    "crashed": .number((total * (1 - rate)).rounded()),
+                    "crash_free_rate": .number(rate * 100),
+                    "environments": .string(withTestFlight ? "production+testflight" : "production"),
+                ]
+                // Different people who crashed that day (so one tester's loop is one person, not many crashes).
+                if index < people.count, index < peopleRates.count, let users = people[index].number, let userRate = peopleRates[index].number {
+                    payload["users"] = .number(users)
+                    payload["crashed_users"] = .number((users * (1 - userRate)).rounded())
+                }
                 events.append(PluginEvent(
                     kind: "crash.daily", app: app,
-                    payload: .object([
-                        "day": .string(day),
-                        "sessions": .number(total),
-                        "crashed": .number((total * (1 - rate)).rounded()),
-                        "crash_free_rate": .number(rate * 100),
-                    ]),
+                    payload: .object(payload),
                     occurredAt: endOfDay,
                     // Recent days are stored again on later checks (sessions arrive late); the app keeps the newest.
                     dedupeKey: "crash-\(project.slug)-\(day)" + (endOfDay > nowMs - 2 * 86_400_000 ? "-v\(Self.dayFormat.string(from: .now))" : "")))
@@ -68,7 +82,8 @@ struct Sentry: HmunmawiPlugin {
         }
         // Open problems (crashes, Sentry Uptime and Crons issues), for "Watch my services". Needs the token's
         // event:read scope; without it this part is skipped and the crash numbers above still arrive.
-        if let issues = await Self.openIssues(core: core, base: base, headers: headers, projects: projects, mapping: mapping) {
+        let includeCron = settings[path: "includeCronIssues"].map { $0 == .bool(true) || $0 == .string("true") } ?? false
+        if let issues = await Self.openIssues(core: core, base: base, headers: headers, projects: projects, mapping: mapping, includeCron: includeCron) {
             events.append(issues)
         }
         return events
@@ -76,7 +91,7 @@ struct Sentry: HmunmawiPlugin {
 
     /// Unresolved issues seen in the last 14 days, newest first (at most 50). nil when the token can't read them.
     static func openIssues(core: Core, base: String, headers: [String: String], projects: [String: (slug: String, name: String)],
-                           mapping: [String: String]) async -> PluginEvent? {
+                           mapping: [String: String], includeCron: Bool) async -> PluginEvent? {
         let url = "\(base)/issues/?query=is%3Aunresolved&statsPeriod=14d&sort=date&limit=50&project=-1"
         guard let r = try? await core.http(HTTPRequestSpec(url: url, headers: headers)) else { return nil }
         guard r.status == 200, let list = (try? JSONValue.parse(r.body ?? ""))?.array else {
@@ -85,6 +100,10 @@ struct Sentry: HmunmawiPlugin {
         }
         let issues: [JSONValue] = list.compactMap { i in
             guard let id = i[path: "id"]?.string, let title = i[path: "title"]?.string else { return nil }
+            // Cron / monitor check-in issues (a job that stopped reporting) are shown only when asked for, so a Mac
+            // job never looks like an app problem; website uptime and crashes always show.
+            let category = (i[path: "issueCategory"]?.string ?? "").lowercased(), type = (i[path: "issueType"]?.string ?? "").lowercased()
+            if !includeCron, category == "cron" || category == "crons" || type.hasPrefix("monitor_check_in") { return nil }
             let slug = i[path: "project.slug"]?.string ?? ""
             let name = mapping[slug] ?? i[path: "project.name"]?.string ?? slug
             var o: [String: JSONValue] = ["id": .string(id), "title": .string(String(title.prefix(200))), "project": .string(name),

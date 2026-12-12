@@ -239,7 +239,7 @@ Keep per-app customer subscriber lists (imported from CSV or added by hand) loca
 
 <details><summary>How it works</summary>
 
-Crash-free sessions per day, and freezes from Sentry cleanly split into freezes on older releases versus the live version (and whether your own code was on the screen thread). Strictly read-only inside Hmunmawi; when an open non-hang Sentry issue or live-version code freeze needs investigation, a **Copy brief for Claude** button copies the formatted triage brief and links for your session.
+Crash-free sessions (production builds, a weighted rate over the last 7 complete days; red only when an app is below 98% on at least 40 sessions with at least 2 people crashing; TestFlight sessions are opt-in), and freezes from Sentry cleanly split into freezes on older releases versus the live version (and whether your own code was on the screen thread). Strictly read-only inside Hmunmawi; when an open non-hang Sentry issue or live-version code freeze needs investigation, a **Copy brief for Claude** button copies the formatted triage brief and links for your session.
 
 </details>
 
@@ -817,7 +817,7 @@ that can `notify` can add any of them ([Writing a connection](ADD-ONS.md)).
 | App Store Connect | Sales, payouts, subscriptions, reviews, ratings, versions, TestFlight, Xcode Cloud builds, offer codes, nominations, product page tests, certificates and profiles | An API key (Admin role) and your vendor number |
 | RevenueCat | Active subscriptions, trials, MRR and 28-day revenue | A read-only key |
 | PostHog | People using your app each day | Project ID and a personal key |
-| Sentry | Crash-free sessions and freezes; with the `event:read` scope, your open problems (crashes, Sentry Uptime, Sentry Crons) for Watch my services | Organization, auth token |
+| Sentry | Crash-free sessions and freezes; with the `event:read` scope, your open problems (crashes and Sentry Uptime; Sentry Crons only if you switch them on) for Watch my services | Organization, auth token |
 | Google Search Console | Google searches, clicks and pages | A service-account key |
 | Bing Webmaster Tools | Bing searches, clicks and pages | An API key |
 | YouTube | Views, subscribers and newest videos | An API key, or the Google sign-in file your own upload scripts already use (client id, client secret and refresh token) |

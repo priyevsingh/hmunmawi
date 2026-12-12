@@ -2,6 +2,21 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.8.7",
+      "items": [
+        {
+          "title": "Crash numbers you can trust",
+          "detail": "Crash-free now counts only production sessions over the last 7 days and turns red only when several people are affected. A single TestFlight tester's loop can no longer show \"1 needs fixing\".",
+          "action": "page:health"
+        },
+        {
+          "title": "No Mac job noise from Sentry",
+          "detail": "Sentry Cron (job check-in) issues are hidden by default; crashes and website uptime still show. Turn them on in the Sentry settings if you want them.",
+          "action": "settings:connections"
+        }
+      ]
+    },
+    {
       "version": "1.8.6",
       "items": [
         {
