@@ -26,9 +26,9 @@
 
 <table width="100%">
 <tr>
-<td width="33%" align="center"><a href="docs/QUICKSTART.md"><img src="docs/images/design/path-1-one-app.jpg" alt="One app, 5 minutes"></a></td>
-<td width="33%" align="center"><a href="docs/AGENT-SETUP.md"><img src="docs/images/design/path-2-ai-agent.jpg" alt="Set up with an AI agent"></a></td>
-<td width="33%" align="center"><a href="#get-started-in-10-minutes"><img src="docs/images/design/path-3-full-studio.jpg" alt="The full studio"></a></td>
+<td width="33%" align="center"><a href="docs/QUICKSTART.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/design/path-1-one-app-dark.jpg"><img src="docs/images/design/path-1-one-app-light.jpg" alt="One app, 5 minutes"></picture></a></td>
+<td width="33%" align="center"><a href="docs/AGENT-SETUP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/design/path-2-ai-agent-dark.jpg"><img src="docs/images/design/path-2-ai-agent-light.jpg" alt="Set up with an AI agent"></picture></a></td>
+<td width="33%" align="center"><a href="#get-started-in-10-minutes"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/design/path-3-full-studio-dark.jpg"><img src="docs/images/design/path-3-full-studio-light.jpg" alt="The full studio"></picture></a></td>
 </tr>
 <tr>
 <td align="center"><sub><a href="docs/QUICKSTART.md"><b>1-App Quickstart</b></a><br>One iOS app, App Store Connect key only</sub></td>
