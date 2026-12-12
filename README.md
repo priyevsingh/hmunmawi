@@ -62,13 +62,15 @@
 
 Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 from your Mac's menu bar—turning revenue, search traffic, crashes, and background jobs into one calm morning answer, catching broken deploys or sites before users notice, and queueing every fix and outreach draft for your one-click OK.
 
-<table width="100%">
+<div align="center">
+<table>
 <tr>
-<td width="33%" align="center"><img src="docs/images/design/glyph-win.png" width="110" alt="Win"><br><b>Win</b><br><sub>What grew since you looked</sub></td>
-<td width="33%" align="center"><img src="docs/images/design/glyph-worry.png" width="110" alt="Worry"><br><b>Worry</b><br><sub>Only what is still true</sub></td>
-<td width="33%" align="center"><img src="docs/images/design/glyph-next.png" width="110" alt="Next"><br><b>Next</b><br><sub>The one thing to do about it</sub></td>
+<td width="220" align="center" valign="top"><img src="docs/images/design/glyph-win.png" width="110" alt="Win"><br><b>Win</b><br><sub>What grew since you looked</sub></td>
+<td width="220" align="center" valign="top"><img src="docs/images/design/glyph-worry.png" width="110" alt="Worry"><br><b>Worry</b><br><sub>Only what is still true</sub></td>
+<td width="220" align="center" valign="top"><img src="docs/images/design/glyph-next.png" width="110" alt="Next"><br><b>Next</b><br><sub>The one thing to do about it</sub></td>
 </tr>
 </table>
+</div>
 
 | | 🍎 Your Apple apps | 🌐 Your website projects, growth & scripts (via add-ons) |
 |---|---|---|
