@@ -2,6 +2,15 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.9 (build 213), 12 Dec 2026
+
+**In plain English**
+- **The Stability card no longer shows the old TestFlight numbers.** After 1.8.7 the app kept showing "59 crashes yesterday in 149 sessions" for Body Vitals: that was the old mixed TestFlight+production row, and the Sentry add-on skipped the corrected production-only row for the same day as a duplicate until the next calendar day. The add-on now stores production-only rows under their own key, so every recent day is re-read at once.
+- **Colour matches the rule:** the Stability card is red only when the app really needs fixing (the shared `CrashFree` rule); a few crashes in production are amber, none green.
+
+**Fixed**
+- Sentry add-on `crash.daily` dedupe key now ends in `-p` (production) or `-pt` (production + TestFlight), so a change of scope is never ignored as a duplicate. `PortalPages` Stability card tints by `CrashFree.apps(...).needsFixing`.
+
 ## 1.8.8 (build 212), 12 Dec 2026
 
 **In plain English**

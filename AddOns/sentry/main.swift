@@ -77,7 +77,7 @@ struct Sentry: HmunmawiPlugin {
                     payload: .object(payload),
                     occurredAt: endOfDay,
                     // Recent days are stored again on later checks (sessions arrive late); the app keeps the newest.
-                    dedupeKey: "crash-\(project.slug)-\(day)" + (endOfDay > nowMs - 2 * 86_400_000 ? "-v\(Self.dayFormat.string(from: .now))" : "")))
+                    dedupeKey: "crash-\(project.slug)-\(day)-\(withTestFlight ? "pt" : "p")" + (endOfDay > nowMs - 2 * 86_400_000 ? "-v\(Self.dayFormat.string(from: .now))" : "")))
             }
         }
         // Open problems (crashes, Sentry Uptime and Crons issues), for "Watch my services". Needs the token's
