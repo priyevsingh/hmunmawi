@@ -17,6 +17,8 @@ struct InfoModel {
     var paragraphs: [String] = []
     var next: String?
     var source: String?
+    /// Buttons that open a web page (e.g. the issue in Sentry).
+    var links: [(title: String, url: URL)] = []
     /// Facts under small headings (e.g. one group per data source).
     var groups: [(title: String, facts: [Fact])] = []
 
@@ -86,6 +88,12 @@ struct InfoCard: View {
                 Label(Plain.readable(next), systemImage: "arrow.right.circle.fill")
                     .font(.callout.weight(.semibold)).symbolRenderingMode(.hierarchical)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(model.links.indices, id: \.self) { i in
+                Link(destination: model.links[i].url) {
+                    Label(model.links[i].title, systemImage: "arrow.up.right.square")
+                        .font(.callout.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let source = model.source {
                 Text(source).font(.callout).foregroundStyle(.secondary)

@@ -14,10 +14,16 @@ public enum SentryIssues {
         public var count: Int
         public var permalink: String?
         public var culprit: String?
+        /// When Sentry first and last saw it (ISO text) and how many different people it hit; nil from older snapshots.
+        public var firstSeen: String?
+        public var lastSeen: String?
+        public var users: Int?
         public init(id: String, title: String, project: String, category: String = "", type: String = "", level: String = "error",
-                    count: Int = 0, permalink: String? = nil, culprit: String? = nil) {
+                    count: Int = 0, permalink: String? = nil, culprit: String? = nil,
+                    firstSeen: String? = nil, lastSeen: String? = nil, users: Int? = nil) {
             self.id = id; self.title = title; self.project = project; self.category = category; self.type = type
             self.level = level; self.count = count; self.permalink = permalink; self.culprit = culprit
+            self.firstSeen = firstSeen; self.lastSeen = lastSeen; self.users = users
         }
     }
 
@@ -66,7 +72,9 @@ public enum SentryIssues {
             return Issue(id: id, title: String(title.prefix(200)), project: o[path: "project"]?.string ?? "",
                          category: o[path: "category"]?.string ?? "", type: o[path: "type"]?.string ?? "",
                          level: o[path: "level"]?.string ?? "error", count: Int(o[path: "count"]?.number ?? 0),
-                         permalink: o[path: "permalink"]?.string, culprit: o[path: "culprit"]?.string)
+                         permalink: o[path: "permalink"]?.string, culprit: o[path: "culprit"]?.string,
+                         firstSeen: o[path: "first_seen"]?.string, lastSeen: o[path: "last_seen"]?.string,
+                         users: o[path: "users"]?.number.map { Int(safe: $0) })
         }
     }
 
