@@ -2,6 +2,14 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.8.8 (build 212), 12 Dec 2026
+
+**In plain English**
+- **A stale "Needs your OK" request clears itself.** A Rejection Shield fix parked while a version was in Prepare for Submission stayed in "Needs your OK" after that version went to review or live (Body Vitals 4.2.3 showed one for over a day). The app now skips it itself on the next refresh (recorded as skipped by "hmunmawi"); nothing in App Store Connect is touched.
+
+**Fixed and added**
+- **`ShieldExpiry`** decides when a parked `shield-fix` is out of date (the newest `release.check` for its version is no longer `PREPARE_FOR_SUBMISSION`); `ShieldPrep.expireStale` runs it on every refresh and `AppModel.expire` skips the request. Tests: `ShieldExpiryTests`.
+
 ## 1.8.7 (build 211), 12 Dec 2026
 
 **In plain English**

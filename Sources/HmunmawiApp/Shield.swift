@@ -615,8 +615,20 @@ enum ShieldPrep {
         return "Rejection Shield: prepare \(item) for \(app) \(version)"
     }
 
+    /// Parked Rejection Shield fixes whose version has moved on (waiting for review, in review, live) are skipped by the
+    /// app itself, so "Needs your OK" never shows a stale request. Nothing is changed in App Store Connect.
+    static func expireStale(model: AppModel) async {
+        let checks = model.snapshots("release.check")
+        for w in model.waiting where w.job.kind == "agent.request"
+            && w.job.payload[path: "command"]?.string == "shield-fix" {
+            let vid = w.job.payload[path: "args.version_id"]?.string ?? ""
+            if ShieldExpiry.staleReason(versionID: vid, checks: checks) != nil { await model.expire(w.job) }
+        }
+    }
+
     static func prepareIfNeeded(model: AppModel) async {
         guard !model.isDemo, !TestProfile.runningUnitTests else { return }
+        await expireStale(model: model)
         let d = UserDefaults.standard
         var prepared = Set(d.stringArray(forKey: preparedKey) ?? [])
         let releaseSnapshots = model.snapshots("release.snapshot")
