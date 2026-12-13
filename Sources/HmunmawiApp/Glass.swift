@@ -79,15 +79,13 @@ enum ScrollGate {
     }
 }
 
-/// Cards rise very slightly under the pointer, like macOS widgets.
+/// Cards show a subtle crisp border highlight under the pointer without re-rasterizing charts.
 private struct HoverLift: ViewModifier {
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(hovering && !reduceMotion ? 1.012 : 1)
-            .animation(.smooth(duration: 0.25), value: hovering)
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.primary.opacity(hovering ? 0.16 : 0), lineWidth: 1))
             .onHover { if $0 && ScrollGate.active { return }; hovering = $0 }
     }
 }

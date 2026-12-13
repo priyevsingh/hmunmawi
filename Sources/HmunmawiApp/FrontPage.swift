@@ -8,13 +8,14 @@ import SwiftUI
 /// it opens in place with its trend and breakdown.
 struct FrontPage: View {
     let model: AppModel
-    @State private var opening = OpeningTitle.due
+    var isActiveTab: Bool = true
+    @State private var opening = false
     @State private var sharingWeek = false
-    @State private var revealed = !OpeningTitle.due
+    @State private var revealed = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let facts = OverviewFacts(model: model)
+        let facts = model.overviewFacts ?? OverviewFacts(model: model)
         let since = LastSeen.since
         let cutoff = Millis(since.timeIntervalSince1970 * 1000)
         let sales = model.events.filter { $0.occurredAt > cutoff && ["revenue.purchase", "revenue.renewal"].contains($0.kind) }
@@ -58,14 +59,12 @@ struct FrontPage: View {
                 }
             }
             .readableWidth()
-            .modifier(Entrance(active: revealed, delay: 0.05))
-            .environment(\.sceneActive, revealed)
+            .environment(\.sceneActive, isActiveTab && revealed)
         }
         // Moments float above the page (no empty gap when there's none).
         .overlay(alignment: .top) { MomentBanner(model: model).frame(maxWidth: 560).padding(.top, 12) }
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .scaleEffect(revealed || reduceMotion ? 1 : 1.06)
-        .background { SceneBackdrop(tint: mood, pulse: model.flash?.id) }
+        .background { SceneBackdrop(tint: mood, pulse: model.flash?.id).environment(\.sceneActive, isActiveTab && revealed) }
         .overlay {
             if opening && !reduceMotion {
                 // The softened page behind the opening title is a material that exists only while the title shows. A blur on
@@ -327,9 +326,8 @@ struct StoryColumn<Detail: View>: View {
     let trendLabel: String
     let footer: String?
     var info: String? = nil
-    @ViewBuilder let detail: Detail
+    @ViewBuilder let detail: () -> Detail
     @Environment(DetailPresenter.self) private var presenter: DetailPresenter?
-    @State private var box = FrameBox()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -358,14 +356,13 @@ struct StoryColumn<Detail: View>: View {
         .background { Color.clear.contentCard(cornerRadius: 22) }
         .hoverLift()
         .contentShape(.rect)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { box.rect = $0 }
         .onTapGesture { open() }
         // The same action as a tap, offered to assistive tools as a button (it also opens the card from the keyboard).
         .accessibilityAction(named: Text("Open \(title)")) { open() }
     }
 
     private func open() {
-        presenter?.show(view: AnyView(VStack(alignment: .leading, spacing: 22) { detail }), from: box.rect)
+        presenter?.show(view: AnyView(VStack(alignment: .leading, spacing: 22) { detail() }), from: .zero)
     }
 }
 

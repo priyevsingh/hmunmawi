@@ -133,42 +133,37 @@ struct AppsPager: View {
                 .frame(maxWidth: .infinity)   // fills the window (no fixed column)
                 .zIndex(1)   // above the pages' scroll area, which would otherwise take its clicks
                 .padding(.horizontal, 28)
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(apps) { snapshot in
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 18) {
-                                // A new version on its way sits at the top of its own app's page.
-                                ForEach(ComingSoon.releases(model).filter { $0.app == snapshot.app }) { r in
-                                    CardHeader(symbol: "shippingbox.fill", title: "Next version", tint: Brand.Category.users)
-                                    LaunchTrack(release: r)
-                                    Divider()
-                                }
-                                ForEach(parts) { AppPartView(part: $0, snapshot: snapshot, model: model, onOpen: {}) }
-                                if let name = snapshot.app { AppDiscovery(model: model, app: name) }
-                                if let name = snapshot.app { ReleaseSubscribersSection(model: model, app: ComingSoon.shortName(name)) }
-                                CompetitorsCard(model: model)
-                            }
-                            .padding(24)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .contentCard(cornerRadius: 26)
-                            .frame(maxWidth: .infinity)   // fills the window (no fixed column)
-                            .padding(.horizontal, 28).padding(.bottom, 28)
+            let activeApp = apps.first { $0.app == current } ?? apps.first
+            if let snapshot = activeApp {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        // A new version on its way sits at the top of its own app's page.
+                        ForEach(ComingSoon.releases(model).filter { $0.app == snapshot.app }) { r in
+                            CardHeader(symbol: "shippingbox.fill", title: "Next version", tint: Brand.Category.users)
+                            LaunchTrack(release: r)
+                            Divider()
                         }
-                        // `--args -HMScrollY 0.6` opens each app page scrolled that far down (for screenshots); top otherwise.
-                        .defaultScrollAnchor(UnitPoint(x: 0.5, y: min(1, max(0, UserDefaults.standard.double(forKey: "HMScrollY")))))
-                        .containerRelativeFrame(.horizontal)
-                        .id(snapshot.app)
+                        ForEach(parts) { AppPartView(part: $0, snapshot: snapshot, model: model, onOpen: {}) }
+                        if let name = snapshot.app { AppDiscovery(model: model, app: name) }
+                        if let name = snapshot.app { ReleaseSubscribersSection(model: model, app: ComingSoon.shortName(name)) }
+                        CompetitorsCard(model: model)
                     }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .contentCard(cornerRadius: 26)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 28).padding(.bottom, 28)
                 }
-                .scrollTargetLayout()
+                // `--args -HMScrollY 0.6` opens each app page scrolled that far down (for screenshots); top otherwise.
+                .defaultScrollAnchor(UnitPoint(x: 0.5, y: min(1, max(0, UserDefaults.standard.double(forKey: "HMScrollY")))))
+                .id(snapshot.app)
             }
-            .clipped()
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $current)
-            .scrollIndicators(.hidden)
         }
         .onAppear { if current == nil { current = apps.first?.app } }
+        .onChange(of: apps.map(\.app)) { _, names in
+            if let c = current, names.contains(c) { return }
+            current = apps.first?.app
+        }
     }
 }
 
@@ -180,16 +175,13 @@ extension View {
 
 private struct ReadableWidth: ViewModifier {
     let maxWidth: CGFloat
-    @State private var width: CGFloat = 1200
 
     func body(content: Content) -> some View {
-        let margin = Swift.min(56, Swift.max(20, width * 0.03))
         content
             .frame(maxWidth: maxWidth, alignment: .topLeading)
-            .padding(.horizontal, margin)
+            .padding(.horizontal, 36)
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
 
@@ -206,13 +198,14 @@ struct SceneBackdrop: View {
     @State private var awake = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var active
+    @Environment(\.sceneActive) private var sceneActive
     @Environment(\.colorScheme) private var colorScheme
     private var dark: Bool { colorScheme == .dark }
     @MainActor private static var heldT: Float = 0
     private static let library: ShaderLibrary? = Bundle.main.url(forResource: "Hmunmawi", withExtension: "metallib").map { ShaderLibrary(url: $0) }
 
     var body: some View {
-        let paused = reduceMotion || active == .inactive || !awake
+        let paused = reduceMotion || active == .inactive || !awake || !sceneActive
         TimelineView(.animation(minimumInterval: 1.0 / 6, paused: paused)) { context in
             // While the page is scrolling the mist holds still (same input = no redraw of the full-window shader);
             // it drifts on again 0.2 s after the scroll stops.
@@ -237,9 +230,9 @@ struct SceneBackdrop: View {
             }
         }
         .ignoresSafeArea()
-        .task(id: "\(active == .inactive)-\(pulse ?? 0)") {
+        .task(id: "\(active == .inactive)-\(sceneActive)-\(pulse ?? 0)") {
             awake = true
-            try? await Task.sleep(for: .seconds(30))
+            try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { awake = false }
         }
         // (no animation keyed on tint: computed colours compare unequal each frame and restarted a spring)

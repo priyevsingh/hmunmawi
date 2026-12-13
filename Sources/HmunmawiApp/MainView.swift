@@ -105,6 +105,7 @@ struct MainView: View {
     @AppStorage("HMSetupStep") private var setupStep = 0
     @AppStorage("HMSetupDone") private var setupDone = false
     @State private var refreshing = false
+    @State private var visited: Set<Page> = [.today]
 
     var body: some View {
         // Developer design boards, only with the -HMStyleBoard launch option (see StyleBoard / OverviewConcepts).
@@ -119,12 +120,29 @@ struct MainView: View {
 
     private var mainBody: some View {
         HStack(alignment: .top, spacing: 0) {
-            Group {
-                switch page {
-                case .today: FrontPage(model: model)
-                case .apps: AppsPager(model: model)
-                case .automations: AutomationsPage(model: model)
-                case .log:
+            ZStack(alignment: .topLeading) {
+                if visited.contains(.today) {
+                    FrontPage(model: model, isActiveTab: page == .today)
+                        .opacity(page == .today ? 1 : 0)
+                        .allowsHitTesting(page == .today)
+                        .accessibilityHidden(page != .today)
+                        .zIndex(page == .today ? 1 : 0)
+                }
+                if visited.contains(.apps) {
+                    AppsPager(model: model)
+                        .opacity(page == .apps ? 1 : 0)
+                        .allowsHitTesting(page == .apps)
+                        .accessibilityHidden(page != .apps)
+                        .zIndex(page == .apps ? 1 : 0)
+                }
+                if visited.contains(.automations) {
+                    AutomationsPage(model: model)
+                        .opacity(page == .automations ? 1 : 0)
+                        .allowsHitTesting(page == .automations)
+                        .accessibilityHidden(page != .automations)
+                        .zIndex(page == .automations ? 1 : 0)
+                }
+                if visited.contains(.log) {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 24) {
                             InboxPage(model: model)
@@ -137,6 +155,10 @@ struct MainView: View {
                         .readableWidth()
                     }
                     .scrollEdgeEffectStyle(.soft, for: .top)
+                    .opacity(page == .log ? 1 : 0)
+                    .allowsHitTesting(page == .log)
+                    .accessibilityHidden(page != .log)
+                    .zIndex(page == .log ? 1 : 0)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -150,9 +172,6 @@ struct MainView: View {
             // One button look across every page and the sheets they open: a button that doesn't pick its own
             // style is a pill (toolbar buttons sit outside this, so they keep the system look).
             .buttonStyle(.pill)
-            // A page switch is instant, like a tab in any Apple app: the page is replaced, not cross-faded (a cross-fade keeps two
-            // whole pages alive and compositing for a third of a second; measured with Instruments, Nov 2026).
-            .id(page)
         }
         // Startup problems, connections waiting for your OK, or a slow launch step: said plainly at the top.
         // Above the page, never over it (it used to cover the greeting line).
@@ -163,7 +182,11 @@ struct MainView: View {
         .overlay { SaleMoment(event: model.flash, token: model.flashToken, replay: model.flashReplays) }
         .environment(detail)
         .environment(model)
-        .onChange(of: page) { _, _ in detail.closeAll() }
+        .onAppear { visited.insert(page) }
+        .onChange(of: page) { _, new in
+            visited.insert(new)
+            detail.closeAll()
+        }
 
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in LastSeen.markLeft() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in LastSeen.markLeft() }

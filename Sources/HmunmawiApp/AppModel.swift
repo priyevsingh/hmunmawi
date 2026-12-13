@@ -27,6 +27,7 @@ final class AppModel {
     private(set) var events: [StoredEvent] = []
     /// Newest daily snapshot per kind (one per app), built once per refresh so views never scan all events.
     private(set) var snapshotCache: [String: [StoredEvent]] = [:]
+    private(set) var overviewFacts: OverviewFacts?
     @ObservationIgnored private var snapshotRevision: Int = 0
     @ObservationIgnored private var visibleSnapshotMemo: (sig: String, map: [String: [StoredEvent]])?
 
@@ -667,6 +668,7 @@ final class AppModel {
             snapshotCache = visibleSnapshots(cache)
             snapshotRevision &+= 1
             visibleSnapshotMemo = nil
+            overviewFacts = OverviewFacts(model: self)
             APPName.known = (cache["app.snapshot"] ?? []).compactMap(\.app)
             WorldWatch.developerSites = ProjectStore.shared.projects.flatMap(\.members).filter { $0.contains(".") && !$0.contains(" ") }
             await postStoryEvents()

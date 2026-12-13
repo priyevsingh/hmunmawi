@@ -188,9 +188,7 @@ struct LivingFlow: View {
             .background { lines(flow) }
             legend
         }
-        .onAppear { if !reduceMotion { replay = .now; replaying = true } }
-        // Scrolling ends the arrival playback and any hover glow at once: the moving-light layer leaves the view tree, so
-        // a scroll only ever moves finished pictures (the playback otherwise redrew a card-sized canvas 30 times a second).
+        // Scrolling ends any hover glow at once so scrolling only moves finished pictures.
         .onChange(of: scrolling) { _, now in if now { replaying = false; hovered = nil } }
         // End the playback with a state change: the timeline's "paused" is only re-read when the view
         // updates, so a clock comparison alone left it drawing 30 times a second forever (~45% CPU idle).

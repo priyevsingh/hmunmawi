@@ -54,8 +54,7 @@ struct EventRow: View {
             }
             Spacer(minLength: 8)
             if let at {
-                Text(Ago.text(millis: at))
-                    .font(.callout).foregroundStyle(.secondary)
+                AgoLabel(millis: at)
             }
         }
         .accessibilityElement(children: .combine)

@@ -84,3 +84,14 @@ struct MinuteHeaderText: View {
             .foregroundStyle(.secondary)
     }
 }
+
+/// Leaf view for a single relative timestamp so 60s `MinuteClock` ticks never redraw its parent row.
+struct AgoLabel: View {
+    let millis: Int64
+
+    var body: some View {
+        Text(Ago.text(millis: millis))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+    }
+}
