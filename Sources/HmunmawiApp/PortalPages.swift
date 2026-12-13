@@ -98,8 +98,8 @@ enum Format {
 }
 
 extension AppModel {
-    /// The newest snapshot of a portal section, one per app.
-    func snapshots(_ kind: String) -> [StoredEvent] { visibleSnapshots([kind: snapshotCache[kind] ?? []])[kind] ?? [] }
+    /// The newest snapshot of a portal section, one per app (O(1) cached lookup).
+    func snapshots(_ kind: String) -> [StoredEvent] { cachedVisibleSnapshots()[kind] ?? [] }
 
     func snapshot(_ kind: String, app: String?) -> StoredEvent? {
         snapshots(kind).first { $0.app == app }
@@ -147,8 +147,6 @@ struct AppsPage: View {
                         }
                     }
                 }
-                .compositingGroup()
-                .shadow(color: .black.opacity(0.10), radius: 16, y: 6)
             } else {
                 VStack(spacing: 14) {
                     ForEach(apps) { snapshot in

@@ -26,7 +26,7 @@ struct FrontPage: View {
         // Currencies the ECB lacks are converted at today's rate from a second source: said, never silent.
         let estimate = Money.shared.estimatedNote(among: Money.currencies(of: paidEvents))
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 headline(facts: facts, earned: earned, missing: paid.notConverted, estimate: estimate, sales: sales, since: since)
                 WhatsNewCard()
                 SetupChecklist(model: model, permissions: Permissions.shared) { step in
@@ -94,7 +94,6 @@ struct FrontPage: View {
 
     /// The day's headline: what changed since you last looked, then the one thing worth knowing.
     private func headline(facts: OverviewFacts, earned: Double, missing: Int, estimate: String?, sales: [StoredEvent], since: Date) -> some View {
-        let when = Ago.text(since)
         let span = LastSeen.spanText
         let first: String = {
             if ProjectStore.shared.selected?.kind == .website {
@@ -139,9 +138,12 @@ struct FrontPage: View {
         }
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                let latestText = model.events.first.map { " · updated \(Ago.text(millis: $0.occurredAt))" } ?? ""
-                Text("\(TodayStory.greeting) · \(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))\(LastSeen.isFirstLook ? "" : " · last looked \(when)")\(latestText)")
-                    .font(.callout).foregroundStyle(.secondary)
+                MinuteHeaderText(
+                    prefix: "\(TodayStory.greeting) · \(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))",
+                    since: since,
+                    firstLook: LastSeen.isFirstLook,
+                    latestMillis: model.events.first?.occurredAt
+                )
                 Spacer()
                 // A card of the week to post (X, Threads, LinkedIn, stories).
                 if !model.isDemo, model.weeklyStats() != nil {   // anything to share at all
@@ -309,7 +311,7 @@ struct RollingNumber: View {
         let from = shown ?? LastSeen.value(scoped)
         guard !reduceMotion, let from, from != value else { shown = value; return }
         shown = from
-        withAnimation(.smooth(duration: 1.4).delay(0.6)) { shown = value }
+        withAnimation(.smooth(duration: 0.45)) { shown = value }
     }
 }
 

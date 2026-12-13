@@ -27,6 +27,19 @@ final class AppModel {
     private(set) var events: [StoredEvent] = []
     /// Newest daily snapshot per kind (one per app), built once per refresh so views never scan all events.
     private(set) var snapshotCache: [String: [StoredEvent]] = [:]
+    @ObservationIgnored private var snapshotRevision: Int = 0
+    @ObservationIgnored private var visibleSnapshotMemo: (sig: String, map: [String: [StoredEvent]])?
+
+    /// O(1) cached visible snapshots per kind; only re-filters if snapshotRevision, addOns, or DisconnectedConnections changed.
+    func cachedVisibleSnapshots() -> [String: [StoredEvent]] {
+        let disconnected = DisconnectedConnections.all()
+        let addOnSig = addOns.map { "\($0.id):\($0.approved):\($0.missing.count)" }.joined(separator: ",")
+        let sig = "\(snapshotRevision)|\(disconnected.sorted().joined(separator: ","))|\(addOnSig)"
+        if let memo = visibleSnapshotMemo, memo.sig == sig { return memo.map }
+        let filtered = visibleSnapshots(snapshotCache)
+        visibleSnapshotMemo = (sig, filtered)
+        return filtered
+    }
 
     /// A check where Apple's build or TestFlight request failed sends the version without its build facts; those
     /// come from the newest earlier reading of the same version, so one server error doesn't read as "Parked".
@@ -554,6 +567,13 @@ final class AppModel {
     /// views keyed on it (Payday) redraw and reload when it moves.
     private(set) var windowLastID: Int64 = 0
 
+    @ObservationIgnored private var lastRefreshAt: Date = .distantPast
+
+    func refreshIfStale(minInterval: TimeInterval) async {
+        guard Date.now.timeIntervalSince(lastRefreshAt) >= minInterval else { return }
+        await refresh()
+    }
+
     func refresh() async {
         if refreshing { refreshAgain = true; return }
         refreshing = true
@@ -562,6 +582,7 @@ final class AppModel {
             refreshAgain = false
             await refreshOnce()
         } while refreshAgain
+        lastRefreshAt = .now
         if !isDemo && runsEngine && !TestProfile.runningUnitTests {
             Task { await Outreach.syncFromOrigin() }
             Task { await PlaybookActionStore.shared.refreshFromHub() }
@@ -644,6 +665,8 @@ final class AppModel {
             if !native.isEmpty { cache["app.snapshot"] = (cache["app.snapshot"] ?? []) + native }
             events = fresh
             snapshotCache = visibleSnapshots(cache)
+            snapshotRevision &+= 1
+            visibleSnapshotMemo = nil
             APPName.known = (cache["app.snapshot"] ?? []).compactMap(\.app)
             WorldWatch.developerSites = ProjectStore.shared.projects.flatMap(\.members).filter { $0.contains(".") && !$0.contains(" ") }
             await postStoryEvents()
@@ -717,20 +740,27 @@ final class AppModel {
             if let store = liveStore {
                 let since = Millis(Date.now.addingTimeInterval(-400 * 86_400).timeIntervalSince1970 * 1000)
                 let rows = (try? await store.events(kind: "revenue.daily", since: since)) ?? []
-                // The one dedupe rule (DailyEvents.oneSourcePerDay): Apple's rows first, complete over partial, newest;
-                // apps keyed on their normalised short name, then shown by their pretty name.
-                var byMonth: [String: [String: Double]] = [:]
-                for e in Self.oneSourcePerDay(rows) {
-                    guard let day = e.payload[path: "day"]?.string, day.count >= 7, let v = e.payload[path: "proceeds_usd"]?.number else { continue }
-                    byMonth[String(day.prefix(7)), default: [:]][APPName.pretty(e.app ?? "App"), default: 0] += v
-                }
-                // Months built from daily reports that are not whole yet (older days still being read, or a day with an
-                // amount in a currency without a rate) are flagged, never shown as complete.
                 let history = snapshots("money.portal").first?.payload[path: "history_from"]?.string
-                let partial = MonthCoverage.partialMonths(
-                    knownDays: rows.compactMap { $0.payload[path: "day"]?.string },
-                    partialDays: rows.filter { $0.payload[path: "partial"] == .bool(true) }.compactMap { $0.payload[path: "day"]?.string },
-                    historyFrom: history)
+                // The one dedupe rule (DailyEvents.oneSourcePerDay): Apple's rows first, complete over partial, newest;
+                // apps keyed on their normalised short name, then shown by their pretty name. Run off @MainActor.
+                let (rawByMonth, partial) = await Task.detached(priority: .utility) { () -> ([String: [String: Double]], Set<String>) in
+                    var m: [String: [String: Double]] = [:]
+                    for e in Self.oneSourcePerDay(rows) {
+                        guard let day = e.payload[path: "day"]?.string, day.count >= 7, let v = e.payload[path: "proceeds_usd"]?.number else { continue }
+                        m[String(day.prefix(7)), default: [:]][e.app ?? "App", default: 0] += v
+                    }
+                    let p = MonthCoverage.partialMonths(
+                        knownDays: rows.compactMap { $0.payload[path: "day"]?.string },
+                        partialDays: rows.filter { $0.payload[path: "partial"] == .bool(true) }.compactMap { $0.payload[path: "day"]?.string },
+                        historyFrom: history)
+                    return (m, p)
+                }.value
+                var byMonth: [String: [String: Double]] = [:]
+                for (ym, appsMap) in rawByMonth {
+                    for (rawApp, v) in appsMap {
+                        byMonth[ym, default: [:]][APPName.pretty(rawApp), default: 0] += v
+                    }
+                }
                 if partial != partialMonths { partialMonths = partial }
                 if historyFrom != history { historyFrom = history }
                 if byMonth != dailyProceeds { dailyProceeds = byMonth }

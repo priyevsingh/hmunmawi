@@ -126,7 +126,7 @@ struct MainView: View {
                 case .automations: AutomationsPage(model: model)
                 case .log:
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 24) {
+                        LazyVStack(alignment: .leading, spacing: 24) {
                             InboxPage(model: model)
                             // Apple's status, developer news and your repo belong to apps (or to everything), not to a website.
                             if ProjectStore.shared.selected.map({ $0.kind == .apps }) ?? true { WorldCard(model: model) }
@@ -150,14 +150,6 @@ struct MainView: View {
             // One button look across every page and the sheets they open: a button that doesn't pick its own
             // style is a pill (toolbar buttons sit outside this, so they keep the system look).
             .buttonStyle(.pill)
-            // An open story takes the stage: everything behind it settles back and blurs and dims. The blur is a layer that
-            // exists only while a story is open (blur and colour filters on the page itself, even at zero, put every frame
-            // of every scroll through an extra off-screen pass: measured with Instruments, Nov 2026).
-            .scaleEffect(detail.expanded ? 0.96 : 1)
-            .animation(.smooth(duration: 0.45), value: detail.expanded)
-            // (The dimming behind an open card is drawn by ZoomedDetail itself. A live blur of the whole window used to be added
-            // here too: it was computed on the CPU for every frame of the card's animation, measured with Instruments, Nov 2026.)
-            .animation(.smooth(duration: 0.45), value: detail.expanded)
             // A page switch is instant, like a tab in any Apple app: the page is replaced, not cross-faded (a cross-fade keeps two
             // whole pages alive and compositing for a third of a second; measured with Instruments, Nov 2026).
             .id(page)
@@ -187,8 +179,8 @@ struct MainView: View {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
-        // Back on screen after running in the background: catch up at once instead of waiting for the next tick.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await model.refresh() } }
+        // Back on screen after running in the background: catch up if stale instead of stalling the first click.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await model.refreshIfStale(minInterval: 15) } }
         .navigationTitle(page == .today ? "Hmunmawi" : page.rawValue)
         .navigationSubtitle(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
         .toolbar {

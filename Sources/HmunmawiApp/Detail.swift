@@ -243,10 +243,10 @@ final class DetailPresenter {
         below.removeAll()
         guard isOpen else { return }
         if let escape { NSEvent.removeMonitor(escape); self.escape = nil }
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) { expanded = false }
+        withAnimation(.easeOut(duration: 0.15)) { expanded = false }
         let closing = generation
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(320))
+            try? await Task.sleep(for: .milliseconds(160))
             if !self.expanded && self.generation == closing { self.model = nil; self.custom = nil }
         }
     }
@@ -275,18 +275,16 @@ struct ZoomedDetail: View {
                             else {
                                 // A whole story opened in place: as wide as fits, scrolling inside when taller than the window.
                                 let w = min(1180, g.size.width - 80), h = g.size.height - 60
-                                // ViewThatFits takes the size of the version it picks, so a short story stays short.
-                                ViewThatFits(in: .vertical) {
-                                    custom.padding(28).frame(width: w)
-                                    ScrollView { custom.padding(28) }.frame(width: w, height: h)
-                                }
+                                ScrollView { custom.padding(28) }
+                                    .frame(width: w)
+                                    .frame(maxHeight: h)
+                                    .scrollBounceBehavior(.basedOnSize)
                             }
                         }
                         else if let model = presenter.model {
-                            ViewThatFits(in: .vertical) {
-                                InfoCard(model: model)
-                                ScrollView { InfoCard(model: model) }.frame(height: min(720, g.size.height - 80))
-                            }
+                            ScrollView { InfoCard(model: model) }
+                                .frame(maxHeight: min(720, g.size.height - 80))
+                                .scrollBounceBehavior(.basedOnSize)
                         }
                     }
                         .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 22))
@@ -302,7 +300,7 @@ struct ZoomedDetail: View {
                 }
                 .frame(width: g.size.width, height: g.size.height)
                 .task(id: presenter.generation) {
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)) {
+                    withAnimation(.easeOut(duration: 0.18)) {
                         presenter.expanded = true
                     }
                 }
@@ -317,16 +315,14 @@ struct ZoomedDetail: View {
 private struct ClickForDetail: ViewModifier {
     let model: InfoModel?
     @Environment(DetailPresenter.self) private var presenter: DetailPresenter?
-    @State private var box = FrameBox()
     @State private var open = false
 
     func body(content: Content) -> some View {
         if let model {
             content
                 .contentShape(.rect)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { box.rect = $0 }
                 .onTapGesture {
-                    if let presenter { presenter.show(model, from: box.rect) } else { open = true }
+                    if let presenter { presenter.show(model, from: .zero) } else { open = true }
                 }
                 .popover(isPresented: $open, arrowEdge: .bottom) { InfoCard(model: model) }
                 .help("Click for details")

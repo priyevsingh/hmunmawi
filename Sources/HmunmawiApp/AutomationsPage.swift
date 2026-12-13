@@ -10,7 +10,7 @@ struct AutomationsPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What runs by itself, and where it goes").font(.callout).foregroundStyle(.secondary)
                     Kit.glow(FlowModel.cached(model).headline, tint: FlowModel.cached(model).headline.contains("need") ? Brand.caution : Brand.good)
