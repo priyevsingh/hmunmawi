@@ -54,8 +54,7 @@ struct EventRow: View {
             }
             Spacer(minLength: 8)
             if let at {
-                Text(Ago.text(millis: at))
-                    .font(.callout).foregroundStyle(.secondary)
+                AgoLabel(millis: at)
             }
         }
         .accessibilityElement(children: .combine)
@@ -80,30 +79,59 @@ private struct PanelGrid<Content: View>: View {
     }
 }
 
-/// Two balanced columns when the window is wide enough, one column otherwise.
+/// Two balanced columns when the window is wide enough, one column otherwise. Single-pass layout (no two-pass width jump).
 struct TwoColumns<Left: View, Right: View>: View {
     @ViewBuilder var left: Left
     @ViewBuilder var right: Right
-    @State private var width: CGFloat = 1000
 
     var body: some View {
-        Group {
-            if width >= 700 {
-                // Side by side; each card is only as tall as what's in it, so a short list never leaves an empty
-                // half-card beside a tall one (the shorter column just ends sooner).
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(spacing: 14) { left }.frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                    VStack(spacing: 14) { right }.frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                VStack(spacing: 14) {
-                    left
-                    right
-                }
-            }
+        TwoColumnLayout(spacing: 14, minWideWidth: 700) {
+            VStack(alignment: .leading, spacing: 14) { left }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 14) { right }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+private struct TwoColumnLayout: Layout {
+    let spacing: CGFloat
+    let minWideWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? minWideWidth
+        guard subviews.count == 2 else {
+            return subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+        if width >= minWideWidth {
+            let colW = max(1, (width - spacing) / 2)
+            let leftSize = subviews[0].sizeThatFits(ProposedViewSize(width: colW, height: nil))
+            let rightSize = subviews[1].sizeThatFits(ProposedViewSize(width: colW, height: nil))
+            return CGSize(width: width, height: max(leftSize.height, rightSize.height))
+        } else {
+            let topSize = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let bottomSize = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            return CGSize(width: width, height: topSize.height + spacing + bottomSize.height)
+        }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else {
+            subviews.first?.place(at: bounds.origin, proposal: proposal)
+            return
+        }
+        if bounds.width >= minWideWidth {
+            let colW = max(1, (bounds.width - spacing) / 2)
+            let colProposal = ProposedViewSize(width: colW, height: nil)
+            subviews[0].place(at: bounds.origin, proposal: colProposal)
+            subviews[1].place(at: CGPoint(x: bounds.minX + colW + spacing, y: bounds.minY), proposal: colProposal)
+        } else {
+            let fullProposal = ProposedViewSize(width: bounds.width, height: nil)
+            let topSize = subviews[0].sizeThatFits(fullProposal)
+            subviews[0].place(at: bounds.origin, proposal: fullProposal)
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + topSize.height + spacing), proposal: fullProposal)
+        }
     }
 }
 
@@ -291,11 +319,22 @@ private struct AccountFact: View {
 // MARK: Inbox
 
 struct InboxPage: View {
+    enum LogTab: String, CaseIterable, Identifiable {
+        case needsOK = "Needs OK"
+        case outreach = "Outreach"
+        case activity = "Activity & World"
+        var id: Self { self }
+    }
+
     let model: AppModel
+    @State private var tab: LogTab = .needsOK
     @State private var showOutreach = false
+    @State private var showDeals = false
     @State private var showListing: OItem?
     @State private var expandListings = false
     @State private var expandFollowUps = false
+    @State private var draftingFollowUp: String? = nil
+    @State private var outreachNote: String? = nil
 
     /// Collapsed Listings rows plus the expand control, so the control stays on screen in the default Log window.
     static let listingsCollapsedLimit = 9
@@ -369,177 +408,290 @@ struct InboxPage: View {
                         .font(.title2)
                 }
             }
-            NextSteps(model: model)
-            if !model.waiting.isEmpty {
-                let nonCritical = model.waiting.filter { !AppModel.isCriticalWaiting($0.job) }
-                let nonCriticalCount = nonCritical.count
-                let batchApproving = nonCritical.contains { model.isWaitingApproving($0.job.id) }
-                let anyBusy = model.waiting.contains { model.isWaitingBusy($0.job.id) }
-                let displayRows = Self.groupWaiting(model.waiting)
-                KitCard {
-                    HStack {
-                        CardHeader(symbol: "hand.raised.fill", title: "Needs your OK", tint: Brand.caution, caption: "\(model.waiting.count)")
-                        if anyBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .help("Running your approved action and loading the next item…")
-                        }
-                        Spacer()
-                        if nonCriticalCount > 0 {
-                            Button {
-                                Task { await model.approveAllNonCritical() }
-                            } label: {
-                                WaitingBusyLabel(title: "Approve all non-critical (\(nonCriticalCount))", busyTitle: "Approving…", busy: batchApproving)
-                            }
-                            .buttonStyle(.pill)
-                            .disabled(batchApproving)
-                        }
+            Picker("Log section", selection: $tab) {
+                Text(model.waiting.isEmpty ? "Needs OK" : "Needs OK (\(model.waiting.count))").tag(LogTab.needsOK)
+                Text(outreach.isEmpty ? "Outreach" : "Outreach (\(outreach.count))").tag(LogTab.outreach)
+                Text("Activity & World").tag(LogTab.activity)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 460)
+
+            switch tab {
+            case .needsOK:
+                NextSteps(model: model)
+                if model.waiting.isEmpty {
+                    KitCard {
+                        AllClearRow(text: "Nothing needs your approval right now.")
                     }
-                    ForEach(displayRows) { entry in
-                        switch entry {
-                        case .setKeyBatch(let connection, let items):
-                            SetKeyBatchWaitingRow(connection: connection, items: items, model: model)
-                        case .single(let action):
-                            if action.job.kind == "outreach.send" {
-                                OutreachWaitingRow(action: action, model: model)
-                            } else if action.job.kind == "release.notify" {
-                                ReleaseNotifyWaitingRow(action: action, model: model)
-                            } else if action.job.kind == "review.reply" {
-                                ReviewReplyWaitingRow(action: action, model: model)
-                            } else if action.job.kind == "deal.pr" {
-                                DealPRWaitingRow(action: action, model: model)
-                            } else if action.job.kind == "deal.email" {
-                                DealEmailWaitingRow(action: action, model: model)
-                            } else {
-                                let isApproving = model.isWaitingApproving(action.job.id)
-                                let isSkipping = model.isWaitingSkipping(action.job.id)
-                                let isBusy = isApproving || isSkipping
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(alignment: .top) {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            LogRow(title: action.title, detail: action.detail)
-                                            if isApproving {
-                                                HStack(spacing: 6) {
-                                                    ProgressView().controlSize(.small)
-                                                    Text("Running and loading next items…").font(.caption).foregroundStyle(.secondary)
-                                                }
-                                            } else if isSkipping {
-                                                HStack(spacing: 6) {
-                                                    ProgressView().controlSize(.small)
-                                                    Text("Skipping…").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    let nonCritical = model.waiting.filter { !AppModel.isCriticalWaiting($0.job) }
+                    let nonCriticalCount = nonCritical.count
+                    let batchApproving = nonCritical.contains { model.isWaitingApproving($0.job.id) }
+                    let anyBusy = model.waiting.contains { model.isWaitingBusy($0.job.id) }
+                    let displayRows = Self.groupWaiting(model.waiting)
+                    KitCard {
+                        HStack {
+                            CardHeader(symbol: "hand.raised.fill", title: "Needs your OK", tint: Brand.caution, caption: "\(model.waiting.count)")
+                            if let bp = model.batchApproveProgress {
+                                HStack(spacing: 8) {
+                                    ProgressView(value: Double(bp.completed), total: Double(max(bp.total, 1)))
+                                        .frame(width: 80)
+                                    Text("\(bp.completed)/\(bp.total)")
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            } else if anyBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .help("Running your approved action and loading the next item…")
+                            }
+                            Spacer()
+                            if nonCriticalCount > 0 {
+                                Button {
+                                    Task { await model.approveAllNonCritical() }
+                                } label: {
+                                    WaitingBusyLabel(title: "Approve all non-critical (\(nonCriticalCount))", busyTitle: "Approving…", busy: batchApproving)
+                                }
+                                .buttonStyle(.pill)
+                                .disabled(batchApproving)
+                            }
+                        }
+                        ForEach(displayRows) { entry in
+                            switch entry {
+                            case .setKeyBatch(let connection, let items):
+                                SetKeyBatchWaitingRow(connection: connection, items: items, model: model)
+                            case .single(let action):
+                                if action.job.kind == "outreach.send" {
+                                    OutreachWaitingRow(action: action, model: model)
+                                } else if action.job.kind == "release.notify" {
+                                    ReleaseNotifyWaitingRow(action: action, model: model)
+                                } else if action.job.kind == "review.reply" {
+                                    ReviewReplyWaitingRow(action: action, model: model)
+                                } else if action.job.kind == "deal.pr" {
+                                    DealPRWaitingRow(action: action, model: model)
+                                } else if action.job.kind == "deal.email" {
+                                    DealEmailWaitingRow(action: action, model: model)
+                                } else {
+                                    let isApproving = model.isWaitingApproving(action.job.id)
+                                    let isSkipping = model.isWaitingSkipping(action.job.id)
+                                    let isBusy = isApproving || isSkipping
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(alignment: .top) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                LogRow(title: action.title, detail: action.detail)
+                                                if isApproving {
+                                                    HStack(spacing: 6) {
+                                                        ProgressView().controlSize(.small)
+                                                        Text("Running and loading next items…").font(.caption).foregroundStyle(.secondary)
+                                                    }
+                                                } else if isSkipping {
+                                                    HStack(spacing: 6) {
+                                                        ProgressView().controlSize(.small)
+                                                        Text("Skipping…").font(.caption).foregroundStyle(.secondary)
+                                                    }
                                                 }
                                             }
+                                            Button { Task { await model.skip(action.job) } } label: {
+                                                WaitingBusyLabel(title: "Skip", busyTitle: "Skipping…", busy: isSkipping)
+                                            }.buttonStyle(.pill).disabled(isBusy)
+                                            Button { Task { await model.approve(action.job) } } label: {
+                                                WaitingBusyLabel(title: "Approve", busyTitle: "Working…", busy: isApproving)
+                                            }.buttonStyle(.pillProminent).disabled(isBusy)
                                         }
-                                        Button { Task { await model.skip(action.job) } } label: {
-                                            WaitingBusyLabel(title: "Skip", busyTitle: "Skipping…", busy: isSkipping)
-                                        }.buttonStyle(.pill).disabled(isBusy)
-                                        Button { Task { await model.approve(action.job) } } label: {
-                                            WaitingBusyLabel(title: "Approve", busyTitle: "Working…", busy: isApproving)
-                                        }.buttonStyle(.pillProminent).disabled(isBusy)
-                                    }
-                                    if let err = model.jobErrors[action.job.id] {
-                                        WaitingErrorBanner(text: err)
+                                        if let err = model.jobErrors[action.job.id] {
+                                            WaitingErrorBanner(text: err)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-            TwoColumns {
-                VStack(alignment: .leading, spacing: 16) {
-                GlassPanel(title: "Outreach follow-ups", count: outreach.count, symbol: "megaphone.fill", tint: Brand.Category.users) {
-                    if outreach.isEmpty { LogRow(title: "No follow-ups due") }
-                    if expandFollowUps {
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(outreach.enumerated()), id: \.element.id) { i, f in
-                                    if i > 0 { Divider() }
-                                    LogRow(title: f.outlet, detail: f.app,
-                                           trailing: "\(f.late ? "overdue since" : "due") \(Self.shortDate(f.due))",
-                                           trailingTint: f.late ? Brand.caution : Brand.secondaryText)
+            case .outreach:
+                let suggestionCount = Outreach.newCount(Outreach.side().suggestions) { ProjectStore.shared.shows($0) }
+                let liveListedCount = listings.filter {
+                    let s = $0.status.lowercased()
+                    return s.contains("listed") || s.contains("merged") || s.contains("live")
+                }.count
+                KitCard {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 10) {
+                            pulseStat("Overdue", "\(overdue)", tint: overdue > 0 ? Brand.caution : Brand.good)
+                            pulseStat("Suggestions", "\(suggestionCount)", tint: suggestionCount > 0 ? Brand.Category.users : .secondary)
+                            pulseStat("Live listings", "\(liveListedCount)", tint: Brand.Category.money)
+                        }
+                        Spacer()
+                        Button(suggestionCount > 0 ? "Open outreach · \(suggestionCount)" : "Open outreach") { showOutreach = true }
+                            .buttonStyle(.pillProminent)
+                        if let appName = model.snapshots("app.snapshot").first?.app {
+                            Button("Deal directories") { showDeals = true }
+                                .buttonStyle(.pill)
+                                .sheet(isPresented: $showDeals) {
+                                    DealListingsView(
+                                        appName: ComingSoon.shortName(appName),
+                                        appStoreID: nil,
+                                        initialOfferCode: nil,
+                                        initialRedeemURL: nil,
+                                        initialEndDate: nil,
+                                        model: model
+                                    ).buttonStyle(.pill)
+                                }
+                        }
+                    }
+                    if let outreachNote {
+                        Text(outreachNote).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                TwoColumns {
+                    VStack(alignment: .leading, spacing: 16) {
+                    GlassPanel(title: "Outreach follow-ups", count: outreach.count, symbol: "megaphone.fill", tint: Brand.Category.users) {
+                        if outreach.isEmpty { LogRow(title: "No follow-ups due") }
+                        if expandFollowUps {
+                            ScrollView {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(Array(outreach.enumerated()), id: \.element.id) { i, f in
+                                        if i > 0 { Divider() }
+                                        followUpRow(f)
+                                    }
                                 }
                             }
-                        }
-                        .frame(maxHeight: 360)
-                    } else {
-                        ForEach(Array(outreach.prefix(12).enumerated()), id: \.element.id) { i, f in
-                            if i > 0 { Divider() }
-                            LogRow(title: f.outlet, detail: f.app,
-                                   trailing: "\(f.late ? "overdue since" : "due") \(Self.shortDate(f.due))",
-                                   trailingTint: f.late ? Brand.caution : Brand.secondaryText)
-                        }
-                    }
-                    if outreach.count > 12 {
-                        Button(expandFollowUps ? "Show fewer follow-ups" : "And \(outreach.count - 12) more") {
-                            expandFollowUps.toggle()
-                        }
-                        .buttonStyle(.plain)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(expandFollowUps ? "Show fewer follow-ups" : "Show all \(outreach.count) follow-ups")
-                    }
-                    let toLook = Outreach.newCount(Outreach.side().suggestions) { ProjectStore.shared.shows($0) }   // this project's only
-                    Button(toLook > 0 ? "Open outreach · \(toLook) to look at" : "Open outreach") { showOutreach = true }
-                        .buttonStyle(.pill)
-                }
-                .sheetFlow(isPresented: $showOutreach) { AnyView(OutreachSheet(model: model).buttonStyle(.pill)) }
-                GlassPanel(title: "Listings", count: listings.count, symbol: "list.bullet.rectangle", tint: Brand.Category.users) {
-                    if listings.isEmpty { LogRow(title: "No directory listings yet") }
-                    if expandListings {
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(listings.enumerated()), id: \.element.id) { i, row in
-                                    if i > 0 { Divider() }
-                                    ListingRow(item: row) { showListing = row }
-                                }
+                            .frame(maxHeight: 360)
+                        } else {
+                            ForEach(Array(outreach.prefix(12).enumerated()), id: \.element.id) { i, f in
+                                if i > 0 { Divider() }
+                                followUpRow(f)
                             }
                         }
-                        .frame(maxHeight: 360)
-                    } else {
-                        ForEach(Array(listings.prefix(Self.listingsCollapsedLimit).enumerated()), id: \.element.id) { i, row in
+                        if outreach.count > 12 {
+                            Button(expandFollowUps ? "Show fewer follow-ups" : "And \(outreach.count - 12) more") {
+                                expandFollowUps.toggle()
+                            }
+                            .buttonStyle(.plain)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(expandFollowUps ? "Show fewer follow-ups" : "Show all \(outreach.count) follow-ups")
+                        }
+                        Button(suggestionCount > 0 ? "Open outreach · \(suggestionCount) to look at" : "Open outreach") { showOutreach = true }
+                            .buttonStyle(.pill)
+                    }
+                    .sheetFlow(isPresented: $showOutreach) { AnyView(OutreachSheet(model: model).buttonStyle(.pill)) }
+                    GlassPanel(title: "Listings", count: listings.count, symbol: "list.bullet.rectangle", tint: Brand.Category.users) {
+                        if listings.isEmpty { LogRow(title: "No directory listings yet") }
+                        if expandListings {
+                            ScrollView {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(Array(listings.enumerated()), id: \.element.id) { i, row in
+                                        if i > 0 { Divider() }
+                                        ListingRow(item: row) { showListing = row }
+                                    }
+                                }
+                            }
+                            .frame(maxHeight: 360)
+                        } else {
+                            ForEach(Array(listings.prefix(Self.listingsCollapsedLimit).enumerated()), id: \.element.id) { i, row in
+                                if i > 0 { Divider() }
+                                ListingRow(item: row) { showListing = row }
+                            }
+                        }
+                        if listings.count > Self.listingsCollapsedLimit {
+                            Button(expandListings ? "Show fewer listings" : "And \(listings.count - Self.listingsCollapsedLimit) more") {
+                                expandListings.toggle()
+                            }
+                            .buttonStyle(.plain)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(expandListings ? "Show fewer listings" : "Show all \(listings.count) listings")
+                        }
+                    }
+                    .sheet(item: $showListing) { item in ListingDetail(item: item).buttonStyle(.pill) }
+                    }
+                } right: {
+                    GlassPanel(title: "Mail replies", count: mail.count, symbol: "envelope.fill", tint: Brand.Category.web) {
+                        if mail.isEmpty { LogRow(title: "No replies in the last 8 days") }
+                        // When the inbox was last read, so an old reply never looks like the latest news.
+                        if let seen = model.events.filter({ $0.kind == "mail.seen" || $0.kind == "mail.reply" }).map(\.occurredAt).max() {
+                            Text("Mail checked \(Ago.text(millis: seen))")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(mail.prefix(12).enumerated()), id: \.element.id) { i, event in
                             if i > 0 { Divider() }
-                            ListingRow(item: row) { showListing = row }
+                            LogRow(title: event.payload[path: "subject"]?.string ?? "No subject",
+                                   detail: event.app == "Mail" ? "" : event.app ?? "",
+                                   trailing: Ago.text(millis: event.occurredAt))
                         }
                     }
-                    if listings.count > Self.listingsCollapsedLimit {
-                        Button(expandListings ? "Show fewer listings" : "And \(listings.count - Self.listingsCollapsedLimit) more") {
-                            expandListings.toggle()
-                        }
-                        .buttonStyle(.plain)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(expandListings ? "Show fewer listings" : "Show all \(listings.count) listings")
-                    }
-                }
-                .sheet(item: $showListing) { item in ListingDetail(item: item).buttonStyle(.pill) }
-                }
-            } right: {
-                GlassPanel(title: "Mail replies", count: mail.count, symbol: "envelope.fill", tint: Brand.Category.web) {
-                    if mail.isEmpty { LogRow(title: "No replies in the last 8 days") }
-                    // When the inbox was last read, so an old reply never looks like the latest news.
-                    if let seen = model.events.filter({ $0.kind == "mail.seen" || $0.kind == "mail.reply" }).map(\.occurredAt).max() {
-                        Text("Mail checked \(Ago.text(millis: seen))")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    ForEach(Array(mail.prefix(12).enumerated()), id: \.element.id) { i, event in
-                        if i > 0 { Divider() }
-                        LogRow(title: event.payload[path: "subject"]?.string ?? "No subject",
-                               detail: event.app == "Mail" ? "" : event.app ?? "",
-                               trailing: Ago.text(millis: event.occurredAt))
-                    }
-                }
-                // Only when your scripts send plan steps that are still open; Next steps above is the app's own advice.
-                if !steps.isEmpty {
-                    GlassPanel(title: "Planned steps", count: steps.count, symbol: "list.bullet.clipboard.fill", tint: Brand.Category.money) {
-                        ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                            if i > 0 { Divider() }
-                            LogRow(title: step.title, detail: step.detail)
+                    // Only when your scripts send plan steps that are still open; Next steps above is the app's own advice.
+                    if !steps.isEmpty {
+                        GlassPanel(title: "Planned steps", count: steps.count, symbol: "list.bullet.clipboard.fill", tint: Brand.Category.money) {
+                            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                                if i > 0 { Divider() }
+                                LogRow(title: step.title, detail: step.detail)
+                            }
                         }
                     }
                 }
+            case .activity:
+                if ProjectStore.shared.selected.map({ $0.kind == .apps }) ?? true { WorldCard(model: model) }
+                CustomSections(model: model, page: "inbox")
+                let auditSteps = ProjectStore.shared.scopedAudit(model.audit)
+                if !auditSteps.isEmpty { ActivityPage(entries: auditSteps) }
             }
         }
+        .animation(.snappy(duration: 0.22), value: tab)
+    }
+
+    private func pulseStat(_ label: String, _ value: String, tint: Color) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(tint)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(.quaternary.opacity(0.45), in: Capsule())
+    }
+
+    @ViewBuilder
+    private func followUpRow(_ f: FollowUp) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            LogRow(title: f.outlet, detail: f.app,
+                   trailing: "\(f.late ? "overdue since" : "due") \(Self.shortDate(f.due))",
+                   trailingTint: f.late ? Brand.caution : Brand.secondaryText)
+            if f.late, Outreach.file != nil {
+                Button {
+                    Task { await draftFollowUp(f) }
+                } label: {
+                    if draftingFollowUp == f.id {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Text("Draft")
+                    }
+                }
+                .buttonStyle(.pill)
+                .disabled(draftingFollowUp != nil)
+                .help("Prepare a follow-up draft in Needs OK")
+            }
+        }
+    }
+
+    private func draftFollowUp(_ f: FollowUp) async {
+        guard let store = model.liveStore,
+              let item = Outreach.items().first(where: { $0.open && $0.outlet.caseInsensitiveCompare(f.outlet) == .orderedSame }) else {
+            outreachNote = "Open Outreach to draft for \(f.outlet)."
+            return
+        }
+        draftingFollowUp = f.id
+        defer { draftingFollowUp = nil }
+        var reserved = Outreach.reservedOfferCodes(in: model.waiting)
+        let res = await Outreach.queueDraft(
+            item: item,
+            kind: "follow-up",
+            events: model.events,
+            versions: PlanFreshness.liveVersions(model.events),
+            reservedCodes: &reserved,
+            model: model,
+            store: store
+        )
+        outreachNote = res.queued ? "Queued follow-up draft for \(item.outlet) in Needs OK." : (res.reason ?? "Could not queue draft.")
+        if res.queued { await model.refresh() }
     }
 
     /// Plan steps, with steps that say the same thing (e.g. one plan filed under two pages) shown once.

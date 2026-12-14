@@ -179,7 +179,6 @@ struct XUnfollowsView: View {
     @State private var note: String?
     @State private var adding = ""
     @State private var starting = false
-    private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
     private var settings: XUnfollowPlan.Settings { XUnfollowPlan.settings(routine?.params) }
     private var on: Bool { routine?.off != true }
@@ -230,7 +229,8 @@ struct XUnfollowsView: View {
         .padding(22)
         .frame(minWidth: 680, idealWidth: 720, minHeight: 560)
         .onAppear { reload() }
-        .onReceive(tick) { _ in reload() }
+        .onChange(of: Routines.shared.isRunning(routineID)) { _, _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reload() }
         .sheet(isPresented: $starting) { XUnfollowStartSheet(routineID: routineID) { reload() } }
     }
 

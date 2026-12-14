@@ -69,9 +69,16 @@ struct SystemStatus {
         return e.action == "plugin.poll_failed" && (e.detail[path: "error"]?.string ?? "").contains("changed on disk")
     }
 
+    nonisolated static func latestBackup(in backups: URL) -> Date? {
+        let files = (try? FileManager.default.contentsOfDirectory(at: backups, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { $0.lastPathComponent.hasPrefix("hmunmawi-") }
+            .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
+    }
+
     static func make(audit: [AuditEntry], addOns: [AddOnRow], backups: URL, covered: Set<String> = [],
                      launchedAt: Millis = SystemStatus.launchedAt,
-                     disconnected marked: Set<String> = DisconnectedConnections.all()) -> SystemStatus {
+                     disconnected marked: Set<String> = DisconnectedConnections.all(),
+                     lastBackup: Date?? = nil) -> SystemStatus {
         let now = Date.now
         let hourAgo = Millis((now.timeIntervalSince1970 - 3600) * 1000)
         let dayAgo = Millis((now.timeIntervalSince1970 - 86_400) * 1000)
@@ -109,9 +116,7 @@ struct SystemStatus {
         status.heals = grouped.values.map { g in
             Heal(id: g.heal.id, at: g.heal.at, text: g.count > 1 ? "\(g.heal.text) (×\(g.count))" : g.heal.text)
         }.sorted { $0.at > $1.at }
-        let files = (try? FileManager.default.contentsOfDirectory(at: backups, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        status.lastBackup = files.filter { $0.lastPathComponent.hasPrefix("hmunmawi-") }
-            .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
+        status.lastBackup = lastBackup ?? Self.latestBackup(in: backups)
 
         // "Recovering" only while something is still being fixed: a restart or a failed start in the last hour.
         // A fix that finished (backup saved, disk freed, caught up) leaves the app Healthy.
@@ -167,15 +172,13 @@ struct StatusPill: View {
     }
 
     private var statusLine: some View {
-            HStack(spacing: 6) {
+            let _ = MinuteClock.shared.minute
+            return HStack(spacing: 6) {
                 Circle().fill(truth.color).frame(width: 8, height: 8)
-                    .ripple(truth.color, trigger: truth.headline, breathes: truth.dot == .good)
+                    .ripple(truth.color, trigger: truth.headline, breathes: truth.dot != .good && truth.dot != .idle)
                 Text(truth.headline).fontWeight(.medium)
                 if let check = status.lastCheck {
-                    // Re-drawn every 15 seconds so "checked … ago" stays true.
-                    TimelineView(.periodic(from: .now, by: 15)) { context in
-                        Text("· checked \(Self.ago(check, now: context.date))").foregroundStyle(.secondary).monospacedDigit()
-                    }
+                    Text("· checked \(Self.ago(check, now: .now))").foregroundStyle(.secondary).monospacedDigit()
                 }
             }
     }

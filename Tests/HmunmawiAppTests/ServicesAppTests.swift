@@ -34,6 +34,15 @@ import Testing
         #expect(AgentSetting.keepAwake.validate("Always") == "always" && AgentSetting.keepAwake.validate("sometimes") == nil)
         #expect(AgentSetting.keepAwake.action == .jobs)
     }
+
+    @MainActor @Test func progressModelsAndRunningStateWork() {
+        let cp = AppModel.CheckProgress(completed: 2, total: 5, currentName: "App Store Connect")
+        #expect(cp.completed == 2 && cp.total == 5 && cp.currentName == "App Store Connect")
+        let bp = AppModel.BatchProgress(completed: 1, total: 3)
+        #expect(bp.completed == 1 && bp.total == 3)
+        #expect(!Routines.shared.isRunning("nonexistent-routine-id"))
+        #expect(Routines.shared.hasEnabledMacRoutines([]) == false)
+    }
 }
 
 @Suite struct NewRoutineKindsTests {
@@ -122,5 +131,24 @@ import Testing
                                                   willPerformHTTPRedirection: HTTPURLResponse(url: URL(string: "https://example.com/")!, statusCode: 302, httpVersion: nil, headerFields: nil)!,
                                                   newRequest: req)
         #expect(ok?.url?.host == "www.example.com")
+    }
+}
+
+@Suite struct UsageSourceHideTests {
+    @Test func sourceLabelsAndClaudeTagging() {
+        #expect(UsageWatch.sourceLabel("grok.local") == "Grok Bot")
+        #expect(UsageWatch.sourceLabel("claude.local") == "Claude usage files")
+        #expect(UsageWatch.sourceLabel("bot.files") == "Bot usage files")
+        #expect(UsageWatch.sourceLabel("anthropic.api") == "Claude API")
+        #expect(UsageWatch.sourceLabel("custom.source") == "custom.source")
+
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let reading = UsageWatch.reading(
+            fromClaudeFile: ["used": 42.0, "updated": now.timeIntervalSince1970],
+            account: "team",
+            now: now
+        )
+        #expect(reading.sourceKey == "claude.local")
+        #expect(reading.usedPercent == 42.0)
     }
 }

@@ -867,6 +867,7 @@ enum SupportLinks {
 
 private struct AboutPane: View {
     @Environment(\.openWindow) private var openWindow
+    @State private var showReleaseNotes = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -891,6 +892,10 @@ private struct AboutPane: View {
             HStack(spacing: 10) {
                 Button("Watch the Story") { openWindow(id: "about") }
                     .buttonStyle(.pillProminent)
+                Button { showReleaseNotes = true } label: {
+                    Label("Release Notes", systemImage: "sparkles")
+                }
+                .buttonStyle(.pill)
                 if let sponsorURL = SupportLinks.sponsorURL {
                     Link(destination: sponsorURL) {
                         Label("Sponsor on GitHub", systemImage: "heart")
@@ -903,6 +908,9 @@ private struct AboutPane: View {
             WallOfAppsBox().frame(maxWidth: 460).padding(.top, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: $showReleaseNotes) {
+            WhatsNewHistorySheet()
+        }
     }
 }
 

@@ -23,18 +23,48 @@ final class UsageWatch {
         let source: String         // "Grok Bot's file", "your usage files", "your bot", "Hmunmawi"
         let read: Date?
         let problem: String?
+        var sourceKey: String? = nil
         var id: String { service + (detail ?? "") }
     }
 
     private(set) var readings: [Reading] = []
     private(set) var lastRefresh: Date?
     private(set) var refreshing = false
+    private(set) var hiddenSources: Set<String> = Set(UserDefaults.standard.stringArray(forKey: UsageWatch.offKey) ?? [])
     nonisolated static let botFolder = URL.hmSupport.appending(path: "usage")
     static let offKey = "HMUsageSourcesOff"      // sources you switched off, e.g. ["grok.local"]
 
     var off: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: Self.offKey) ?? []) }
-        set { UserDefaults.standard.set(Array(newValue), forKey: Self.offKey) }
+        set {
+            UserDefaults.standard.set(Array(newValue), forKey: Self.offKey)
+            hiddenSources = newValue
+        }
+    }
+
+    func hideSource(_ key: String) async {
+        var next = off
+        next.insert(key)
+        off = next
+        readings.removeAll { $0.sourceKey == key }
+        await refresh()
+    }
+
+    func showSource(_ key: String) async {
+        var next = off
+        next.remove(key)
+        off = next
+        await refresh()
+    }
+
+    nonisolated static func sourceLabel(_ key: String) -> String {
+        switch key {
+        case "grok.local": return "Grok Bot"
+        case "claude.local": return "Claude usage files"
+        case "bot.files": return "Bot usage files"
+        case "anthropic.api": return "Claude API"
+        default: return key
+        }
     }
 
     func refresh() async {
@@ -61,10 +91,10 @@ final class UsageWatch {
             let resets = utc.dateInterval(of: .month, for: .now)?.end
             if let b = c.monthBreakdown {
                 out.insert(Reading(service: "Claude API", detail: String(format: "$%.2f spent this month", b.total), usedPercent: nil,
-                                   resets: resets, source: "Anthropic API", read: c.paidRead, problem: nil), at: 0)
+                                   resets: resets, source: "Anthropic API", read: c.paidRead, problem: nil, sourceKey: "anthropic.api"), at: 0)
             } else {
                 out.insert(Reading(service: "Claude API", detail: "this month", usedPercent: nil, resets: nil, source: "Anthropic API", read: nil,
-                                   problem: "Not read yet: Anthropic is busy (too many requests); trying again within 30 minutes."), at: 0)
+                                   problem: "Not read yet: Anthropic is busy (too many requests); trying again within 30 minutes.", sourceKey: "anthropic.api"), at: 0)
             }
         }
         let ai = AISettings.shared
@@ -103,7 +133,7 @@ final class UsageWatch {
                   let root = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let list = root["services"] as? [[String: Any]] else {
                 out.append(Reading(service: f.deletingPathExtension().lastPathComponent, detail: nil, usedPercent: nil, resets: nil,
-                                   source: "your bot", read: nil, problem: "File isn't in the usage format (see AGENTS.md)"))
+                                   source: "your bot", read: nil, problem: "File isn't in the usage format (see AGENTS.md)", sourceKey: "bot.files"))
                 continue
             }
             for s in list.prefix(50) {
@@ -111,7 +141,7 @@ final class UsageWatch {
                 out.append(Reading(service: name, detail: (s["plan"] as? String).map { String($0.prefix(60)) },
                                    usedPercent: (s["used_percent"] as? Double).map { min(max($0, 0), 100) },
                                    resets: (s["resets"] as? String).flatMap { try? Date($0, strategy: .iso8601) },
-                                   source: "your bot", read: (s["updated"] as? String).flatMap { try? Date($0, strategy: .iso8601) }, problem: nil))
+                                   source: "your bot", read: (s["updated"] as? String).flatMap { try? Date($0, strategy: .iso8601) }, problem: nil, sourceKey: "bot.files"))
             }
         }
         return out
@@ -128,11 +158,11 @@ final class UsageWatch {
                   let reading = (root["value"] as? [String: Any])?["reading"] as? [String: Any],
                   let usage = reading["usage"] as? [String: Any], let used = usage["percentUsed"] as? Double else {
                 return [Reading(service: "Grok Bot", detail: nil, usedPercent: nil, resets: nil, source: "Grok Bot's file", read: nil,
-                                problem: "Couldn't read Grok Bot's usage file; it may have changed format")]
+                                problem: "Couldn't read Grok Bot's usage file; it may have changed format", sourceKey: "grok.local")]
             }
             return [Reading(service: "Grok Bot", detail: usage["unifiedPlanName"] as? String, usedPercent: used,
                             resets: (usage["nextResetMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
-                            source: "Grok Bot's file", read: (reading["readAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }, problem: nil)]
+                            source: "Grok Bot's file", read: (reading["readAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }, problem: nil, sourceKey: "grok.local")]
         }
         return []
     }
@@ -150,7 +180,7 @@ final class UsageWatch {
             let account = f.deletingPathExtension().lastPathComponent
             guard let d = try? Data(contentsOf: f), let root = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
                 return Reading(service: "Claude", detail: account.capitalized, usedPercent: nil, resets: nil,
-                               source: "your usage files", read: nil, problem: "Couldn't read this account's usage file")
+                               source: "your usage files", read: nil, problem: "Couldn't read this account's usage file", sourceKey: "claude.local")
             }
             return reading(fromClaudeFile: root, account: account)
         }
@@ -256,7 +286,7 @@ final class UsageWatch {
         return Reading(service: "Claude", detail: label,
                        usedPercent: best?.used ?? used,
                        resets: best?.resets,
-                       source: "your usage files", read: updated, problem: nil)
+                       source: "your usage files", read: updated, problem: nil, sourceKey: "claude.local")
     }
 
     nonisolated static func epoch(_ raw: Any?) -> Date? {
@@ -290,18 +320,18 @@ struct UsageCard: View {
             }
         }.frame(maxWidth: .infinity)
             .task {
-                // Fresh on open, then every 5 minutes while the page is open (each source keeps its own clock too).
+                // Fresh on open, then every minute while Today is open so AI limit updates show promptly.
                 while !Task.isCancelled {
                     await watch.refresh()
                     await Credits.shared.refreshLive()
                     await AIAccounts.shared.refreshAll()
-                    try? await Task.sleep(for: .seconds(300))
+                    try? await Task.sleep(for: .seconds(60))
                 }
             }
     }
 
     @ViewBuilder private var content: some View {
-        if !watch.readings.isEmpty {
+        if !watch.readings.isEmpty || !watch.hiddenSources.isEmpty {
             KitCard {
                 // Credits count too: a hot active/monthly credit counts, while spent one-off grants don't stay red forever.
                 let hot = watch.readings.filter { ($0.usedPercent ?? 0) >= 80 }.map(\.id)
@@ -313,7 +343,13 @@ struct UsageCard: View {
                     CardHeader(symbol: "gauge.with.dots.needle.67percent", title: "AI & subscriptions", tint: Brand.Category.users,
                                caption: (hot.isEmpty ? Quips.pick(["Plenty of fuel in every tank.", "All meters chilling below 80%."])
                                    : "\(hot.count) running hot") + (watch.lastRefresh.map { " · checked \(Ago.text($0))" } ?? ""))
-                    Button { Task { await watch.refresh() } } label: {
+                    Button {
+                        Task {
+                            await watch.refresh()
+                            await Credits.shared.refreshLive(force: true)
+                            await AIAccounts.shared.refreshAll()
+                        }
+                    } label: {
                         Image(systemName: "arrow.clockwise").symbolEffect(.rotate, isActive: watch.refreshing)
                     }
                     .buttonStyle(.borderless).help("Check usage now").disabled(watch.refreshing)
@@ -327,30 +363,84 @@ struct UsageCard: View {
                 // A reset only just passed (a fresh reading usually lands within minutes): not "old" yet.
                 let stale = { (r: UsageWatch.Reading) -> Bool in r.resets.map { $0 < .now.addingTimeInterval(-30 * 60) } ?? false }
                 ForEach(watch.readings.filter { r in !gone.contains { $0.id == r.id } }) { r in
-                    HStack(spacing: 12) {
-                        ServiceIcon(service: r.service)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text([r.service, r.detail].compactMap { $0 }.joined(separator: " · "))
-                            Text(r.problem ?? (stale(r)
-                                ? "Old reading: it was due to reset \(Ago.text(r.resets!)); waiting for a fresh one from \(r.source)"
-                                : [r.resets.map { "resets \(Ago.text($0))" },
-                                                "from \(r.source)" + (r.read.map { ", \(Ago.text($0))" } ?? "")]
-                                               .compactMap { $0 }.joined(separator: " · ")
-                                    + ((r.usedPercent ?? 0) >= 100 ? " · at its limit: jobs that use it wait for the reset" : "")))
-                                .font(.caption).foregroundStyle(r.problem == nil && !stale(r) ? Color.secondary : Brand.caution).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                        if let p = r.usedPercent, !stale(r) {
-                            let tint = MeterTint.of(p)
-                            ProgressView(value: p, total: 100).tint(tint).frame(width: 140)
-                            Text("\(Int(p.rounded()))%").font(.callout.bold().monospacedDigit()).liveNumber(Int(p.rounded())).foregroundStyle(Kit.vibrant(tint)).frame(width: 46, alignment: .trailing)
-                        }
+                    UsageReadingRow(reading: r, isStale: stale(r)) { key in
+                        Task { await watch.hideSource(key) }
                     }
                 }
                 if !quiet.isEmpty {
                     Text("Gone quiet: " + quiet.map { [$0.service, $0.detail].compactMap { $0 }.joined(separator: " · ") }.joined(separator: ", ")
                          + ". No fresh reading since its reset; plan ended? It pops back the moment a new one arrives.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if !watch.hiddenSources.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "eye.slash")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("Hidden:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(watch.hiddenSources.sorted(), id: \.self) { key in
+                            Button("Show \(UsageWatch.sourceLabel(key))") {
+                                Task { await watch.showSource(key) }
+                            }
+                            .buttonStyle(.pill)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            }
+        }
+    }
+}
+
+private struct UsageReadingRow: View {
+    let reading: UsageWatch.Reading
+    let isStale: Bool
+    let onHide: (String) -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ServiceIcon(service: reading.service)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text([reading.service, reading.detail].compactMap { $0 }.joined(separator: " · "))
+                    if let key = reading.sourceKey {
+                        Button {
+                            onHide(key)
+                        } label: {
+                            Image(systemName: "eye.slash")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .opacity(hovered ? 0.85 : 0)
+                        .help("Hide \(UsageWatch.sourceLabel(key)) (e.g. if plan ended)")
+                        .accessibilityLabel("Hide \(UsageWatch.sourceLabel(key))")
+                    }
+                }
+                Text(reading.problem ?? (isStale
+                    ? "Old reading: it was due to reset \(Ago.text(reading.resets!)); waiting for a fresh one from \(reading.source)"
+                    : [reading.resets.map { "resets \(Ago.text($0))" },
+                                    "from \(reading.source)" + (reading.read.map { ", \(Ago.text($0))" } ?? "")]
+                                   .compactMap { $0 }.joined(separator: " · ")
+                        + ((reading.usedPercent ?? 0) >= 100 ? " · at its limit: jobs that use it wait for the reset" : "")))
+                    .font(.caption).foregroundStyle(reading.problem == nil && !isStale ? Color.secondary : Brand.caution).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if let p = reading.usedPercent, !isStale {
+                let tint = MeterTint.of(p)
+                ProgressView(value: p, total: 100).tint(tint).frame(width: 140)
+                Text("\(Int(p.rounded()))%").font(.callout.bold().monospacedDigit()).liveNumber(Int(p.rounded())).foregroundStyle(Kit.vibrant(tint)).frame(width: 46, alignment: .trailing)
+            }
+        }
+        .onHover { hovered = $0 }
+        .contextMenu {
+            if let key = reading.sourceKey {
+                Button("Hide \(UsageWatch.sourceLabel(key))", systemImage: "eye.slash") {
+                    onHide(key)
                 }
             }
         }
@@ -479,11 +569,11 @@ final class Credits {
     var spendPending: Bool { hasAdminKey == true && monthBreakdown == nil }
     /// Spend since each credit started, from Anthropic's cost report (whole UTC days). Called by the app every
     /// 30 minutes (and when the Costs card opens), once at a time.
-    func refreshLive() async {
+    func refreshLive(force: Bool = false) async {
         guard !refreshingLive else { return }
         // The cost report changes once a day (whole UTC days): reading it more than every 30 minutes only uses up
-        // the admin key's rate limit, which other tools on the same key share.
-        if let last = lastAttempt, Date.now.timeIntervalSince(last) < 1800 { return }
+        // the admin key's rate limit, which other tools on the same key share (bypassed on explicit manual refresh).
+        if !force, let last = lastAttempt, Date.now.timeIntervalSince(last) < 1800 { return }
         refreshingLive = true; defer { refreshingLive = false }
         lastAttempt = .now
         guard let key = (try? KeychainSecretStore().secret(plugin: "usage", name: "anthropic-admin")) ?? nil, !key.isEmpty else { hasAdminKey = false; return }

@@ -254,7 +254,7 @@ struct HmunmawiApp: App {
         .defaultSize(width: 980, height: 620)
         .restorationBehavior(.disabled)
         .commands {
-            CommandGroup(replacing: .appInfo) { AboutMenuItem(); CheckForUpdatesItem() }
+            CommandGroup(replacing: .appInfo) { AboutMenuItem(); ReleaseNotesMenuItem(); CheckForUpdatesItem() }
             CommandGroup(replacing: .appSettings) { SettingsMenuItem() }
             CommandGroup(after: .toolbar) { ReplayLastMomentItem(model: model) }
         }
@@ -272,6 +272,15 @@ struct HmunmawiApp: App {
 private struct AboutMenuItem: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View { Button("About Hmunmawi") { openWindow(id: "about") } }
+}
+
+private struct ReleaseNotesMenuItem: View {
+    var body: some View {
+        Button("Release Notes…") {
+            WindowOpener.show(page: nil)
+            WhatsNewState.shared.showingHistory = true
+        }
+    }
 }
 
 

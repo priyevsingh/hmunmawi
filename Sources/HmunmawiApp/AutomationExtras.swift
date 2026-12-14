@@ -6,6 +6,7 @@ import SwiftUI
 /// at a glance; the details sit one click deeper, so nothing from the map is left out.
 struct AutomationExtras: View {
     let model: AppModel
+    var isActiveTab: Bool = true
 
     struct Item: Identifiable, Hashable {
         let id: String
@@ -49,13 +50,14 @@ struct AutomationExtras: View {
         let failures = notes.file.failures.map { Failure(id: $0.id, failure: $0.failure, happens: $0.happens, result: $0.result) }
         VStack(alignment: .leading, spacing: 26) {
             ThisWeek(items: weekly) { lists = JobLists.read() }
-            LeftoverTabsCard()
+            LeftoverTabsCard(isActiveTab: isActiveTab)
             ExpiryCard(model: model)
             if !always.isEmpty || !safety.isEmpty || !failures.isEmpty {
                 AlwaysOn(items: always, safety: safety, failures: failures, model: model)
             }
         }
-        .task {
+        .task(id: isActiveTab) {
+            guard isActiveTab else { return }
             // Re-read the Mac's jobs while this page is open (cheap: one launchctl call a minute).
             while !Task.isCancelled {
                 await mac.refresh()

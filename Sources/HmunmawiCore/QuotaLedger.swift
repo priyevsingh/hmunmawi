@@ -148,7 +148,16 @@ public final class QuotaLedger: @unchecked Sendable {
             var times = (calls[host] ?? []).filter { now.timeIntervalSince($0) < 3600 }
             times.append(now); calls[host] = times
             var r = latest[host] ?? QuotaReading(host: host, limit: nil, remaining: nil, window: nil, resetsAt: nil, callsLastHour: 0, lastTooMany: nil, seen: now)
-            if let p = parsed { r.limit = p.limit ?? r.limit; r.remaining = p.remaining; r.window = p.window ?? r.window; r.resetsAt = p.resetsAt ?? r.resetsAt }
+            if let p = parsed {
+                r.limit = p.limit ?? r.limit
+                r.remaining = p.remaining
+                r.window = p.window ?? r.window
+                if let reset = p.resetsAt {
+                    r.resetsAt = reset
+                } else if let existing = r.resetsAt, existing <= now {
+                    r.resetsAt = nil
+                }
+            }
             if status == 429 {
                 r.lastTooMany = now
                 if let again = QuotaHeaders.retryAfter(lower["retry-after"], now: now) { r.resetsAt = again }
@@ -182,6 +191,9 @@ public final class QuotaLedger: @unchecked Sendable {
         lock.withLock {
             latest.values.compactMap { r -> QuotaReading? in
                 var r = r
+                if let existing = r.resetsAt, existing <= now, r.seen > existing {
+                    r.resetsAt = nil
+                }
                 r.callsLastHour = (calls[r.host] ?? []).filter { now.timeIntervalSince($0) < 3600 }.count
                 let recent429 = r.lastTooMany.map { now.timeIntervalSince($0) < 86_400 } ?? false
                 return r.limit != nil || r.remaining != nil || r.note != nil || recent429 ? r : nil
