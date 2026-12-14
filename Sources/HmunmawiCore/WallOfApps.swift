@@ -32,6 +32,37 @@ public enum WallOfApps {
     /// The public lookup address (Apple's iTunes Search API, no key needed).
     public static func lookupURL(_ id: String) -> URL? { URL(string: "https://itunes.apple.com/lookup?id=\(id)") }
 
+    /// Batch lookup URL for up to 150 numeric App Store IDs (to keep live icons current).
+    public static func lookupURL(ids: [String]) -> URL? {
+        let valid = ids.compactMap { appID($0) }.prefix(150)
+        guard !valid.isEmpty else { return nil }
+        return URL(string: "https://itunes.apple.com/lookup?id=\(valid.joined(separator: ","))")
+    }
+
+    /// Maps `trackId` -> current live icon URL (`artworkUrl512` or `artworkUrl100`) from an iTunes lookup payload.
+    public static func liveIcons(fromLookup data: Data) -> [String: String] {
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = j["results"] as? [[String: Any]] else { return [:] }
+        var out: [String: String] = [:]
+        for r in results {
+            guard let id = (r["trackId"] as? Int).map(String.init) ?? (r["trackId"] as? String),
+                  let icon = (r["artworkUrl512"] ?? r["artworkUrl100"]) as? String,
+                  icon.hasPrefix("https://") else { continue }
+            out[id] = icon
+        }
+        return out
+    }
+
+    /// Returns entries with their `icon` updated from `icons` wherever a live App Store icon URL is available.
+    public static func applyingLiveIcons(_ wall: [Entry], icons: [String: String]) -> [Entry] {
+        wall.map { entry in
+            guard let id = entry.appID, let live = icons[id], !live.isEmpty else { return entry }
+            var copy = entry
+            copy.icon = live
+            return copy
+        }
+    }
+
     /// The entry from Apple's lookup answer: name, store link and 512 px icon. nil when the app isn't found.
     public static func entry(fromLookup data: Data) -> Entry? {
         guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

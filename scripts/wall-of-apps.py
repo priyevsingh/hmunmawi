@@ -83,12 +83,12 @@ def check(root):
     return 1 if problems else 0
 
 
-def fetch_icon(root, e):
-    """Saves the icon once as docs/wall/icons/<id>.png (128 px), so the mosaic never depends on Apple's URL later."""
+def fetch_icon(root, e, force=False):
+    """Saves the icon as docs/wall/icons/<id>.png (128 px), refreshing when Apple's URL changes or force=True."""
     from PIL import Image
     i = app_id(e)
     dest = root / "docs/wall/icons" / f"{i}.png"
-    if dest.exists():
+    if dest.exists() and not force:
         return dest
     url = re.sub(r"/\d+x\d+bb\.(jpg|png)$", "/256x256bb.png", e["icon"])
     with urllib.request.urlopen(url, timeout=30) as r:
@@ -98,8 +98,9 @@ def fetch_icon(root, e):
     return dest
 
 
-def mosaic(root, apps):
+def mosaic(root, apps, refresh_ids=None):
     from PIL import Image, ImageDraw, ImageFont
+    refresh_ids = refresh_ids or set()
     shown = apps[:MAX_TILES]
     more = len(apps) - len(shown)
     if more > 0:
@@ -114,7 +115,8 @@ def mosaic(root, apps):
     mask = Image.new("L", (t, t), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, t - 1, t - 1), rad, fill=255)
     for k, e in enumerate(shown):
-        icon = Image.open(fetch_icon(root, e)).convert("RGBA").resize((t, t))
+        icon_path = fetch_icon(root, e, force=(app_id(e) in refresh_ids))
+        icon = Image.open(icon_path).convert("RGBA").resize((t, t))
         x, y = (k % cols) * (t + g), (k // cols) * (t + g)
         canvas.paste(icon, (x, y), mask)
     if more > 0:
@@ -140,12 +142,43 @@ def mosaic(root, apps):
     return out
 
 
-def build(root):
+def sync_live_icons(root, force_all=False):
+    """Refresh docs/wall-of-apps.json icon URLs from Apple's live lookup and return ids whose PNG must re-download."""
+    apps = load(root)
+    ids = [app_id(e) for e in apps if app_id(e)]
+    if not ids:
+        return set()
+    found = lookup(sorted(set(ids)))
+    changed = False
+    refresh_ids = set()
+    for e in apps:
+        i = app_id(e)
+        res = found.get(i) if i else None
+        if not res:
+            continue
+        live_icon = res.get("artworkUrl512") or res.get("artworkUrl100")
+        if isinstance(live_icon, str) and live_icon.startswith("https://") and live_icon != e.get("icon"):
+            e["icon"] = live_icon
+            changed = True
+            refresh_ids.add(i)
+        elif force_all and i:
+            refresh_ids.add(i)
+    if changed:
+        (root / "docs/wall-of-apps.json").write_text(json.dumps(apps, indent=2) + "\n")
+    return refresh_ids
+
+
+def build(root, refresh_icons=False):
+    refresh_ids = sync_live_icons(root, force_all=refresh_icons) if refresh_icons else sync_live_icons(root, force_all=False)
     apps = sorted(load(root), key=lambda e: (e.get("added") or "", ), reverse=True)
     esc = html.escape
     n = len(apps)
     if apps:
-        mosaic(root, apps)
+        for e in apps:
+            i = app_id(e)
+            if i in refresh_ids:
+                fetch_icon(root, e, force=True)
+        mosaic(root, apps, refresh_ids=refresh_ids)
         block = (f'<p align="center"><a href="docs/WALL-OF-APPS.md"><img src="docs/wall/mosaic.png" '
                  f'alt="Icons of {n} apps on the Wall of Apps" width="{min(COLUMNS, n) * (TILE + GAP)}"></a></p>\n\n'
                  f'<p align="center"><b>{n} app{"s" if n != 1 else ""}</b> shipped by developers who use Hmunmawi · '
@@ -182,6 +215,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--build", action="store_true")
+    ap.add_argument("--refresh-icons", action="store_true")
     ap.add_argument("--since")
     ap.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parent.parent))
     a = ap.parse_args()
@@ -190,7 +224,7 @@ if __name__ == "__main__":
         sys.exit(since(root, a.since))
     code = check(root) if a.check else 0
     if a.build and code == 0:
-        code = build(root)
+        code = build(root, refresh_icons=a.refresh_icons)
     if not (a.check or a.build):
-        code = build(root)      # the old default: rebuild
+        code = build(root, refresh_icons=a.refresh_icons)      # the old default: rebuild
     sys.exit(code)

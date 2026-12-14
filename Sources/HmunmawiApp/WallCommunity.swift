@@ -76,9 +76,32 @@ final class WallCommunity {
             status = code == 404 ? "The wall isn't public yet." : "GitHub answered \(code); showing the last copy."
             return
         }
+        let liveIcons = await fetchLiveIcons(for: list)
+        let updated = WallOfApps.applyingLiveIcons(list, icons: liveIcons)
+        let encoded = WallOfApps.encode(updated)
         try? FileManager.default.createDirectory(at: Self.cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? d.write(to: Self.cacheURL)
-        ingest(list)
+        try? encoded.write(to: Self.cacheURL)
+        ingest(updated)
+    }
+
+    /// Best-effort refresh of App Store artwork URLs from Apple's public lookup API so updated app icons appear dynamically.
+    private func fetchLiveIcons(for list: [WallOfApps.Entry]) async -> [String: String] {
+        let ids = Array(Set(list.compactMap(\.appID))).sorted()
+        guard !ids.isEmpty else { return [:] }
+        var out: [String: String] = [:]
+        var i = 0
+        while i < ids.count {
+            let chunk = Array(ids[i..<min(i + 150, ids.count)])
+            i += 150
+            guard let url = WallOfApps.lookupURL(ids: chunk) else { continue }
+            let req = URLRequest(url: url, timeoutInterval: 15)
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  (resp as? HTTPURLResponse)?.statusCode == 200 else { continue }
+            for (k, v) in WallOfApps.liveIcons(fromLookup: data) {
+                out[k] = v
+            }
+        }
+        return out
     }
 
     /// Takes in a freshly read list (also used by tests).
