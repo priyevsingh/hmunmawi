@@ -92,7 +92,7 @@ struct SystemStatus {
         // back as "isn't working" three hours after it was disconnected).
         let disconnected = marked.union(audit.filter { $0.action == "plugin.keys_removed" }
             .compactMap { $0.subject?.replacingOccurrences(of: "plugin:", with: "") })
-        status.connections = addOns.filter { $0.approved && !(disconnected.contains($0.id) && !$0.missing.isEmpty) }.map { row in
+        status.connections = addOns.filter { $0.approved && !marked.contains($0.id) && !(disconnected.contains($0.id) && !$0.missing.isEmpty) }.map { row in
             // "Changed on disk" from before this launch was the previous copy of the app seeing an update or rebuild;
             // this launch trusts the new files, so it isn't a broken connection (it kept the dot red up to 10 minutes).
             let mine = audit.filter { $0.actor == row.id && !(Self.staleUpdateFailure($0, launchedAt: launchedAt)) }
