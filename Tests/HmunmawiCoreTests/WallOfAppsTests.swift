@@ -30,4 +30,20 @@ import Testing
         #expect(WallOfApps.merged(wall, adding: e, today: "2026-11-15").filter { $0.appID == "123456789" }.count == 1)
         #expect(WallOfApps.shareText(e).contains("Pocket Garden"))
     }
+
+    @Test func batchLiveIconLookupAndApply() {
+        let u = WallOfApps.lookupURL(ids: ["123456789", "https://apps.apple.com/us/app/x/id987654321", "bad"])
+        #expect(u?.absoluteString == "https://itunes.apple.com/lookup?id=123456789,987654321")
+        #expect(WallOfApps.lookupURL(ids: ["bad"]) == nil)
+
+        let data = Data(#"{"resultCount":1,"results":[{"trackId":123456789,"artworkUrl512":"https://is1-ssl.mzstatic.com/new/512x512bb.jpg"}]}"#.utf8)
+        let icons = WallOfApps.liveIcons(fromLookup: data)
+        #expect(icons["123456789"] == "https://is1-ssl.mzstatic.com/new/512x512bb.jpg")
+
+        let stale = WallOfApps.Entry(app: "Pocket Garden", link: "https://apps.apple.com/us/app/pocket-garden/id123456789", icon: "https://old", id: "123456789")
+        let other = WallOfApps.Entry(app: "Other", link: "https://apps.apple.com/us/app/other/id999999999", icon: "https://keep", id: "999999999")
+        let updated = WallOfApps.applyingLiveIcons([stale, other], icons: icons)
+        #expect(updated[0].icon == "https://is1-ssl.mzstatic.com/new/512x512bb.jpg")
+        #expect(updated[1].icon == "https://keep")
+    }
 }
