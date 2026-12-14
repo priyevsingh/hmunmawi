@@ -63,6 +63,10 @@ final class UsageWatch {
         case "claude.local": return "Claude usage files"
         case "bot.files": return "Bot usage files"
         case "anthropic.api": return "Claude API"
+        case "ai.openai": return "OpenAI API"
+        case "ai.xai": return "xAI API"
+        case "ai.openrouter": return "OpenRouter API"
+        case "ai.deepseek": return "DeepSeek API"
         default: return key
         }
     }
@@ -96,6 +100,28 @@ final class UsageWatch {
                 out.insert(Reading(service: "Claude API", detail: "this month", usedPercent: nil, resets: nil, source: "Anthropic API", read: nil,
                                    problem: "Not read yet: Anthropic is busy (too many requests); trying again within 30 minutes.", sourceKey: "anthropic.api"), at: 0)
             }
+        }
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let utcMonthEnd = utc.dateInterval(of: .month, for: .now)?.end
+        for p in SpendProvider.allCases where AIAccounts.shared.connected.contains(p) && !AIAccounts.shared.isPaused(p) {
+            let sourceKey = "ai.\(p.rawValue)"
+            guard !off.contains(sourceKey),
+                  !out.contains(where: { $0.service.caseInsensitiveCompare(p.name) == .orderedSame }) else { continue }
+            await AIAccounts.shared.refresh(p)
+            let used = AIAccounts.shared.monthUsedIncludingToday(p)
+            let limit = AIAccounts.shared.monthlyLimit(p)
+            let st = AIAccounts.shared.status(p)
+            let pct: Double? = (used != nil && limit != nil && limit! > 0) ? min(100, max(0, used! / limit! * 100)) : nil
+            let detail: String
+            if let used, let limit, limit > 0 {
+                detail = String(format: "$%.2f of $%.2f this month", used, limit)
+            } else if let used {
+                detail = String(format: "$%.2f spent this month", used)
+            } else {
+                detail = "this month"
+            }
+            out.append(Reading(service: p.name, detail: detail, usedPercent: pct, resets: utcMonthEnd,
+                               source: "\(p.name) API", read: st?.read, problem: st?.problem, sourceKey: sourceKey))
         }
         let ai = AISettings.shared
         if ai.hasKey {
@@ -137,14 +163,75 @@ final class UsageWatch {
                 continue
             }
             for s in list.prefix(50) {
-                guard let name = (s["name"] as? String).map({ String($0.prefix(60)) }) else { continue }
-                out.append(Reading(service: name, detail: (s["plan"] as? String).map { String($0.prefix(60)) },
-                                   usedPercent: (s["used_percent"] as? Double).map { min(max($0, 0), 100) },
-                                   resets: (s["resets"] as? String).flatMap { try? Date($0, strategy: .iso8601) },
-                                   source: "your bot", read: (s["updated"] as? String).flatMap { try? Date($0, strategy: .iso8601) }, problem: nil, sourceKey: "bot.files"))
+                if let r = reading(fromBotService: s) { out.append(r) }
             }
         }
         return out
+    }
+
+    /// Parses one entry from `~/Library/Application Support/Hmunmawi/usage/*.json`, with optional
+    /// `spent_usd`, `baseline_usd`, `limit_usd`, and `ledger_path` (JSONL spend ledger).
+    nonisolated static func reading(fromBotService s: [String: Any], now: Date = .now) -> Reading? {
+        guard let name = (s["name"] as? String).map({ String($0.prefix(60)) }) else { return nil }
+        let plan = (s["plan"] as? String).map { String($0.prefix(60)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let explicitPct = ((s["used_percent"] as? NSNumber)?.doubleValue).map { min(max($0, 0), 100) }
+        let resets = (s["resets"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
+        let updated = (s["updated"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
+
+        let spentVal = (s["spent_usd"] as? NSNumber)?.doubleValue
+        let baselineVal = (s["baseline_usd"] as? NSNumber)?.doubleValue
+        let limitVal = (s["limit_usd"] as? NSNumber)?.doubleValue
+        let ledgerPath = (s["ledger_path"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var ledgerUSD = 0.0
+        var ledgerLatest: Date?
+        if let ledgerPath, !ledgerPath.isEmpty {
+            let expanded = (ledgerPath as NSString).expandingTildeInPath
+            let ledgerURL = URL(fileURLWithPath: expanded)
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: expanded),
+               let size = (attrs[.size] as? NSNumber)?.int64Value, size <= 4_194_304,
+               let data = try? Data(contentsOf: ledgerURL),
+               let text = String(data: data, encoding: .utf8) {
+                let sum = AISpendMath.sumLedgerMonthUSD(jsonl: text, now: now)
+                ledgerUSD = sum.usd
+                ledgerLatest = sum.latest
+            }
+        }
+
+        let spent: Double?
+        if let baselineVal { spent = baselineVal + ledgerUSD }
+        else if let spentVal { spent = max(spentVal, ledgerUSD) }
+        else if let ledgerPath, !ledgerPath.isEmpty { spent = ledgerUSD }
+        else { spent = nil }
+
+        let pct: Double?
+        if let explicitPct {
+            pct = explicitPct
+        } else if let spent, let limitVal, limitVal > 0 {
+            pct = min(100, max(0, spent / limitVal * 100))
+        } else {
+            pct = nil
+        }
+
+        var parts: [String] = []
+        if let plan { parts.append(plan) }
+        if let spent, let limitVal, limitVal > 0 {
+            parts.append(String(format: "$%.2f of $%.2f", spent, limitVal))
+        } else if let spent {
+            parts.append(String(format: "$%.2f spent", spent))
+        }
+        let detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
+
+        let readDate: Date?
+        switch (updated, ledgerLatest) {
+        case let (u?, l?): readDate = max(u, l)
+        case let (u?, nil): readDate = u
+        case let (nil, l?): readDate = l
+        case (nil, nil): readDate = nil
+        }
+
+        return Reading(service: name, detail: detail, usedPercent: pct, resets: resets,
+                       source: "your bot", read: readDate, problem: nil, sourceKey: "bot.files")
     }
 
     /// Grok Bot keeps its last usage reading in a cache file whose name is the base32 of "...weekly-usage.cache".

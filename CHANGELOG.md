@@ -2,6 +2,18 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.2 (build 217), 14 Dec 2026
+
+**In plain English**
+
+- **AI accounts in Connections.** OpenAI, xAI, OpenRouter, and DeepSeek now live right inside **Settings -> Connections -> AI accounts** with the same non-destructive On/Off switch, inline status, Check Now, and Forget saved key flow.
+- **Monthly spend limits and local ledgers.** Add an optional monthly USD spend limit to any AI account (or point a local usage JSON file at a JSONL spend ledger) to see a live progress bar in **AI & subscriptions** and trigger 80% or 100% spend alerts.
+
+**Added**
+
+- `AIAccountSection` and the **AI accounts** group in `ConnectionsForm` (`SettingsView.swift`) with non-destructive pause/resume (`AIAccounts.setPaused`) and `force` refresh (`AIAccounts.refresh(_:force:)`).
+- Monthly USD spend limits (`HMAILimit-<provider>`) in `AIAccounts` and `CostsSheet`, live-day inclusion (`AISpendMath.monthUsedIncludingToday`), JSONL spend ledger support (`AISpendMath.sumLedgerMonthUSD`, `UsageWatch.reading(fromBotService:now:)`), and `tpl-usage-limit` (100% rule template in `RulesView.swift`).
+
 ## 1.9.1 (build 216), 14 Dec 2026
 
 **In plain English**

@@ -320,6 +320,7 @@ enum RuleTemplates {
         ]),
         Group(title: "AI & subscriptions", symbol: "gauge.with.dots.needle.67percent", tint: Brand.Category.users, rules: [
             notify("tpl-usage-hot", "usage.status", "imessage", [Condition(field: "used_percent", op: .gte, value: .number(80))], cooldown: 86_400),
+            notify("tpl-usage-limit", "usage.status", "imessage", [Condition(field: "used_percent", op: .gte, value: .number(100))], cooldown: 86_400),
         ]),
         Group(title: "Offer codes", symbol: "ticket.fill", tint: Brand.Category.money, rules: [
             notify("tpl-codes-low", "offercodes.status", "imessage", [Condition(field: "left", op: .lte, value: .number(20))], cooldown: 3 * 86_400),

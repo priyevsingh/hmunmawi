@@ -14,10 +14,12 @@ final class AIAccounts {
     private(set) var readings: [SpendProvider: [AIReading]] = [:]
     private(set) var problems: [SpendProvider: String] = [:]
     private(set) var connected: Set<SpendProvider> = []
+    private(set) var paused: Set<SpendProvider> = []
     private var lastAttempt: [SpendProvider: Date] = [:]
     private var busy: Set<SpendProvider> = []
     private var refusedNow: [SpendProvider: Bool] = [:]
     private let url = URL.hmSupport.appending(path: "ai-accounts.json")
+    private static let pausedKey = "HMAIPausedProviders"
 
     init() {
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
@@ -25,6 +27,8 @@ final class AIAccounts {
             for (k, v) in r { if let p = SpendProvider(rawValue: k) { readings[p] = v } }
         }
         connected = Set(SpendProvider.allCases.filter { key($0) != nil })
+        let savedPaused = UserDefaults.standard.stringArray(forKey: Self.pausedKey) ?? []
+        paused = Set(savedPaused.compactMap(SpendProvider.init(rawValue:)))
     }
 
     // MARK: Keys and choices
@@ -35,6 +39,20 @@ final class AIAccounts {
     /// Whether this account's spend is your own money (default) or free credits only.
     func paying(_ p: SpendProvider) -> Bool { (UserDefaults.standard.object(forKey: "HMAIPays-\(p.rawValue)") as? Bool) ?? true }
     func setPaying(_ p: SpendProvider, _ v: Bool) { UserDefaults.standard.set(v, forKey: "HMAIPays-\(p.rawValue)") }
+    func monthlyLimit(_ p: SpendProvider) -> Double? {
+        let v = UserDefaults.standard.double(forKey: "HMAILimit-\(p.rawValue)")
+        return v > 0 ? v : nil
+    }
+    func setMonthlyLimit(_ p: SpendProvider, _ usd: Double?) {
+        if let usd, usd > 0 { UserDefaults.standard.set(usd, forKey: "HMAILimit-\(p.rawValue)") }
+        else { UserDefaults.standard.removeObject(forKey: "HMAILimit-\(p.rawValue)") }
+    }
+    func isPaused(_ p: SpendProvider) -> Bool { paused.contains(p) }
+    func setPaused(_ p: SpendProvider, _ off: Bool) {
+        if off { paused.insert(p) }
+        else { paused.remove(p); lastAttempt[p] = nil }
+        UserDefaults.standard.set(paused.map(\.rawValue).sorted(), forKey: Self.pausedKey)
+    }
 
     /// Saves the key (and team ID), then reads once to prove it works. Returns a line for the user.
     func connect(_ p: SpendProvider, key: String, team: String) async -> String {
@@ -64,11 +82,11 @@ final class AIAccounts {
 
     // MARK: Reading
 
-    func refreshAll() async { for p in connected { await refresh(p) } }
+    func refreshAll() async { for p in connected where !paused.contains(p) { await refresh(p) } }
 
-    func refresh(_ p: SpendProvider) async {
-        guard !busy.contains(p), let k = key(p) else { return }
-        if let last = lastAttempt[p], Date.now.timeIntervalSince(last) < 1800 { return }
+    func refresh(_ p: SpendProvider, force: Bool = false) async {
+        guard !paused.contains(p), !busy.contains(p), let k = key(p) else { return }
+        if !force, let last = lastAttempt[p], Date.now.timeIntervalSince(last) < 1800 { return }
         busy.insert(p); defer { busy.remove(p) }
         lastAttempt[p] = .now
         do {
@@ -104,10 +122,18 @@ final class AIAccounts {
         return Status(month: month, left: last.left, currency: last.currency, read: last.at, problem: problems[p])
     }
 
+    func monthUsedIncludingToday(_ p: SpendProvider, now: Date = .now) -> Double? {
+        if p.dailySpend {
+            guard let days = readings[p]?.last?.days else { return nil }
+            return AISpendMath.monthUsedIncludingToday(days: days, now: now)
+        }
+        return status(p)?.month?.used
+    }
+
     /// Paid this month across the other accounts, in USD (a CNY DeepSeek account is converted when rates allow).
     func paidUSD(_ pick: (AISpendMath.Month) -> Double) -> Double {
         connected.compactMap { p -> Double? in
-            guard let s = status(p), let m = s.month else { return nil }
+            guard !paused.contains(p), let s = status(p), let m = s.month else { return nil }
             return s.currency == "USD" ? pick(m) : Money.shared.usd(pick(m), from: s.currency)
         }.reduce(0, +)
     }
@@ -160,12 +186,14 @@ final class AIAccounts {
 
     nonisolated static func openAI(_ key: String) async throws -> [AIReading.Day] {
         let w = window()
-        guard w.to > w.from else { return [] }
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let end = utc.date(byAdding: .day, value: 1, to: w.to) ?? w.to
+        guard end > w.from else { return [] }
         var all: [AIReading.Day] = [], page: String? = nil, pages = 0
         repeat {
             var c = URLComponents(string: "https://api.openai.com/v1/organization/costs")!
             c.queryItems = [.init(name: "start_time", value: "\(Int(w.from.timeIntervalSince1970))"),
-                            .init(name: "end_time", value: "\(Int(w.to.timeIntervalSince1970))"),
+                            .init(name: "end_time", value: "\(Int(end.timeIntervalSince1970))"),
                             .init(name: "bucket_width", value: "1d"), .init(name: "limit", value: "60")]
             if let page { c.queryItems?.append(.init(name: "page", value: page)) }
             guard let parsed = AISpendMath.openAIDays(try await get(request(c.url!, bearer: key))) else { throw ReadError(text: "OpenAI answered in an unexpected format") }

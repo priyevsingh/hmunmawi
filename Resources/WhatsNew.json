@@ -2,6 +2,21 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.9.2",
+      "items": [
+        {
+          "title": "AI accounts in Settings -> Connections",
+          "detail": "OpenAI, xAI, OpenRouter, and DeepSeek now appear right inside Settings -> Connections under AI accounts with non-destructive On/Off toggles, Keychain storage, and Check Now.",
+          "action": "settings:connections"
+        },
+        {
+          "title": "Monthly AI spend limits and 100% alerts",
+          "detail": "Set an optional monthly USD spend limit on any AI account to see live spend against your budget in AI & subscriptions, or track local JSONL spend ledgers with 80% and 100% alerts.",
+          "action": "page:today"
+        }
+      ]
+    },
+    {
       "version": "1.9.1",
       "items": [
         {
