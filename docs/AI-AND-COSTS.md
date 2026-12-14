@@ -53,14 +53,14 @@ the card says which one each figure came from:
    - **Anthropic:** an Admin key (console.anthropic.com → Settings → Admin keys) lets Hmunmawi read what your Claude
      API keys spent, from Anthropic's cost report. At most one read every 30 minutes.
    - **OpenAI and xAI** (what each account spent) and **OpenRouter and DeepSeek** (what each has left), at most once
-     every 30 minutes per account.
+     every 30 minutes per account. Connect them under **Settings → Connections → AI accounts** or **Payday & profit → Edit costs**, and optionally set a monthly USD spend limit so each account appears in **AI & subscriptions** with a progress bar and triggers 80% / 100% spend alerts.
 2. **A usage file your own bot writes** (see below).
 3. **Other apps' local files:** Grok Bot's weekly usage, only when you named Grok Bot as your bot in Settings; and
    per-account Claude usage files written by a tool of yours, only after you set their folder. These formats aren't
    official, so a change in them shows as "couldn't read", never as a wrong number.
 4. **Typed by you:** plan, price and renewal date, from Tools and plans.
 
-You can switch any source off. A ready-made rule can alert you when a plan passes 80% (Settings → Rules → AI &
+You can switch any source off. Ready-made rules can alert you when a plan or spend limit passes 80% or reaches 100% (Settings → Rules → AI &
 subscriptions). When a plan's reset timestamp passes without a fresh reading, **AI & subscriptions** shows a muted
 **Gone quiet / Old reading** notice instead of trusting stale usage percentages, and `hm usage` marks the entry with
 `"stale": true` and a `"problem"` note.
@@ -84,7 +84,13 @@ Any script or bot can report a plan's usage by writing a JSON file to
 ```json
 {
   "services": [
-    { "name": "Example AI", "plan": "Pro", "used_percent": 42, "resets": "2026-12-01T00:00:00Z", "updated": "2026-11-14T09:00:00Z" }
+    {
+      "name": "Example AI",
+      "plan": "Pro",
+      "used_percent": 42,
+      "resets": "2026-12-01T00:00:00Z",
+      "updated": "2026-11-14T09:00:00Z"
+    }
   ]
 }
 ```
@@ -92,6 +98,11 @@ Any script or bot can report a plan's usage by writing a JSON file to
 - `name` (required) and `plan`: up to 60 characters each.
 - `used_percent`: 0 to 100.
 - `resets` and `updated`: ISO 8601 dates.
+- Optional spend-ledger fields (for tracking API spend against a monthly budget without an Admin key):
+  - `spent_usd`: current month spend in USD.
+  - `baseline_usd`: starting USD spend to add on top of `ledger_path` entries for the current UTC month.
+  - `limit_usd`: monthly USD spend limit; when `used_percent` is omitted, Hmunmawi computes it from spend / `limit_usd` so 80% and 100% alert rules work automatically.
+  - `ledger_path`: path to a local JSONL file (e.g. `~/path/to/usage_ledger.jsonl`) where each line is `{"timestamp": "2026-11-14T09:00:00Z", "cost_usd": 0.12}`.
 
 ### AI job pause
 

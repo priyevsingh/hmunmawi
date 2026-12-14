@@ -544,6 +544,7 @@ private struct CostsEditor: View {
     @State private var provider: SpendProvider = .openai
     @State private var providerKey = ""
     @State private var team = ""
+    @State private var providerLimit = ""
     @State private var providerFree = false
     @State private var connecting = false
     @State private var accountNote: String?
@@ -676,6 +677,12 @@ private struct CostsEditor: View {
                         .foregroundStyle(accounts.status(p)?.problem == nil ? Brand.good : Brand.caution)
                     Text(p.name)
                     Spacer()
+                    TextField("Limit $", text: Binding(
+                        get: { accounts.monthlyLimit(p).map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? "" },
+                        set: { accounts.setMonthlyLimit(p, Money.number($0.trimmingCharacters(in: .whitespaces))) }
+                    ))
+                    .frame(width: 80)
+                    .help("Optional monthly USD spend limit. Shows a progress bar under AI & subscriptions and enables 80% / 100% spend alerts.")
                     Toggle("Free credits only", isOn: Binding(get: { !accounts.paying(p) }, set: { accounts.setPaying(p, !$0) }))
                         .help("On: this account's spend isn't your money, so it isn't counted as a cost")
                     Button("Remove", role: .destructive) { accounts.disconnect(p) }.buttonStyle(.borderless)
@@ -685,18 +692,25 @@ private struct CostsEditor: View {
                 Picker("", selection: $provider) { ForEach(SpendProvider.allCases) { Text($0.name).tag($0) } }.labelsHidden().fixedSize()
                 SecureField(provider.placeholder, text: $providerKey).input(.secret, $providerKey)
                 if provider.needsTeamID { TextField("Team ID", text: $team).frame(width: 150).input(.identifier, $team) }
+                TextField("Limit $", text: $providerLimit).frame(width: 80).input(.short, $providerLimit)
+                    .help("Optional monthly USD spend limit. Shows a progress bar under AI & subscriptions and enables 80% / 100% spend alerts.")
                 Button(connecting ? "Checking…" : "Connect") {
                     connecting = true
                     Task {
                         accountNote = await accounts.connect(provider, key: providerKey, team: team)
                         accounts.setPaying(provider, !providerFree)
-                        if accounts.connected.contains(provider) { providerKey = "" }
+                        if let lim = Money.number(providerLimit.trimmingCharacters(in: .whitespaces)), lim > 0 {
+                            accounts.setMonthlyLimit(provider, lim)
+                        }
+                        if accounts.connected.contains(provider) { providerKey = ""; providerLimit = "" }
                         connecting = false
                     }
                 }
                 .buttonStyle(.pill).disabled(connecting || providerKey.isEmpty)
             }
             Text(provider.keyHint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("No Admin key? Write a local usage JSON file in ~/Library/Application Support/Hmunmawi/usage/ (with spent_usd or baseline_usd, limit_usd, and optional ledger_path) to track spend and trigger alerts without any API key.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("This account runs on free credits only", isOn: $providerFree).font(.callout)
             if let accountNote { Text(accountNote).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }

@@ -187,6 +187,46 @@ public enum AISpendMath {
         let high = seenDays >= 1 && elapsed >= 1 ? paid + paid / seenDays * max(0, total - Double(utc.component(.day, from: now)) + 1) : paid
         return Month(used: used, paid: paid, low: paid, high: max(paid, high), since: since)
     }
+
+    /// Daily providers: this month's spend including today's partial UTC day, for live limit/alert bars.
+    public static func monthUsedIncludingToday(days: [AIReading.Day], now: Date) -> Double {
+        let m = monthKey(now), today = day(now)
+        return days.filter { $0.day.hasPrefix(m) && $0.day <= today }.map(\.usd).reduce(0, +)
+    }
+
+    /// Sums a JSONL spend ledger (`{"timestamp": "...", "cost_usd": 0.12}`) for the current UTC month.
+    /// Malformed lines are skipped. Entries without a parseable timestamp are included in the total.
+    public static func sumLedgerMonthUSD(jsonl: String, now: Date) -> (usd: Double, latest: Date?) {
+        let m = monthKey(now)
+        let iso = ISO8601DateFormatter()
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var total = 0.0
+        var latest: Date?
+        for rawLine in jsonl.split(whereSeparator: \.isNewline) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  let data = trimmed.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            guard let cost = (obj["cost_usd"] as? NSNumber)?.doubleValue
+                    ?? (obj["usd"] as? NSNumber)?.doubleValue
+                    ?? (obj["estimated_usd"] as? NSNumber)?.doubleValue,
+                  cost.isFinite, cost >= 0 else { continue }
+            let rawTS = obj["timestamp"] ?? obj["ts"] ?? obj["at"] ?? obj["date"] ?? obj["created_at"]
+            var parsedDate: Date?
+            if let s = rawTS as? String {
+                parsedDate = isoFrac.date(from: s) ?? iso.date(from: s)
+            } else if let n = (rawTS as? NSNumber)?.doubleValue, n.isFinite {
+                parsedDate = Date(timeIntervalSince1970: n > 1e12 ? n / 1000.0 : n)
+            }
+            if let d = parsedDate {
+                guard monthKey(d) == m else { continue }
+                if let cur = latest { latest = max(cur, d) } else { latest = d }
+            }
+            total += cost
+        }
+        return (total, latest)
+    }
 }
 
 /// A paid plan or tool with no API to read (ChatGPT Plus, Claude Pro, Cursor…): quick-add names, typed amounts.

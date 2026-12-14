@@ -507,10 +507,14 @@ private struct ConnectionsForm: View {
             !["appstoreconnect", "revenuecat", "sentry", "posthog", "imessage", "ntfy"].contains($0.id) && $0.approved
         }
         let expandMore = showMore || hasSecondaryApproved || filter == .attention || filter == .off
+        let accounts = AIAccounts.shared
+        let aiConnected = SpendProvider.allCases.filter { accounts.connected.contains($0) && !accounts.isPaused($0) && accounts.problems[$0] == nil }.count
+        let aiAttention = SpendProvider.allCases.filter { accounts.connected.contains($0) && !accounts.isPaused($0) && accounts.problems[$0] != nil }.count
+        let aiOff = SpendProvider.allCases.filter { accounts.connected.contains($0) && accounts.isPaused($0) }.count
         let statuses = model.addOns.map { rowStatus($0) }
-        let connectedCount = statuses.filter { !$0.paused && $0.display.tone == .good }.count
-        let attentionCount = statuses.filter { !$0.paused && $0.display.tone != .good }.count
-        let offCount = statuses.filter { $0.paused }.count
+        let connectedCount = statuses.filter { !$0.paused && $0.display.tone == .good }.count + aiConnected
+        let attentionCount = statuses.filter { !$0.paused && $0.display.tone != .good }.count + aiAttention
+        let offCount = statuses.filter { $0.paused }.count + aiOff
         Form {
             if model.addOns.isEmpty {
                 ContentUnavailableView("No Connections", systemImage: "puzzlepiece.extension")
@@ -532,7 +536,11 @@ private struct ConnectionsForm: View {
                             }
                             Spacer(minLength: 0)
                             Button {
-                                Task { await model.checkAll() }
+                                Task {
+                                    await model.checkAll()
+                                    await AIAccounts.shared.refreshAll()
+                                    await UsageWatch.shared.refresh()
+                                }
                             } label: {
                                 Label(model.checkProgress == nil ? "Check all" : "Checking…", systemImage: "arrow.clockwise")
                             }
@@ -564,6 +572,27 @@ private struct ConnectionsForm: View {
                     }
                     ForEach(rows) { row in AddOnSection(row: row, model: model) }
                 }
+            }
+            let aiProviders = SpendProvider.allCases.filter { p in
+                let isConn = accounts.connected.contains(p)
+                let isPaused = accounts.isPaused(p)
+                let hasProblem = accounts.problems[p] != nil
+                switch filter {
+                case .all: return true
+                case .connected: return isConn && !isPaused && !hasProblem
+                case .attention: return isConn && !isPaused && hasProblem
+                case .off: return !isConn || isPaused
+                }
+            }
+            if !aiProviders.isEmpty {
+                Section {} header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("AI accounts").font(.title3.weight(.semibold)).foregroundStyle(.primary)
+                        Text("Read-only API spend, monthly limits and 80% / 100% alerts.").font(.callout).foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 8)
+                }
+                ForEach(aiProviders) { p in AIAccountSection(provider: p) }
             }
             Section {
                 Toggle("Show website, social, mail & Mac script connections", isOn: Binding(
@@ -620,6 +649,229 @@ extension ConnectionsForm {
         Group(title: "Other add-ons", why: "Added by you.", ids: []),
     ]
     static let known = Set(groups.flatMap(\.ids))
+}
+
+private struct AIAccountSection: View {
+    let provider: SpendProvider
+    @State private var expanded = false
+    @State private var keyText = ""
+    @State private var team = ""
+    @State private var limitText = ""
+    @State private var freeOnly = false
+    @State private var busy = false
+    @State private var note: String?
+    @State private var confirmForget = false
+
+    private var accounts: AIAccounts { AIAccounts.shared }
+
+    private var statusInfo: (label: String, color: Color) {
+        let isConn = accounts.connected.contains(provider)
+        guard isConn else { return ("Not connected", .secondary) }
+        if accounts.isPaused(provider) { return ("Off (key saved)", .secondary) }
+        if accounts.problems[provider] != nil { return ("Last check failed", Brand.bad) }
+        let used = accounts.monthUsedIncludingToday(provider)
+        let limit = accounts.monthlyLimit(provider)
+        if let used, let limit, limit > 0 {
+            return (String(format: "Connected · $%.2f of $%.2f", used, limit), Brand.good)
+        } else if let used {
+            return (String(format: "Connected · $%.2f this month", used), Brand.good)
+        }
+        return ("Connected", Brand.good)
+    }
+
+    var body: some View {
+        let isConn = accounts.connected.contains(provider)
+        let isPaused = accounts.isPaused(provider)
+        let status = statusInfo
+        Section {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 10) {
+                        IconBadge(symbol: "sparkles", tint: status.color, size: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(provider.name)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            HStack(spacing: 5) {
+                                Circle().fill(status.color).frame(width: 7, height: 7)
+                                Text(status.label)
+                                if isConn, !isPaused, let readAt = accounts.status(provider)?.read {
+                                    Text("· checked \(Ago.text(readAt))")
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Toggle("", isOn: Binding(
+                    get: { isConn && !isPaused },
+                    set: { enabled in
+                        if isConn {
+                            accounts.setPaused(provider, !enabled)
+                            if !enabled { expanded = false }
+                            Task {
+                                if enabled { await accounts.refresh(provider, force: true) }
+                                await UsageWatch.shared.refresh()
+                            }
+                        } else if enabled {
+                            withAnimation(.snappy(duration: 0.2)) { expanded = true }
+                        }
+                    }
+                ))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.small)
+                .help(isConn
+                      ? (isPaused ? "Turn \(provider.name) back on (uses your saved key)" : "Turn \(provider.name) off without deleting its saved key")
+                      : "Expand to connect \(provider.name)")
+            }
+
+            if isConn, !isPaused, let problem = accounts.problems[provider], !expanded {
+                HStack(spacing: 8) {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(Brand.bad)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Check Now") {
+                        Task {
+                            busy = true
+                            await accounts.refresh(provider, force: true)
+                            await UsageWatch.shared.refresh()
+                            busy = false
+                        }
+                    }
+                    .buttonStyle(.pill)
+                    .controlSize(.small)
+                    .disabled(busy)
+                }
+                .padding(.vertical, 2)
+            }
+
+            if expanded {
+                LabeledContent("API key") {
+                    HStack(spacing: 8) {
+                        SecureField(isConn ? "Saved in Keychain (paste to replace)" : provider.placeholder, text: $keyText)
+                            .input(.secret, $keyText)
+                        if isConn && keyText.isEmpty {
+                            Text("Saved in Keychain")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if provider.needsTeamID {
+                    LabeledContent("Team ID") {
+                        TextField("1a2b3c4d-…", text: $team).input(.identifier, $team)
+                    }
+                }
+                LabeledContent("Monthly limit ($)") {
+                    TextField("Optional, e.g. 4.00", text: $limitText).input(.short, $limitText)
+                }
+                Toggle("Free credits only", isOn: $freeOnly)
+                    .help("On: this account's spend isn't your money, so it isn't counted as a cost")
+
+                HStack {
+                    if isConn {
+                        Button("Forget saved key…", role: .destructive) { confirmForget = true }
+                            .buttonStyle(.pill)
+                            .confirmationDialog("Forget saved key for \(provider.name)?", isPresented: $confirmForget, titleVisibility: .visible) {
+                                Button("Forget saved key", role: .destructive) {
+                                    accounts.disconnect(provider)
+                                    keyText = ""
+                                    note = "Saved key removed from Keychain."
+                                    Task { await UsageWatch.shared.refresh() }
+                                }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("Its saved key will be deleted from your Keychain. Turn the switch off instead if you only want to pause checks.")
+                            }
+                        Spacer()
+                        Button(busy ? "Checking…" : "Check Now") {
+                            busy = true
+                            Task {
+                                await accounts.refresh(provider, force: true)
+                                await UsageWatch.shared.refresh()
+                                busy = false
+                            }
+                        }
+                        .buttonStyle(.pill)
+                        .disabled(busy || isPaused)
+                        Button("Save") {
+                            busy = true
+                            Task {
+                                let lim = Money.number(limitText.trimmingCharacters(in: .whitespaces))
+                                accounts.setMonthlyLimit(provider, lim)
+                                accounts.setPaying(provider, !freeOnly)
+                                if !keyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    note = await accounts.connect(provider, key: keyText, team: team)
+                                    if accounts.connected.contains(provider) { keyText = "" }
+                                } else {
+                                    if provider.needsTeamID {
+                                        UserDefaults.standard.set(team.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "HMAITeam-\(provider.rawValue)")
+                                    }
+                                    await accounts.refresh(provider, force: true)
+                                    note = "Saved."
+                                }
+                                await UsageWatch.shared.refresh()
+                                busy = false
+                            }
+                        }
+                        .buttonStyle(.pillProminent)
+                        .disabled(busy)
+                    } else {
+                        Spacer()
+                        Button(busy ? "Checking…" : "Connect") {
+                            busy = true
+                            Task {
+                                note = await accounts.connect(provider, key: keyText, team: team)
+                                let lim = Money.number(limitText.trimmingCharacters(in: .whitespaces))
+                                accounts.setMonthlyLimit(provider, lim)
+                                accounts.setPaying(provider, !freeOnly)
+                                if accounts.connected.contains(provider) { keyText = "" }
+                                await UsageWatch.shared.refresh()
+                                busy = false
+                            }
+                        }
+                        .buttonStyle(.pillProminent)
+                        .disabled(busy || keyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+
+                if isConn, let problem = accounts.problems[provider] {
+                    Label(problem, systemImage: isPaused ? "pause.circle" : "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(isPaused ? Color.secondary : Brand.bad)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let note {
+                    Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Text(provider.keyHint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear {
+            team = accounts.teamID(provider)
+            limitText = accounts.monthlyLimit(provider).map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? ""
+            freeOnly = !accounts.paying(provider)
+            if accounts.connected.contains(provider), !accounts.isPaused(provider), accounts.problems[provider] != nil {
+                expanded = true
+            }
+        }
+    }
 }
 
 struct AddOnSection: View {

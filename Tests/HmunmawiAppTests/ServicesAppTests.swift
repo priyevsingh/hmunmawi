@@ -140,6 +140,7 @@ import Testing
         #expect(UsageWatch.sourceLabel("claude.local") == "Claude usage files")
         #expect(UsageWatch.sourceLabel("bot.files") == "Bot usage files")
         #expect(UsageWatch.sourceLabel("anthropic.api") == "Claude API")
+        #expect(UsageWatch.sourceLabel("ai.openai") == "OpenAI API")
         #expect(UsageWatch.sourceLabel("custom.source") == "custom.source")
 
         let now = Date(timeIntervalSince1970: 1_797_000_000)
@@ -150,5 +151,35 @@ import Testing
         )
         #expect(reading.sourceKey == "claude.local")
         #expect(reading.usedPercent == 42.0)
+
+        let spendOnly = UsageWatch.reading(
+            fromBotService: [
+                "name": "Example AI",
+                "plan": "Example Project",
+                "spent_usd": 1.60,
+                "limit_usd": 4.00,
+            ],
+            now: now
+        )
+        #expect(spendOnly?.detail == "Example Project · $1.60 of $4.00")
+        #expect(abs((spendOnly?.usedPercent ?? 0) - 40.0) < 0.01)
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ledger-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let isoNow = ISO8601DateFormatter().string(from: now)
+        try? "{\"timestamp\":\"\(isoNow)\",\"cost_usd\":0.50}\n".write(to: tmp, atomically: true, encoding: .utf8)
+        let withLedger = UsageWatch.reading(
+            fromBotService: [
+                "name": "Example AI",
+                "plan": "Example Project",
+                "baseline_usd": 1.50,
+                "limit_usd": 4.00,
+                "ledger_path": tmp.path,
+            ],
+            now: now
+        )
+        #expect(withLedger?.detail == "Example Project · $2.00 of $4.00")
+        #expect(abs((withLedger?.usedPercent ?? 0) - 50.0) < 0.01)
+        #expect(withLedger?.read != nil)
     }
 }

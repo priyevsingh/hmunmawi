@@ -62,4 +62,28 @@ import Testing
         #expect(!SpendProvider.deepseek.looksValid("sk- with spaces in it 1234567890"))
         #expect(SpendProvider.openrouter.looksValid("sk-or-v1-" + String(repeating: "b", count: 40)))
     }
+
+    @Test func monthUsedIncludingTodayAndLedgerSum() {
+        let days: [AIReading.Day] = [
+            .init(day: "2026-10-31", usd: 5.0),
+            .init(day: "2026-11-10", usd: 1.25),
+            .init(day: "2026-11-11", usd: 0.75),
+            .init(day: "2026-11-12", usd: 9.0),
+        ]
+        #expect(abs(AISpendMath.monthUsedIncludingToday(days: days, now: now) - 2.0) < 1e-9)
+
+        let jsonl = """
+        {"timestamp":"2026-10-31T23:59:59Z","cost_usd":9.99}
+        not json at all
+        {"timestamp":"2026-11-05T10:00:00Z","cost_usd":1.50}
+        {"ts":"2026-11-11T08:30:00.500Z","usd":0.25}
+        {"timestamp":"2026-11-11T08:45:00Z","estimated_usd":0.50}
+        {"cost_usd":0.50}
+        {"at":1794384000,"cost_usd":0.75}
+        {"timestamp":"2026-11-11T09:00:00Z","cost_usd":-1.0}
+        """
+        let sum = AISpendMath.sumLedgerMonthUSD(jsonl: jsonl, now: now)
+        #expect(abs(sum.usd - 3.5) < 1e-9)
+        #expect(sum.latest != nil)
+    }
 }
