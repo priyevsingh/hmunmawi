@@ -462,27 +462,98 @@ private struct AISection: View {
 }
 
 /// Each data source or alert channel as a form section: what it reads, its fields, and Save / Check.
+private enum ConnectionFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case attention = "Needs attention"
+    case connected = "Connected"
+    case off = "Off"
+    var id: Self { self }
+}
+
 private struct ConnectionsForm: View {
     @MainActor static var lastAddOnsRead = Date.distantPast
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("HMShowMoreConnections") private var showMore = false
+    @State private var filter: ConnectionFilter = .all
 
     private static let primaryGroupTitles: Set<String> = ["Your apps", "Alerts", "Other add-ons"]
+
+    private func rowStatus(_ row: AddOnRow) -> (paused: Bool, display: ConnectionAudit.RowDisplay) {
+        let paused = DisconnectedConnections.contains(row.id)
+        let display = ConnectionAudit.display(
+            audit: model.audit,
+            actor: row.id,
+            approved: row.approved,
+            missing: !row.missing.isEmpty,
+            paused: paused
+        )
+        return (paused, display)
+    }
+
+    private func matchesFilter(_ row: AddOnRow) -> Bool {
+        let s = rowStatus(row)
+        switch filter {
+        case .all: return true
+        case .attention: return !s.paused && s.display.tone != .good
+        case .connected: return !s.paused && s.display.tone == .good
+        case .off: return s.paused
+        }
+    }
 
     var body: some View {
         let extraGroups = Self.groups.filter { !Self.primaryGroupTitles.contains($0.title) }
         let hasSecondaryApproved = model.addOns.contains {
             !["appstoreconnect", "revenuecat", "sentry", "posthog", "imessage", "ntfy"].contains($0.id) && $0.approved
         }
-        let expandMore = showMore || hasSecondaryApproved
+        let expandMore = showMore || hasSecondaryApproved || filter == .attention || filter == .off
+        let statuses = model.addOns.map { rowStatus($0) }
+        let connectedCount = statuses.filter { !$0.paused && $0.display.tone == .good }.count
+        let attentionCount = statuses.filter { !$0.paused && $0.display.tone != .good }.count
+        let offCount = statuses.filter { $0.paused }.count
         Form {
             if model.addOns.isEmpty {
                 ContentUnavailableView("No Connections", systemImage: "puzzlepiece.extension")
+            } else {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            Text("\(connectedCount) connected")
+                                .foregroundStyle(Brand.good)
+                                .fontWeight(.semibold)
+                            if attentionCount > 0 {
+                                Text("· \(attentionCount) needs attention")
+                                    .foregroundStyle(Brand.bad)
+                                    .fontWeight(.semibold)
+                            }
+                            if offCount > 0 {
+                                Text("· \(offCount) off")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Button {
+                                Task { await model.checkAll() }
+                            } label: {
+                                Label(model.checkProgress == nil ? "Check all" : "Checking…", systemImage: "arrow.clockwise")
+                            }
+                            .buttonStyle(.pill)
+                            .disabled(model.checkProgress != nil)
+                        }
+                        .font(.callout)
+
+                        Picker("Filter", selection: $filter) {
+                            ForEach(ConnectionFilter.allCases) { f in
+                                Text(f.rawValue).tag(f)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                }
             }
             // Essential iOS app & alert connections first, so a 1-app dev sees what matters without 13 unapproved warnings.
             ForEach(Self.groups.filter { Self.primaryGroupTitles.contains($0.title) }, id: \.title) { group in
-                let rows = model.addOns.filter { group.ids.contains($0.id) || (group.ids.isEmpty && !Self.known.contains($0.id)) }
+                let rows = model.addOns.filter { (group.ids.contains($0.id) || (group.ids.isEmpty && !Self.known.contains($0.id))) && matchesFilter($0) }
                 if !rows.isEmpty {
                     Section {} header: {
                         VStack(alignment: .leading, spacing: 2) {
@@ -508,7 +579,7 @@ private struct ConnectionsForm: View {
             }
             if expandMore {
                 ForEach(extraGroups, id: \.title) { group in
-                    let rows = model.addOns.filter { group.ids.contains($0.id) }
+                    let rows = model.addOns.filter { group.ids.contains($0.id) && matchesFilter($0) }
                     if !rows.isEmpty {
                         Section {} header: {
                             VStack(alignment: .leading, spacing: 2) {
@@ -520,10 +591,12 @@ private struct ConnectionsForm: View {
                         ForEach(rows) { row in AddOnSection(row: row, model: model) }
                     }
                 }
-                MailSourceSection(permissions: Permissions.shared, model: model)
+                if filter == .all {
+                    MailSourceSection(permissions: Permissions.shared, model: model)
+                }
             }
             Section {} footer: {
-                Label("Keys are stored in your Keychain. Add-ons never see them.", systemImage: "lock.fill")
+                Label("Keys are stored in Hmunmawi's Keychain items. Turning a connection off keeps your saved key; Add-ons never see keys.", systemImage: "lock.fill")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -559,6 +632,9 @@ struct AddOnSection: View {
     @State private var justSaved = false
     @State private var busy = false
     @State private var helperNote: String?
+    @State private var expanded = false
+    @State private var isPaused = false
+    @State private var clock = MinuteClock.shared
 
     private var changed: Bool {
         row.manifest.settings.contains { s in
@@ -568,13 +644,13 @@ struct AddOnSection: View {
     }
 
     private var rowDisplay: ConnectionAudit.RowDisplay {
-        return ConnectionAudit.display(audit: model.audit, actor: row.id, approved: row.approved, missing: !row.missing.isEmpty)
+        return ConnectionAudit.display(audit: model.audit, actor: row.id, approved: row.approved, missing: !row.missing.isEmpty, paused: isPaused)
     }
 
-  private func statusColor(_ tone: ConnectionAudit.RowDisplay.Tone) -> Color {
+    private func statusColor(_ tone: ConnectionAudit.RowDisplay.Tone) -> Color {
         switch tone {
         case .good: Brand.good
-        case .caution: Brand.caution
+        case .caution: isPaused ? .secondary : Brand.caution
         case .bad: Brand.bad
         }
     }
@@ -582,135 +658,195 @@ struct AddOnSection: View {
     var body: some View {
         let status = (rowDisplay.label, statusColor(rowDisplay.tone))
         Section {
-            if !row.approved {
-                if model.changedAddOns.contains(row.manifest.name) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Changed since you last allowed it").font(.callout.weight(.semibold))
-                        ForEach(PermissionDiff.lines(old: AppModel.approvedPermissions(row.id), new: ApprovedPermissions(row.manifest)), id: \.self) {
-                            Label($0, systemImage: "exclamationmark.triangle.fill").font(.callout)
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 10) {
+                        IconBadge(symbol: AddOnStyle.symbol(row.id), tint: status.1, size: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.manifest.name)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            HStack(spacing: 5) {
+                                Circle().fill(status.1).frame(width: 7, height: 7)
+                                    .ripple(status.1, trigger: status.0)
+                                Text(status.0)
+                                if row.approved, !isPaused, let last = model.audit.first(where: { $0.actor == row.id }) {
+                                    let _ = clock.minute
+                                    Text("· checked \(Ago.text(millis: last.at))")
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
-                    }.foregroundStyle(Brand.caution).padding(.vertical, 2)
+                        Spacer(minLength: 8)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
                 }
-                ForEach(permissionLines, id: \.0) { Label($0.0, systemImage: $0.1) }
-                HStack {
-                    if AppModel.keptOff.contains(row.id) {
-                        Text("Kept off: it won't ask again until you allow it.").font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if model.changedAddOns.contains(row.manifest.name) {
-                        Button("Keep off") { Task { await model.keepOff(row.id) } }.buttonStyle(.pill)
-                            .help("Leave \(row.manifest.name) off and stop asking; Allow still works any time")
-                    }
-                    Button("Allow \(row.manifest.name)") { Task { await model.allow(row.id) } }
-                        .buttonStyle(.pillProminent)
-                }
-            } else {
-                ForEach(row.manifest.settings, id: \.key) { field($0) }
-                HStack {
-                    if busy { ProgressView().controlSize(.small) }
-                    if justSaved {
-                        Label("Saved", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                            .transition(.opacity)
-                    }
-                    Spacer()
-                    if row.id == "vercel" {
-                        Button("Auto-fill") { Task { await autoFillVercel() } }
-                            .buttonStyle(.pill).disabled(busy)
-                            .help("Read your Vercel projects, team ID, sites and GitHub token automatically from your saved keys and local repos")
-                        Button("Pick repo…") { detectVercelRepo() }
-                            .buttonStyle(.pill)
-                            .help("Read project and team IDs from .vercel/project.json and GitHub repo/branch from .git/config")
-                    }
-                    // Removes this connection's saved keys from the Keychain (it asks for them again).
-                    if row.manifest.settings.contains(where: { $0.type.hasPrefix("secret") }) {
-                        ConfirmButton(title: "Disconnect", question: "Disconnect \(row.manifest.name)?",
-                                      detail: "Its saved keys are deleted from your Keychain. Its numbers stop updating until you add a key again.") {
-                            Task { busy = true; await model.forget(row); busy = false }
+                .buttonStyle(.plain)
+
+                if row.approved {
+                    Toggle("", isOn: Binding(
+                        get: { !isPaused },
+                        set: { enabled in
+                            let nextPaused = !enabled
+                            isPaused = nextPaused
+                            if nextPaused { expanded = false }
+                            Task {
+                                busy = true
+                                await model.setConnectionPaused(row, paused: nextPaused)
+                                busy = false
+                            }
                         }
-                    }
-                    if row.manifest.actions.contains("notify"), row.manifest.poll != nil {
-                        // Only asks the server whether it answers: nothing is sent to your phone.
-                        Button("Check Now") { Task { busy = true; await model.check(row); busy = false } }
-                            .buttonStyle(.pill).disabled(!row.missing.isEmpty)
-                            .help("Checks that the alert service answers, without sending you anything")
-                    }
-                    Button(row.manifest.actions.contains("notify") ? "Send Test" : "Check Now") {
-                        Task { busy = true; await model.test(row); busy = false }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .help(isPaused ? "Turn \(row.manifest.name) back on (uses your saved key)" : "Turn \(row.manifest.name) off without deleting its saved key")
+                }
+            }
+
+            if !isPaused, rowDisplay.tone == .bad, let problem = rowDisplay.detail, !expanded {
+                HStack(spacing: 8) {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(Brand.bad)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Check Now") {
+                        Task { busy = true; await model.check(row); busy = false }
                     }
                     .buttonStyle(.pill)
-                    .disabled(!row.missing.isEmpty)
-                    Button("Save") {
-                        Task {
-                            busy = true
-                            await model.save(values, for: row)
-                            for s in row.manifest.settings {
-                                // Show what was stored: secrets go blank, other fields lose stray spaces.
-                                values[s.key] = s.type.hasPrefix("secret") ? "" : (values[s.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                            }
-                            saved = values
-                            busy = false
-                            withAnimation { justSaved = true }
-                            try? await Task.sleep(for: .seconds(2.5))
-                            withAnimation { justSaved = false }
-                        }
-                    }
-                    .buttonStyle(.pillProminent)
-                    .disabled(!changed || busy)
-                    .keyboardShortcut(changed ? .defaultAction : nil)
+                    .controlSize(.small)
+                    .disabled(!row.missing.isEmpty || busy)
                 }
+                .padding(.vertical, 2)
             }
-        } header: {
-            HStack {
-                Label(row.manifest.name, systemImage: AddOnStyle.symbol(row.id))
-                Spacer()
-                HStack(spacing: 5) {
-                    Circle().fill(status.1).frame(width: 7, height: 7)
-                        .ripple(status.1, trigger: status.0)
-                    Text(status.0)
-                    // When it last ran, so "Connected" is backed by something you can see.
-                    if row.approved, let last = model.audit.first(where: { $0.actor == row.id }) {
-                        TimelineView(.periodic(from: .now, by: 30)) { _ in
-                            Text("· checked \(Ago.text(millis: last.at))")
+
+            if expanded {
+                if !row.approved {
+                    if model.changedAddOns.contains(row.manifest.name) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Changed since you last allowed it").font(.callout.weight(.semibold))
+                            ForEach(PermissionDiff.lines(old: AppModel.approvedPermissions(row.id), new: ApprovedPermissions(row.manifest)), id: \.self) {
+                                Label($0, systemImage: "exclamationmark.triangle.fill").font(.callout)
+                            }
+                        }.foregroundStyle(Brand.caution).padding(.vertical, 2)
+                    }
+                    ForEach(permissionLines, id: \.0) { Label($0.0, systemImage: $0.1) }
+                    HStack {
+                        if AppModel.keptOff.contains(row.id) {
+                            Text("Kept off: it won't ask again until you allow it.").font(.callout).foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        if model.changedAddOns.contains(row.manifest.name) {
+                            Button("Keep off") { Task { await model.keepOff(row.id) } }.buttonStyle(.pill)
+                                .help("Leave \(row.manifest.name) off and stop asking; Allow still works any time")
+                        }
+                        Button("Allow \(row.manifest.name)") { Task { await model.allow(row.id) } }
+                            .buttonStyle(.pillProminent)
+                    }
+                } else {
+                    ForEach(row.manifest.settings, id: \.key) { field($0) }
+                    HStack {
+                        if busy { ProgressView().controlSize(.small) }
+                        if justSaved {
+                            Label("Saved", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                                .transition(.opacity)
+                        }
+                        Spacer()
+                        if row.id == "vercel" {
+                            Button("Auto-fill") { Task { await autoFillVercel() } }
+                                .buttonStyle(.pill).disabled(busy)
+                                .help("Read your Vercel projects, team ID, sites and GitHub token automatically from your saved keys and local repos")
+                            Button("Pick repo…") { detectVercelRepo() }
+                                .buttonStyle(.pill)
+                                .help("Read project and team IDs from .vercel/project.json and GitHub repo/branch from .git/config")
+                        }
+                        if row.manifest.settings.contains(where: { $0.type.hasPrefix("secret") }) {
+                            ConfirmButton(title: "Forget saved key…", question: "Forget \(row.manifest.name)'s saved key?",
+                                          detail: "Deletes Hmunmawi's saved copy from Keychain. Your own files and CLI logins are untouched.") {
+                                Task { busy = true; await model.forget(row); isPaused = true; busy = false }
+                            }
+                        }
+                        if row.manifest.actions.contains("notify"), row.manifest.poll != nil {
+                            // Only asks the server whether it answers: nothing is sent to your phone.
+                            Button("Check Now") { Task { busy = true; await model.check(row); busy = false } }
+                                .buttonStyle(.pill).disabled(!row.missing.isEmpty || isPaused)
+                                .help("Checks that the alert service answers, without sending you anything")
+                        }
+                        Button(row.manifest.actions.contains("notify") ? "Send Test" : "Check Now") {
+                            Task { busy = true; await model.test(row); busy = false }
+                        }
+                        .buttonStyle(.pill)
+                        .disabled(!row.missing.isEmpty || isPaused)
+                        Button("Save") {
+                            Task {
+                                busy = true
+                                await model.save(values, for: row)
+                                for s in row.manifest.settings {
+                                    // Show what was stored: secrets go blank, other fields lose stray spaces.
+                                    values[s.key] = s.type.hasPrefix("secret") ? "" : (values[s.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                }
+                                saved = values
+                                isPaused = false
+                                busy = false
+                                withAnimation { justSaved = true }
+                                try? await Task.sleep(for: .seconds(2.5))
+                                withAnimation { justSaved = false }
+                            }
+                        }
+                        .buttonStyle(.pillProminent)
+                        .disabled(!changed || busy)
+                        .keyboardShortcut(changed ? .defaultAction : nil)
                     }
                 }
-                .font(.callout).foregroundStyle(.secondary)
             }
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if row.id == "x" {
-                    // One description only (the add-on's summary below says what it reads).
-                    if XFileFeed.shared.effectivePath.isEmpty && model.value("file", for: "x").isEmpty {
-                        Label("Needs an X file: a small JSON file your own bot or script writes (the format is in docs/X-FILE.md). Set it under General → X. Without one, X stays off.",
-                              systemImage: "doc.badge.gearshape")
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    } else if !XFileFeed.planLine.isEmpty {
-                        Text(XFileFeed.planLine).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    if row.id == "x" {
+                        // One description only (the add-on's summary below says what it reads).
+                        if XFileFeed.shared.effectivePath.isEmpty && model.value("file", for: "x").isEmpty {
+                            Label("Needs an X file: a small JSON file your own bot or script writes (the format is in docs/X-FILE.md). Set it under General → X. Without one, X stays off.",
+                                  systemImage: "doc.badge.gearshape")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        } else if !XFileFeed.planLine.isEmpty {
+                            Text(XFileFeed.planLine).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                }
-                if let helperNote {
-                    Text(helperNote).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                if row.approved, rowDisplay.tone != .good, let problem = rowDisplay.detail {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Brand.bad)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let summary = row.manifest.summary { Text(summary).font(.footnote).foregroundStyle(.secondary) }
-                if row.id == "ntfy", let sent = model.audit.first(where: { $0.actor == "ntfy" && $0.action == "plugin.delivered" }) {
-                    let at = sent.detail[path: "sent_at"]?.string.flatMap { ISO8601DateFormatter().date(from: $0) }
-                        ?? Date(timeIntervalSince1970: Double(sent.at) / 1000)
-                    Text("Last alert delivered \(at.formatted(date: .abbreviated, time: .shortened))" + (sent.detail[path: "via"]?.string.map { " (sent by \($0))" } ?? ""))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if row.id == "ntfy" {
-                    // ntfy.sh is public: anyone who knows (or guesses) the topic name can read the alerts sent to it.
-                    Label("ntfy.sh topics are public: anyone who knows the name can read what's sent there. Use a long, random topic name (like hm-7f3k9q2xv8), not your app's name.",
-                          systemImage: "lock.trianglebadge.exclamationmark")
-                        .font(.footnote).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
+                    if let helperNote {
+                        Text(helperNote).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if row.approved, rowDisplay.tone != .good, let problem = rowDisplay.detail {
+                        Label(problem, systemImage: isPaused ? "pause.circle" : "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(isPaused ? Color.secondary : Brand.bad)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let summary = row.manifest.summary { Text(summary).font(.footnote).foregroundStyle(.secondary) }
+                    if row.id == "ntfy", let sent = model.audit.first(where: { $0.actor == "ntfy" && $0.action == "plugin.delivered" }) {
+                        let at = sent.detail[path: "sent_at"]?.string.flatMap { ISO8601DateFormatter().date(from: $0) }
+                            ?? Date(timeIntervalSince1970: Double(sent.at) / 1000)
+                        Text("Last alert delivered \(at.formatted(date: .abbreviated, time: .shortened))" + (sent.detail[path: "via"]?.string.map { " (sent by \($0))" } ?? ""))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if row.id == "ntfy" {
+                        // ntfy.sh is public: anyone who knows (or guesses) the topic name can read the alerts sent to it.
+                        Label("ntfy.sh topics are public: anyone who knows the name can read what's sent there. Use a long, random topic name (like hm-7f3k9q2xv8), not your app's name.",
+                              systemImage: "lock.trianglebadge.exclamationmark")
+                            .font(.footnote).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
         .onAppear {
+            isPaused = DisconnectedConnections.contains(row.id)
+            expanded = !row.approved || !row.missing.isEmpty || (!isPaused && rowDisplay.tone == .bad)
             for s in row.manifest.settings where !s.type.hasPrefix("secret") { values[s.key] = model.value(s.key, for: row.id) }
             saved = values
         }

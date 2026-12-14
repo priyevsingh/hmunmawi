@@ -1622,7 +1622,7 @@ final class AppModel {
     /// Menu bar → Check all (and ⇧⌘R): every connected source that reads data checks now concurrently (max 4 at once).
     func checkAll() async {
         guard let engine, checkProgress == nil else { return }
-        let ready = addOns.filter { $0.approved && $0.missing.isEmpty && $0.manifest.poll != nil }
+        let ready = addOns.filter { $0.approved && $0.missing.isEmpty && $0.manifest.poll != nil && !DisconnectedConnections.contains($0.id) }
         await pollRows(ready, engine: engine)
     }
 
@@ -1633,7 +1633,7 @@ final class AppModel {
         let cutoff = Date.now.addingTimeInterval(-300)
         let lastSeenByName = Dictionary(uniqueKeysWithValues: status.connections.compactMap { c in c.lastSeen.map { (c.name, $0) } })
         let stale = addOns.filter { row in
-            guard row.approved, row.missing.isEmpty, row.manifest.poll != nil else { return false }
+            guard row.approved, row.missing.isEmpty, row.manifest.poll != nil, !DisconnectedConnections.contains(row.id) else { return false }
             guard let seen = lastSeenByName[row.manifest.name] else { return true }
             return seen < cutoff
         }
@@ -2074,6 +2074,25 @@ final class AppModel {
     func recordAgent(agent: String, command: String) async {
         guard command != "status" else { return }
         try? await liveStore?.appendAudit(actor: "agent:\(agent)", action: "agent.\(command)", subject: command)
+    }
+
+    /// Pauses or resumes a connection without deleting its saved Keychain credentials.
+    func setConnectionPaused(_ row: AddOnRow, paused: Bool) async {
+        if paused {
+            DisconnectedConnections.mark(row.id)
+            try? await liveStore?.appendAudit(actor: "app", action: "plugin.paused", subject: "plugin:\(row.id)")
+            await refreshAddOns()
+            updateTruth()
+        } else {
+            DisconnectedConnections.clear(row.id)
+            try? await liveStore?.appendAudit(actor: "app", action: "plugin.resumed", subject: "plugin:\(row.id)")
+            await refreshAddOns()
+            if row.missing.isEmpty && row.manifest.poll != nil {
+                await check(row)
+            } else {
+                updateTruth()
+            }
+        }
     }
 
     /// Forgets a connection's saved keys (the add-on stays installed, asking for keys again).

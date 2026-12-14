@@ -41,4 +41,10 @@ import Testing
         let s = SystemStatus.make(audit: [], addOns: [vercel], backups: URL(filePath: "/tmp"), launchedAt: 0, disconnected: ["vercel"])
         #expect(s.connections.isEmpty)
     }
+
+    @Test func aPausedConnectionWithKeysKeptIsExcludedFromStatus() throws {
+        let vercel = try row(id: "vercel", missing: [])
+        let s = SystemStatus.make(audit: [], addOns: [vercel], backups: URL(filePath: "/tmp"), launchedAt: 0, disconnected: ["vercel"])
+        #expect(s.connections.isEmpty)
+    }
 }

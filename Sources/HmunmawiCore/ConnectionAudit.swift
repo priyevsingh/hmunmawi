@@ -23,7 +23,10 @@ public enum ConnectionAudit {
     }
 
     public static func display(audit: [AuditEntry], actor: String, approved: Bool, missing: Bool,
-                               coveredByFile: Bool = false, viaFileLabel: String? = nil) -> RowDisplay {
+                               paused: Bool = false, coveredByFile: Bool = false, viaFileLabel: String? = nil) -> RowDisplay {
+        if paused {
+            return RowDisplay(label: "Off", tone: .caution, detail: "Paused - saved keys are kept in Keychain. Turn back on anytime.")
+        }
         if coveredByFile, let viaFileLabel { return RowDisplay(label: viaFileLabel, tone: .good, detail: nil) }
         if !approved { return RowDisplay(label: "Needs your OK", tone: .caution, detail: nil) }
         if missing { return RowDisplay(label: "Needs setup", tone: .caution, detail: nil) }

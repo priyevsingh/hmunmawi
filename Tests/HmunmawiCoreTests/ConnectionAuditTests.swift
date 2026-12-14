@@ -71,4 +71,13 @@ import Testing
         #expect(recovered.label == "Connected")
         #expect(recovered.tone == .good)
     }
+
+    @Test func pausedConnectionShowsOffEvenWithOlderFailureAndKeptKeys() {
+        let fail = AuditEntry(id: 2, at: 200, actor: "vercel", action: "plugin.poll_failed", subject: nil,
+                              detail: .object(["error": .string("vercel_failed: 404")]))
+        let d = ConnectionAudit.display(audit: [fail], actor: "vercel", approved: true, missing: false, paused: true)
+        #expect(d.label == "Off")
+        #expect(d.tone == .caution)
+        #expect(d.detail?.contains("saved keys are kept") == true)
+    }
 }
