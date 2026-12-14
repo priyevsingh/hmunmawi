@@ -175,7 +175,10 @@ public enum XFileNumbers {
             let to = (r["to"] as? String).flatMap { s -> String? in
                 let h = s.hasPrefix("@") ? String(s.dropFirst()) : s
                 return XNative.validHandle(h).map { "@\($0)" } } ?? "a reply"
-            return .object(["to": .string(to), "url": .string(url), "views": num(int(r["views"]))])
+            var obj: [String: JSONValue] = ["to": .string(to), "url": .string(url), "views": num(int(r["views"]))]
+            let replyTitle = text(r["title"], 200)
+            if replyTitle != .null { obj["title"] = replyTitle }
+            return .object(obj)
         }
         let pinnedItems = postList(g["pinned_items"])
         let articles = postList(g["articles"], article: true)

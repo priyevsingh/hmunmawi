@@ -2,6 +2,18 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.3 (build 218), 14 Dec 2026
+
+**In plain English**
+
+- **Pinned articles and real reply titles on your X card.** Hmunmawi's Safari X read now picks up pinned posts (including pinned quote posts and videos), published X Articles with their full titles, and the recipient or reply excerpt on Top replies instead of showing "a reply".
+
+**Fixed**
+
+- Updated `XNative.scanFunction` (`Sources/HmunmawiCore/XNative.swift`) to scope post extraction via `closest('article')`, extract X Article leaf titles, detect inline `Pinned` badges, infer `reply_to` from parent `<article>` nodes in `<li>` threads or leading `@handle` mentions, and extract text when `[lang]` is omitted.
+- Updated `XSafariReader.readIfDue` (`Sources/HmunmawiApp/XSafariReader.swift`) to read `["with_replies", "", "articles"]` and merge `pinnedIDs`, `followers`, `replyTo`, and `article` across tabs cleanly.
+- Preserved `reply_to`, `article`, and `top_replies[].title` across `XNative.file`, `XFileNumbers.glance`, `PortalPublisher.xRows`, and `GrowthPage.xGlance`.
+
 ## 1.9.2 (build 217), 14 Dec 2026
 
 **In plain English**

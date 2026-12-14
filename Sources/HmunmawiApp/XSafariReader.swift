@@ -40,17 +40,41 @@ final class XSafariReader {
         var merged: [String: XNative.Post] = [:]
         var counts: XNative.Read?
         var originals: [XNative.Post] = []
-        for page in ["with_replies", ""] {          // replies tab first; the posts tab (originals only) tells posts from replies
+        for page in ["with_replies", "", "articles"] {  // replies, posts (for pinned + originals), and articles tab
             let url = "https://x.com/\(h)" + (page.isEmpty ? "" : "/\(page)")
             guard let answer = await Self.readTab(url: url, js: XNative.storeJS(handle: h)) else {
+                if page == "articles" { continue }
                 note = "Couldn't use Safari. Allow Hmunmawi to control Safari (Settings → Permissions)."; return note
             }
             do {
                 let r = try XNative.parse(answer, handle: h)
-                counts = counts ?? r
-                if page.isEmpty { originals = r.posts }
-                for p in r.posts { merged[p.url] = merged[p.url] ?? p }
+                if var c = counts {
+                    c.followers = c.followers ?? r.followers
+                    c.following = c.following ?? r.following
+                    if !r.pinnedIDs.isEmpty {
+                        let extra = r.pinnedIDs.filter { !c.pinnedIDs.contains($0) }
+                        c.pinnedIDs = page.isEmpty ? (r.pinnedIDs + c.pinnedIDs.filter { !r.pinnedIDs.contains($0) }) : (c.pinnedIDs + extra)
+                        c.pinned = c.pinnedIDs.first
+                    }
+                    counts = c
+                } else {
+                    counts = r
+                }
+                if page.isEmpty || page == "articles" { originals += r.posts }
+                for p in r.posts {
+                    if var old = merged[p.url] {
+                        old.replyTo = old.replyTo ?? p.replyTo
+                        old.article = old.article ?? p.article
+                        if old.text.isEmpty && !p.text.isEmpty { old.text = p.text }
+                        old.impressions = max(old.impressions, p.impressions)
+                        old.likes = max(old.likes, p.likes)
+                        merged[p.url] = old
+                    } else {
+                        merged[p.url] = p
+                    }
+                }
             } catch {
+                if page == "articles" { continue }
                 if merged.isEmpty { note = "X didn't give your numbers: \(error). Are you signed in to x.com as @\(h) in Safari?"; return note }
             }
         }
@@ -101,7 +125,7 @@ final class XSafariReader {
                 do { answer = try await tab.js(js) }
                 catch SafariAuto.Failure.noTab { break }
                 catch { answer = "{\"error\":\"\(error)\"}" }
-                if answer.contains(until.replacingOccurrences(of: "\\\"", with: "\"")) || answer.contains("signed out") { break }
+                if answer.contains(until.replacingOccurrences(of: "\\\"", with: "\"")) || answer.contains("\"empty\":true") || answer.contains("signed out") { break }
             }
             _ = await tab.close()
         } catch {

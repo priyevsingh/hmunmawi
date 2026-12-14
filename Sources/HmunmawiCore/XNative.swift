@@ -18,26 +18,97 @@ public enum XNative {
     static let scanFunction = #"""
     function hmNum(s){var m=/([\d.,]+)\s*([KkMm]?)/.exec(s||''); if(!m) return 0; var n=parseFloat(m[1].replace(/,/g,'')); if(isNaN(n)) return 0; return Math.round(n*({k:1e3,m:1e6}[m[2].toLowerCase()]||1));}
     function hmWhen(id){try{return new Date(Number((BigInt(id)>>22n)+1288834974657n)).toISOString();}catch(e){return null;}}
+    function hmArtTitle(link){
+      var leaves=[];
+      Array.prototype.forEach.call(link.querySelectorAll('span,div'),function(el){
+        if(el.children.length!==0) return;
+        var t=(el.innerText||'').replace(/\s+/g,' ').trim();
+        if(t && t!=='Article') leaves.push(t);
+      });
+      return leaves[0]||null;
+    }
+    function hmOwnText(box,who){
+      var langs=Array.prototype.filter.call(box.querySelectorAll('[lang]'),function(el){
+        return el.closest('article')===box && (el.innerText||'').trim()!=='Show more';
+      }).map(function(el){return (el.innerText||'').trim();}).filter(Boolean);
+      if(langs.length) return langs.join('\n').slice(0,600);
+      var out=[];
+      Array.prototype.forEach.call(box.querySelectorAll('span,div,a'),function(el){
+        if(el.closest('article')!==box || el.children.length!==0) return;
+        if(el.closest('[role=group]')) return;
+        var a=el.closest('a[href]');
+        if(a){
+          var h=a.getAttribute('href')||'';
+          if(h==='/'+(who||'') || /^\/[A-Za-z0-9_]{1,15}\/status\/\d+(\/analytics)?$/.test(h)) return;
+        }
+        var t=(el.innerText||'').replace(/\s+/g,' ').trim();
+        if(!t || t==='Pinned' || t==='Show more' || /^window\.__xClientTextFormatters/.test(t)) return;
+        if(out.indexOf(t)<0) out.push(t);
+      });
+      return out.join(' ').slice(0,600);
+    }
     function hmScan(acc){
       Array.prototype.forEach.call(document.querySelectorAll('[role=group][aria-label]'),function(g){
         var lab=g.getAttribute('aria-label')||''; if(!/\b(views?|repl(y|ies)|likes?|reposts?|bookmarks?)\b/i.test(lab)) return;
-        var box=g, id=null, who=null;
-        for(var i=0;i<14&&box.parentElement;i++){
-          box=box.parentElement;
-          if(box.querySelectorAll('[role=group][aria-label]').length>1){box=null;break;}
-          var a=Array.prototype.find.call(box.querySelectorAll('a[href*="/status/"]'),function(x){return /^\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(x.getAttribute('href'));});
-          if(a){var m=/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)$/.exec(a.getAttribute('href')); who=m[1]; id=m[2]; break;}
+        var box=g.closest('article'), id=null, who=null;
+        if(box){
+          if(g.parentElement && g.parentElement.closest('article')!==box) return;
+          var a=Array.prototype.find.call(box.querySelectorAll('a[href*="/status/"]'),function(x){
+            return x.closest('article')===box && /^\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(x.getAttribute('href'));
+          });
+          if(a){var m=/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)$/.exec(a.getAttribute('href')); who=m[1]; id=m[2];}
+        } else {
+          box=g;
+          for(var i=0;i<14&&box.parentElement;i++){
+            box=box.parentElement;
+            if(box.querySelectorAll('[role=group][aria-label]').length>1){box=null;break;}
+            var a2=Array.prototype.find.call(box.querySelectorAll('a[href*="/status/"]'),function(x){return /^\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(x.getAttribute('href'));});
+            if(a2){var m2=/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)$/.exec(a2.getAttribute('href')); who=m2[1]; id=m2[2]; break;}
+          }
         }
         if(!box||!id) return;
-        var lang=box.querySelector('[lang]'), full=box.innerText||'';
+        var full=box.innerText||'';
+        var ownText=hmOwnText(box,who);
+        var artTitle=null;
+        Array.prototype.forEach.call(box.querySelectorAll('a[href*="/status/"]'),function(lnk){
+          if(artTitle) return;
+          if(!/^Article/i.test((lnk.innerText||'').trim())) return;
+          if(lnk.closest('article')===box) artTitle=hmArtTitle(lnk);
+        });
+        if(!ownText){
+          var anyArt=Array.prototype.find.call(box.querySelectorAll('a[href*="/status/"]'),function(lnk){return /^Article/i.test((lnk.innerText||'').trim());});
+          if(anyArt) ownText=hmArtTitle(anyArt)||'';
+        }
         var rep=/Replying to\s+@?([A-Za-z0-9_]{1,15})/i.exec(full);
+        var replyTo=rep?rep[1]:null;
+        var li=box.closest('li');
+        var hasPrevArt=false;
+        if(!replyTo && li){
+          var prevArts=Array.prototype.slice.call(li.querySelectorAll('article'));
+          var idx=prevArts.indexOf(box);
+          for(var j=idx-1;j>=0;j--){
+            if(prevArts[j].contains(box) || box.contains(prevArts[j])) continue;
+            hasPrevArt=true;
+            var pa=Array.prototype.find.call(prevArts[j].querySelectorAll('a[href^="/"]'),function(x){
+              return x.closest('article')===prevArts[j] && /^\/[A-Za-z0-9_]{1,15}$/.test(x.getAttribute('href')||'');
+            });
+            if(pa){replyTo=pa.getAttribute('href').slice(1); break;}
+          }
+        }
+        if(!replyTo){
+          var lead=/^\s*@([A-Za-z0-9_]{1,15})\b/.exec(ownText);
+          if(lead) replyTo=lead[1];
+        }
+        var isPinned=Array.prototype.some.call(box.querySelectorAll('span'),function(s){
+          return s.closest('article')===box && (s.innerText||'').trim()==='Pinned';
+        }) || /(^|\n)\s*Pinned\s*(\n|$)/i.test(full);
         var c={replies:0,reposts:0,likes:0,bookmarks:0,views:0};
         lab.split(',').forEach(function(p){var m=/^\s*([\d.,]+[KkMm]?)\s+([A-Za-z]+)/.exec(p); if(!m) return; var w=m[2].toLowerCase();
           if(w.indexOf('repl')===0) c.replies=hmNum(m[1]); else if(w.indexOf('repost')===0) c.reposts=hmNum(m[1]); else if(w.indexOf('like')===0) c.likes=hmNum(m[1]);
           else if(w.indexOf('bookmark')===0) c.bookmarks=hmNum(m[1]); else if(w.indexOf('view')===0) c.views=hmNum(m[1]);});
-        acc[id]={id:id,author:who,created_at:hmWhen(id),text:((lang&&lang.innerText)||'').slice(0,600),reply:!!rep,reply_to:rep?rep[1]:null,
-          article:null,views:c.views,likes:c.likes,replies:c.replies,reposts:c.reposts,quotes:0,bookmarks:c.bookmarks,
-          pinned:/(^|\n)\s*Pinned\s*(\n|$)/i.test(full)};
+        acc[id]={id:id,author:who,created_at:hmWhen(id),text:ownText,reply:!!(rep||hasPrevArt),reply_to:replyTo,
+          article:artTitle?artTitle.slice(0,200):null,views:c.views,likes:c.likes,replies:c.replies,reposts:c.reposts,quotes:0,bookmarks:c.bookmarks,
+          pinned:isPinned};
       });
     }
     """#
@@ -55,7 +126,12 @@ public enum XNative {
           var fing=stat('a[href$="/following"]',/([\\d.,]+)\\s*([KkMm]?)\\s*Following/i);
           if(/^\\/(i\\/flow|login)/.test(location.pathname.toLowerCase())) return JSON.stringify({error:'signed out or wrong account'});
           var list=Object.keys(acc).map(function(k){return acc[k];}).filter(function(p){return (p.author||'').toLowerCase()===ME;});
-          if(!list.length) return JSON.stringify({error:'still loading', count:0});
+          if(!list.length){
+            if(/\\/articles$/i.test(location.pathname) && document.querySelectorAll('nav a, a[role=tab]').length && (document.body.innerText||'').length>200){
+              return JSON.stringify({followers:fol,following:fing,pinned:null,pinned_ids:[],count:0,tweets:[],empty:true});
+            }
+            return JSON.stringify({error:'still loading', count:0});
+          }
           var pins=list.filter(function(p){return p.pinned;}).map(function(p){return p.id;});
           return JSON.stringify({followers:fol,following:fing,pinned:pins[0]||null,pinned_ids:pins,count:list.length,
             tweets:list.map(function(p){var q=Object.assign({},p); delete q.pinned; delete q.author; return q;})});
@@ -206,7 +282,12 @@ public enum XNative {
         }
         g["top_replies"] = read.posts.filter { $0.type == "reply" && when($0) >= cutoff }
             .sorted { $0.impressions > $1.impressions }.prefix(2)
-            .map { r -> [String: Any] in ["to": r.replyTo.map { "@\($0)" } ?? "a reply", "url": r.url, "views": r.impressions] }
+            .map { r -> [String: Any] in
+                var item: [String: Any] = ["to": r.replyTo.map { "@\($0)" } ?? "a reply", "url": r.url, "views": r.impressions]
+                let snippet = title(r)
+                if !snippet.isEmpty { item["title"] = snippet }
+                return item
+            }
         return g
     }
 
@@ -221,8 +302,13 @@ public enum XNative {
         let earlier = history.keys.filter { $0 < today }.sorted().last
         var doc: [String: Any] = [
             "generated": iso.string(from: now), "source": "Hmunmawi Safari read of your own X page",
-            "posts": week.map { p in ["type": p.type, "text": p.text, "url": p.url, "created_at": p.created_at, "impressions": p.impressions,
-                                      "likes": p.likes, "replies": p.replies, "reposts": p.reposts, "quotes": p.quotes, "bookmarks": p.bookmarks] as [String: Any] },
+            "posts": week.map { p in
+                var row: [String: Any] = ["type": p.type, "text": p.text, "url": p.url, "created_at": p.created_at, "impressions": p.impressions,
+                                          "likes": p.likes, "replies": p.replies, "reposts": p.reposts, "quotes": p.quotes, "bookmarks": p.bookmarks]
+                if let replyTo = p.replyTo { row["reply_to"] = replyTo }
+                if let article = p.article { row["article"] = article }
+                return row
+            },
             "totals_7d": ["posts": week.count, "impressions": week.reduce(0) { $0 + $1.impressions }, "likes": week.reduce(0) { $0 + $1.likes },
                           "replies": week.reduce(0) { $0 + $1.replies }, "reposts": week.reduce(0) { $0 + $1.reposts }],
         ]

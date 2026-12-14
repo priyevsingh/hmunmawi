@@ -274,8 +274,11 @@ extension PortalPublisher {
         if let t = g[path: "taking_off"], t != .null { rows.append(row("off", "Taking off", t)) }
         else if let why = g[path: "taking_off_reason"]?.string { rows.append(.init(kind: "off", label: "Taking off", title: why)) }
         for r in g[path: "top_replies"]?.array ?? [] {
-            rows.append(.init(kind: "replies", label: "Top reply", title: "A reply", url: r[path: "url"]?.string,
-                              views: int(r[path: "views"]), to: r[path: "to"]?.string))
+            let to = r[path: "to"]?.string
+            let cleanTo = (to == nil || to == "a reply") ? nil : to
+            let title = r[path: "title"]?.string ?? cleanTo ?? "A reply"
+            rows.append(.init(kind: "replies", label: "Top reply", title: title, url: r[path: "url"]?.string,
+                              views: int(r[path: "views"]), to: cleanTo == title ? nil : cleanTo))
         }
         return rows
     }

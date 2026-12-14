@@ -183,3 +183,30 @@ import Testing
         #expect(withLedger?.read != nil)
     }
 }
+
+@Suite struct XGlancePortalRenderingTests {
+    @Test @MainActor func xRowsAndGrowthGlanceShowReplyTitleOrHandleInsteadOfAReply() {
+        let glance: JSONValue = .object([
+            "pinned_items": .array([
+                .object(["title": .string("Shipping calmly"), "kind": .string("article"), "url": .string("https://x.com/example/status/1"), "views": .number(400), "likes": .number(5)])
+            ]),
+            "top_replies": .array([
+                .object(["to": .string("@friend"), "title": .string("@friend good catch on locking"), "url": .string("https://x.com/example/status/2"), "views": .number(83)]),
+                .object(["to": .string("a reply"), "url": .string("https://x.com/example/status/3"), "views": .number(59)])
+            ])
+        ])
+        let rows = PortalPublisher.xRows(glance)
+        let replyRows = rows.filter { $0.kind == "replies" }
+        #expect(replyRows.count == 2)
+        #expect(replyRows[0].title == "@friend good catch on locking")
+        #expect(replyRows[0].to == "@friend")
+        #expect(replyRows[1].title == "A reply")
+        #expect(replyRows[1].to == nil)
+
+        let facts = GrowthPage.xGlance(glance)
+        let replyFacts = facts.filter { $0.label == "Top reply" }
+        #expect(replyFacts.count == 2)
+        #expect(replyFacts[0].value.contains("good catch on locking") && replyFacts[0].value.contains("To @friend"))
+        #expect(!replyFacts[1].value.contains("To a reply"))
+    }
+}

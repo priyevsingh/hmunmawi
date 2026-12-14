@@ -66,7 +66,9 @@ import Testing
         #expect((g["taking_off"] as? [String: Any])?["url"] as? String == "https://x.com/example/status/901")
         let replies = try #require(g["top_replies"] as? [[String: Any]])
         #expect(replies.count == 2 && replies[0]["to"] as? String == "@friend" && replies[0]["views"] as? Int == 1200)
+        #expect(replies[0]["title"] as? String == "@friend agreed")
         #expect(replies[1]["to"] as? String == "a reply")           // an odd handle from the page is never shown
+        #expect(replies[1]["title"] as? String == "@other yes")
     }
 
     @Test func nothingTakingOffSaysWhy() throws {
@@ -79,13 +81,14 @@ import Testing
         let raw: [String: Any] = [
             "pinned": ["title": "Mine", "url": "https://x.com/example/status/1", "views": 10],
             "latest_article": ["title": "Bad", "url": "https://evil.example.com/x"],
-            "top_replies": [["to": "@friend", "url": "https://x.com/example/status/2", "views": 5],
+            "top_replies": [["to": "@friend", "title": "Helpful reply text", "url": "https://x.com/example/status/2", "views": 5],
                             ["to": "@x", "url": "javascript:alert(1)"]],
         ]
         let g = XFileNumbers.glance(raw)
         #expect(g[path: "pinned.url"]?.string == "https://x.com/example/status/1")
         #expect(g[path: "latest_article"] == .null)
         #expect(g[path: "top_replies"]?.array?.count == 1)
+        #expect(g[path: "top_replies"]?.array?.first?[path: "title"]?.string == "Helpful reply text")
         #expect(XFileNumbers.glance(["latest_article": ["url": "nope"]]) == .null)
     }
 
@@ -173,6 +176,7 @@ import Testing
         #expect(js.contains("var ME='example_1'"))
         #expect(!js.contains("react-root") && !js.contains("data-testid") && !js.contains("getState"))
         #expect(js.contains("role=group") && js.contains("__hmPosts") && js.contains("BigInt"))
+        #expect(js.contains("closest('article')") && js.contains("hmArtTitle"))
     }
 
     @Test func aScreenReadAnswerParses() throws {
@@ -209,11 +213,19 @@ import Testing
     }
 
     @Test func anEarlierFileRoundTrips() throws {
-        let read = XNative.Read(followers: 10, following: 5, posts: [Self.post("2", "2026-12-10T08:00:00Z", type: "reply", views: 7)])
+        var reply = Self.post("2", "2026-12-10T08:00:00Z", type: "reply", views: 7)
+        reply.replyTo = "friend"
+        var articlePost = Self.post("3", "2026-12-10T09:00:00Z", type: "post", views: 200)
+        articlePost.article = "Notes on shipping calm software"
+        let read = XNative.Read(followers: 10, following: 5, posts: [reply, articlePost])
         var history: [String: Int] = [:]
         let doc = XNative.file(handle: "example", read: read, now: Self.now, today: "2026-12-10", history: &history)
         let back = XNative.posts(fromFile: doc, handle: "example")
-        #expect(back.count == 1 && back[0].type == "reply" && back[0].impressions == 7)
+        #expect(back.count == 2)
+        let rBack = try #require(back.first { $0.url.hasSuffix("/2") })
+        let aBack = try #require(back.first { $0.url.hasSuffix("/3") })
+        #expect(rBack.type == "reply" && rBack.impressions == 7 && rBack.replyTo == "friend")
+        #expect(aBack.article == "Notes on shipping calm software")
         #expect(XNative.posts(fromFile: doc, handle: "someoneelse").isEmpty)
     }
 }
