@@ -328,9 +328,10 @@ public enum DisconnectedConnections {
 
 public enum SecretRebinder {
     /// Tries to read from the catalog or defaults and write into the Keychain with the current app signature.
+    /// Pass `force: true` to refresh an already-readable Keychain secret (e.g. an expired OAuth refresh token) from disk.
     public static func rebind(store: KeychainSecretStore, catalog: SecretSourceCatalog, plugin: String, name: String,
-                              pass: SecretReadPass? = nil) -> Bool {
-        if (try? store.peekSecret(plugin: plugin, name: name))?.isEmpty == false { return true }
+                              pass: SecretReadPass? = nil, force: Bool = false) -> Bool {
+        if !force, (try? store.peekSecret(plugin: plugin, name: name))?.isEmpty == false { return true }
         // Disconnected on purpose: never re-import from a file (see DisconnectedConnections).
         if DisconnectedConnections.contains(plugin) { return false }
         guard let value = readValue(catalog: catalog, plugin: plugin, name: name, pass: pass), !value.isEmpty else { return false }

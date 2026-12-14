@@ -84,6 +84,73 @@ private final class Box: @unchecked Sendable { var request: URLRequest? }
             try await GoogleUserToken.fetch(signInJSON: #"{"client_id":"a","client_secret":"s","refresh_token":"r","token_uri":"https://evil.example/token"}"#, transport: ok)
         }
     }
+
+    @Test func expiredSignInRefreshesFromSourceAndRetriesOnce() async throws {
+        let staleJSON = #"{"client_id":"id","client_secret":"sec","refresh_token":"old-rt"}"#
+        let freshJSON = #"{"client_id":"id","client_secret":"sec","refresh_token":"new-rt"}"#
+
+        struct RefreshingStore: SecretStore {
+            let initial: String
+            let refreshed: String?
+            func secret(plugin: String, name: String) throws -> String? { initial }
+            func refreshFromSource(plugin: String, name: String) -> String? {
+                name == "signIn" ? refreshed : nil
+            }
+        }
+
+        struct SequenceTransport: HTTPTransport {
+            let handler: @Sendable (URLRequest) -> (Int, String)
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let (status, body) = handler(request)
+                return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let okID = "yt-ok-\(UUID().uuidString)"
+        let failID = "yt-fail-\(UUID().uuidString)"
+        let manifestOK = try JSONDecoder().decode(
+            PluginManifest.self,
+            from: Data(#"{"id":"\#(okID)","name":"YouTube","version":"0.1.0","protocol":1,"executable":"youtube-addon","emits":[],"summary":"","permissions":{"hosts":["www.googleapis.com"],"secrets":["signIn"]},"settings":[]}"#.utf8)
+        )
+        let manifestFail = try JSONDecoder().decode(
+            PluginManifest.self,
+            from: Data(#"{"id":"\#(failID)","name":"YouTube","version":"0.1.0","protocol":1,"executable":"youtube-addon","emits":[],"summary":"","permissions":{"hosts":["www.googleapis.com"],"secrets":["signIn"]},"settings":[]}"#.utf8)
+        )
+        let spec = HTTPRequestSpec(
+            method: "GET",
+            url: "https://www.googleapis.com/youtube/v3/channels?part=statistics&mine=true",
+            headers: ["Authorization": "Bearer {{google-user-token}}"],
+            body: nil
+        )
+
+        // 1. Stale token -> 400 invalid_grant -> refreshes from source -> succeeds on retry
+        let gateOK = NetworkGate(
+            secrets: RefreshingStore(initial: staleJSON, refreshed: freshJSON),
+            transport: SequenceTransport { req in
+                if req.url?.host == "oauth2.googleapis.com" {
+                    let body = String(data: req.httpBody ?? Data(), encoding: .utf8) ?? ""
+                    if body.contains("refresh_token=old-rt") {
+                        return (400, #"{"error_description":"Token has been expired or revoked."}"#)
+                    }
+                    if body.contains("refresh_token=new-rt") {
+                        return (200, #"{"access_token":"fresh-at","expires_in":3599}"#)
+                    }
+                }
+                return (200, #"{"items":[]}"#)
+            }
+        )
+        let filled = try await gateOK.withGoogleUserToken(spec, for: manifestOK)
+        #expect(filled.headers["Authorization"] == "Bearer fresh-at")
+
+        // 2. When refreshFromSource returns nil, rethrows google_auth without looping
+        let gateFail = NetworkGate(
+            secrets: RefreshingStore(initial: staleJSON, refreshed: nil),
+            transport: SequenceTransport { _ in (400, #"{"error_description":"Token has been expired or revoked."}"#) }
+        )
+        await #expect(throws: WireError.self) {
+            _ = try await gateFail.withGoogleUserToken(spec, for: manifestFail)
+        }
+    }
 }
 
 import Testing
