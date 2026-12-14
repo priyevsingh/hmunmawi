@@ -2,6 +2,24 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.1 (build 216), 14 Dec 2026
+
+**In plain English**
+
+- **Connections stay calm and non-destructive.** Turning a connection off now pauses checks while keeping its saved Keychain credentials intact, with a separate "Forget saved key..." action when you really want to delete them. Connection cards are collapsible with a top pulse bar, filters, and inline error diagnosis.
+- **Google connections heal themselves.** When a Google Search Console or YouTube token expires, Hmunmawi refreshes it automatically using your saved refresh credentials instead of flagging a failure.
+- **Fresh Wall of Apps icons.** Apps on the community Wall of Apps now pick up their current live App Store icons automatically.
+
+**Added**
+
+- Non-destructive Connections On/Off toggle (`AppModel.setConnectionPaused`), collapsible connection cards, top Pulse & Filter bar, inline error diagnosis, and explicit `Forget saved key...` action in `SettingsView.swift` (PR #105).
+- Dynamic live App Store icon lookup for Wall of Apps (`WallOfApps`, `WallCommunity`, `scripts/wall-of-apps.py --refresh-icons`, `.github/workflows/wall-of-apps.yml`) (PR #103).
+
+**Fixed**
+
+- Self-healing Google OAuth token refresh via `SecretRebinder.rebind(..., force: true)`, `SecretStore.refreshFromSource`, and `NetworkGate.withGoogleUserToken` retry on `google_auth` (PR #104).
+- Updated `@cloudflare/vitest-plugin` from `1.10.3` to `1.11.3` in `Tests/Worker` (PR #101).
+
 ## 1.9.0 (build 215), 14 Dec 2026
 
 **In plain English**

@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.9.1",
+      "items": [
+        {
+          "title": "Non-destructive Connections On/Off switch",
+          "detail": "Turn any connection off without erasing its saved Keychain credentials, or use Forget saved key when you actually want to wipe them. Collapsible cards, a top pulse bar, and inline error diagnosis keep Settings calm and clear.",
+          "action": "settings:connections"
+        },
+        {
+          "title": "Self-healing Google OAuth tokens",
+          "detail": "Google Search Console and YouTube connections now automatically refresh expired OAuth tokens from your saved refresh credentials when an API call returns an auth error.",
+          "action": "settings:connections"
+        },
+        {
+          "title": "Live App Store icons on Wall of Apps",
+          "detail": "Community apps on the Wall of Apps now display their current live App Store icons automatically.",
+          "action": "settings:about"
+        }
+      ]
+    },
+    {
       "version": "1.9.0",
       "items": [
         {
