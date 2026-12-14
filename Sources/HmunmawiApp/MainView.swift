@@ -106,6 +106,9 @@ struct MainView: View {
     @AppStorage("HMSetupDone") private var setupDone = false
     @State private var refreshing = false
     @State private var visited: Set<Page> = [.today]
+    @State private var appActive = NSApp.isActive
+    @State private var todayDate = Date.now
+    @Bindable private var whatsNew = WhatsNewState.shared
 
     var body: some View {
         // Developer design boards, only with the -HMStyleBoard launch option (see StyleBoard / OverviewConcepts).
@@ -136,7 +139,7 @@ struct MainView: View {
                         .zIndex(page == .apps ? 1 : 0)
                 }
                 if visited.contains(.automations) {
-                    AutomationsPage(model: model)
+                    AutomationsPage(model: model, isActiveTab: page == .automations)
                         .opacity(page == .automations ? 1 : 0)
                         .allowsHitTesting(page == .automations)
                         .accessibilityHidden(page != .automations)
@@ -146,11 +149,6 @@ struct MainView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 24) {
                             InboxPage(model: model)
-                            // Apple's status, developer news and your repo belong to apps (or to everything), not to a website.
-                            if ProjectStore.shared.selected.map({ $0.kind == .apps }) ?? true { WorldCard(model: model) }
-                            CustomSections(model: model, page: "inbox")
-                            let steps = ProjectStore.shared.scopedAudit(model.audit)
-                            if !steps.isEmpty { ActivityPage(entries: steps) }
                         }
                         .readableWidth()
                     }
@@ -182,30 +180,50 @@ struct MainView: View {
         .overlay { SaleMoment(event: model.flash, token: model.flashToken, replay: model.flashReplays) }
         .environment(detail)
         .environment(model)
-        .onAppear { visited.insert(page) }
+        .onAppear {
+            visited.insert(page)
+            if model.requestedApp != nil { page = .apps }
+        }
         .onChange(of: page) { _, new in
             visited.insert(new)
             detail.closeAll()
         }
+        .onChange(of: model.requestedApp) { _, new in
+            if new != nil { page = .apps }
+        }
 
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in LastSeen.markLeft() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in LastSeen.markLeft() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            appActive = false
+            LastSeen.markLeft()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            todayDate = .now
+        }
         // The Mac going to sleep or locking also ends a look, whichever app is in front.
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in LastSeen.markLeft() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in LastSeen.markLeft() }
         // Quiet for a few minutes with the app in front counts as having left (the clock starts when you stopped).
-        .task {
+        .task(id: appActive) {
             LastSeen.recoverFromUnexpectedEnd()
+            guard appActive else { return }
             while !Task.isCancelled {
                 let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-                LastSeen.tick(idle: idle, appActive: NSApp.isActive)
+                LastSeen.tick(idle: idle, appActive: true)
                 try? await Task.sleep(for: .seconds(30))
             }
         }
         // Back on screen after running in the background: catch up if stale instead of stalling the first click.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await model.refreshIfStale(minInterval: 15) } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appActive = true
+            todayDate = .now
+            Task { await model.refreshIfStale(minInterval: 15) }
+        }
         .navigationTitle(page == .today ? "Hmunmawi" : page.rawValue)
-        .navigationSubtitle(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+        .navigationSubtitle(todayDate.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+        .sheet(isPresented: $whatsNew.showingHistory) {
+            WhatsNewHistorySheet()
+        }
         .toolbar {
             // Three spaces in one Liquid Glass switch; the story itself carries the rest.
             ToolbarItem(placement: .principal) {
@@ -244,15 +262,22 @@ struct MainView: View {
                 Button {
                     Task {
                         refreshing = true
-                        await model.refresh()
+                        await model.refreshSmart()
                         refreshing = false
                     }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
-                        .symbolEffect(.rotate, isActive: refreshing)
+                        .symbolEffect(.rotate, isActive: refreshing || model.checkProgress != nil)
                 }
-                .keyboardShortcut("r", modifiers: .command)   // ⌘R on the same button, no second route
-                .help("Refresh now (⌘R)")
+                .keyboardShortcut("r", modifiers: .command)   // ⌘R smart refresh
+                .help("Refresh now (⌘R) · Hold Shift (⇧⌘R) to check all sources")
+                .background {
+                    Button("") {
+                        Task { await model.checkAll() }
+                    }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .hidden()
+                }
             }
             ToolbarItem { PanelButton() }
             ToolbarItem {
@@ -290,6 +315,15 @@ private struct StartupBanners: View {
                     openWindow(id: "settings")
                 }.buttonStyle(.pillProminent)
             }
+        } else if let p = model.checkProgress {
+            HStack(spacing: 10) {
+                ProgressView(value: Double(p.completed), total: Double(max(p.total, 1)))
+                    .frame(width: 90)
+                Text("Checking \(p.currentName) (\(p.completed)/\(p.total))…")
+                    .font(.callout.weight(.medium))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule()).padding(.top, 10)
         } else if let note = model.busyNote {
             Label { Text(note) } icon: { ProgressView().controlSize(.small) }
                 .font(.callout.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)

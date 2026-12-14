@@ -47,8 +47,16 @@ struct PurchasesCard: View {
 
 /// Apps: each app is one full page; swipe (or use the arrows) to move between them.
 struct AppsPager: View {
+    enum AppSection: String, CaseIterable, Identifiable {
+        case overview = "Overview"
+        case stability = "Stability & Reviews"
+        case growth = "Growth & Releases"
+        var id: Self { self }
+    }
+
     let model: AppModel
     @State private var current: String?
+    @State private var section: AppSection = .overview
 
     /// What Apps says when the picked project has no App Store app. A website project (Hill Trails) has none by design:
     /// say where its numbers are instead of suggesting an app name is missing.
@@ -85,7 +93,10 @@ struct AppsPager: View {
             } else if apps.isEmpty, ComingSoon.releases(model).isEmpty {
                 let empty = Self.emptyState(ascConnected: SetupState.ascConnected(model), isSample: model.isDemo)
                 ContentUnavailableView {
-                    Label(empty.title, systemImage: "app.badge")
+                    HStack(spacing: 8) {
+                        if empty.action == nil { ProgressView().controlSize(.small) }
+                        Label(empty.title, systemImage: "app.badge")
+                    }
                 } description: {
                     Text(empty.detail)
                 } actions: {
@@ -102,14 +113,24 @@ struct AppsPager: View {
             if apps.count > 1 || model.isDemo {
                 HStack(spacing: 10) {
                     if apps.count > 1 {
+                        let crashApps = Set(CrashFree.apps(model.events).filter(\.needsFixing).map(\.app))
+                        let attentionApps = Set(AttentionItem.all(model).map(\.app))
                         ForEach(apps) { app in
-                            Button { withAnimation(.smooth) { current = app.app } } label: {
+                            let selected = current == app.app || (current == nil && app.id == apps.first?.id)
+                            let name = app.app ?? ""
+                            let dotColor: Color = crashApps.contains(name) ? Brand.bad : attentionApps.contains(name) ? Brand.caution : Brand.good
+                            let ver = app.payload[path: "version"]?.string
+                            Button { withAnimation(.smooth(duration: 0.2)) { current = app.app } } label: {
                                 HStack(spacing: 8) {
                                     AppIcon(app: app.app, size: 22)
-                                    Text(app.app ?? "").font(.callout.weight(current == app.app ? .semibold : .regular))
+                                    Text(app.app ?? "").font(.callout.weight(selected ? .semibold : .regular))
+                                    if let ver {
+                                        Text("v\(ver)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                    }
+                                    Circle().fill(dotColor).frame(width: 6, height: 6)
                                 }
                                 .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(current == app.app ? Color.primary.opacity(0.10) : .clear, in: Capsule())
+                                .background(selected ? Color.primary.opacity(0.10) : .clear, in: Capsule())
                             }
                             .buttonStyle(.plain)
                         }
@@ -125,6 +146,12 @@ struct AppsPager: View {
                 }
                 .frame(maxWidth: .infinity)   // fills the window (no fixed column)
                 .padding(.horizontal, 28).padding(.top, 16)
+                .background {
+                    if apps.count > 1 {
+                        Button("") { stepApp(-1, in: apps) }.keyboardShortcut("[", modifiers: .command).hidden()
+                        Button("") { stepApp(1, in: apps) }.keyboardShortcut("]", modifiers: .command).hidden()
+                    }
+                }
             }
             ReviewsInboxBanner(model: model).padding(.horizontal, 28)
             // Apps not on the App Store yet have no page of their own, so their launch track sits above.
@@ -135,35 +162,109 @@ struct AppsPager: View {
                 .padding(.horizontal, 28)
             let activeApp = apps.first { $0.app == current } ?? apps.first
             if let snapshot = activeApp {
+                Picker("App section", selection: $section) {
+                    ForEach(AppSection.allCases) { s in Text(s.rawValue).tag(s) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 460)
+                .padding(.horizontal, 28)
+
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        // A new version on its way sits at the top of its own app's page.
-                        ForEach(ComingSoon.releases(model).filter { $0.app == snapshot.app }) { r in
-                            CardHeader(symbol: "shippingbox.fill", title: "Next version", tint: Brand.Category.users)
-                            LaunchTrack(release: r)
-                            Divider()
+                        switch section {
+                        case .overview:
+                            if parts.contains(.header) {
+                                AppPartView(part: .header, snapshot: snapshot, model: model, standalone: true, onOpen: {})
+                                    .padding(22)
+                                    .contentCard(cornerRadius: 24)
+                            }
+                            let attention = AttentionItem.all(model).filter { $0.app == snapshot.app }
+                            if !attention.isEmpty, parts.contains(.attention) {
+                                AppPartView(part: .attention, snapshot: snapshot, model: model, standalone: true, onOpen: {})
+                                    .padding(22)
+                                    .contentCard(cornerRadius: 24)
+                            }
+                            ForEach(parts.filter { if case .section = $0 { return true }; return false }) { part in
+                                AppPartView(part: part, snapshot: snapshot, model: model, standalone: true, onOpen: {})
+                                    .padding(22)
+                                    .contentCard(cornerRadius: 24)
+                            }
+                            if parts.contains(.trends) {
+                                AppPartView(part: .trends, snapshot: snapshot, model: model, standalone: true, onOpen: {})
+                                    .padding(22)
+                                    .contentCard(cornerRadius: 24)
+                            }
+                        case .stability:
+                            if parts.contains(.stability) {
+                                AppPartView(part: .stability, snapshot: snapshot, model: model, standalone: true, onOpen: {})
+                                    .padding(22)
+                                    .contentCard(cornerRadius: 24)
+                            }
+                        case .growth:
+                            let upcoming = ComingSoon.releases(model).filter { $0.app == snapshot.app }
+                            if !upcoming.isEmpty {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    ForEach(upcoming) { r in
+                                        CardHeader(symbol: "shippingbox.fill", title: "Next version", tint: Brand.Category.users)
+                                        LaunchTrack(release: r)
+                                    }
+                                }
+                                .padding(22)
+                                .contentCard(cornerRadius: 24)
+                            }
+                            if parts.contains(.release) || parts.contains(.timeline) || parts.contains(.codes) {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    if parts.contains(.release) { AppPartView(part: .release, snapshot: snapshot, model: model, standalone: true, onOpen: {}) }
+                                    if parts.contains(.timeline) { AppPartView(part: .timeline, snapshot: snapshot, model: model, standalone: true, onOpen: {}) }
+                                    if parts.contains(.codes) { AppPartView(part: .codes, snapshot: snapshot, model: model, standalone: true, onOpen: {}) }
+                                }
+                                .padding(22)
+                                .contentCard(cornerRadius: 24)
+                            }
+                            if let name = snapshot.app {
+                                AppDiscovery(model: model, app: name)
+                                ReleaseSubscribersSection(model: model, app: ComingSoon.shortName(name))
+                                    .padding(22)
+                                    .contentCard(cornerRadius: 24)
+                            }
+                            CompetitorsCard(model: model)
                         }
-                        ForEach(parts) { AppPartView(part: $0, snapshot: snapshot, model: model, onOpen: {}) }
-                        if let name = snapshot.app { AppDiscovery(model: model, app: name) }
-                        if let name = snapshot.app { ReleaseSubscribersSection(model: model, app: ComingSoon.shortName(name)) }
-                        CompetitorsCard(model: model)
                     }
-                    .padding(24)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .contentCard(cornerRadius: 26)
-                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 28).padding(.bottom, 28)
+                    .animation(.snappy(duration: 0.22), value: section)
                 }
                 // `--args -HMScrollY 0.6` opens each app page scrolled that far down (for screenshots); top otherwise.
                 .defaultScrollAnchor(UnitPoint(x: 0.5, y: min(1, max(0, UserDefaults.standard.double(forKey: "HMScrollY")))))
-                .id(snapshot.app)
+                .id("\(snapshot.app ?? "")-\(section.rawValue)")
             }
         }
-        .onAppear { if current == nil { current = apps.first?.app } }
+        .onAppear {
+            if let req = model.requestedApp, apps.contains(where: { $0.app == req }) {
+                current = req
+                model.requestedApp = nil
+            } else if current == nil {
+                current = apps.first?.app
+            }
+        }
+        .onChange(of: model.requestedApp) { _, req in
+            if let req, apps.contains(where: { $0.app == req }) {
+                current = req
+                model.requestedApp = nil
+            }
+        }
         .onChange(of: apps.map(\.app)) { _, names in
             if let c = current, names.contains(c) { return }
             current = apps.first?.app
         }
+    }
+
+    private func stepApp(_ delta: Int, in apps: [StoredEvent]) {
+        guard apps.count > 1 else { return }
+        let idx = apps.firstIndex { $0.app == current } ?? 0
+        let next = (idx + delta + apps.count) % apps.count
+        withAnimation(.smooth(duration: 0.2)) { current = apps[next].app }
     }
 }
 
@@ -185,61 +286,35 @@ private struct ReadableWidth: ViewModifier {
     }
 }
 
-/// The living backdrop: the window colour (so text always reads) with soft lights of the scene's colour
-/// drifting behind it, drawn by a Metal shader. ~20 frames a second, paused when the window is not active,
-/// still with Reduce Motion.
+/// The ambient backdrop: the system window colour with a soft radial tint of the scene's mood colour.
+/// Zero-CPU static gradient at rest (no per-frame Metal shader); brightens once when a new sale or review arrives.
 struct SceneBackdrop: View {
     let tint: Color
-    /// Changes when a new sale or review arrives: the aura brightens once, then settles.
     var pulse: Int64?
     @State private var boost = 0.0
-    /// The mist drifts for a short while after the window comes forward or something new arrives, then holds still,
-    /// so an open window that nobody is touching uses no CPU.
-    @State private var awake = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.controlActiveState) private var active
-    @Environment(\.sceneActive) private var sceneActive
     @Environment(\.colorScheme) private var colorScheme
-    private var dark: Bool { colorScheme == .dark }
-    @MainActor private static var heldT: Float = 0
-    private static let library: ShaderLibrary? = Bundle.main.url(forResource: "Hmunmawi", withExtension: "metallib").map { ShaderLibrary(url: $0) }
 
     var body: some View {
-        let paused = reduceMotion || active == .inactive || !awake || !sceneActive
-        TimelineView(.animation(minimumInterval: 1.0 / 6, paused: paused)) { context in
-            // While the page is scrolling the mist holds still (same input = no redraw of the full-window shader);
-            // it drifts on again 0.2 s after the scroll stops.
-            let t: Float = ScrollGate.active ? Self.heldT : {
-                let v = Float(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)); Self.heldT = v; return v }()
-            GeometryReader { g in
-                if let library = Self.library {
-                    // A living backdrop: drifting mist and a glow in the scene's colour that slowly breathes,
-                    // brighter for a moment after a new sale.
-                    Rectangle().fill(Color(nsColor: .windowBackgroundColor))
-                        .colorEffect(library.breathField(.float2(g.size), .float(t),
-                                                         .color(Color(nsColor: .windowBackgroundColor)), .color(tint),
-                                                         .float2(CGSize(width: g.size.width * 0.5, height: g.size.height * 0.12)),
-                                                         .float(boost * 3), .float(0.5 + 0.5 * sin(Double(t) * 0.35)),
-                                                         .float(dark ? 1 : 0)))
-                        // Flattened to a bitmap that is redrawn only when its inputs change (6 times a second at most), so scrolling
-                        // moves a picture instead of re-running the full-window shader on every frame.
-                        .drawingGroup()
-                } else {
-                    Rectangle().fill(Color(nsColor: .windowBackgroundColor))
-                }
-            }
+        let baseOpacity = (colorScheme == .dark ? 0.14 : 0.09) + boost
+        ZStack {
+            Rectangle().fill(Color(nsColor: .windowBackgroundColor))
+            RadialGradient(
+                colors: [tint.opacity(baseOpacity), tint.opacity(baseOpacity * 0.25), .clear],
+                center: UnitPoint(x: 0.5, y: 0.08),
+                startRadius: 20,
+                endRadius: 680
+            )
         }
         .ignoresSafeArea()
-        .task(id: "\(active == .inactive)-\(sceneActive)-\(pulse ?? 0)") {
-            awake = true
-            try? await Task.sleep(for: .seconds(8))
-            if !Task.isCancelled { awake = false }
-        }
-        // (no animation keyed on tint: computed colours compare unequal each frame and restarted a spring)
+        .animation(.easeInOut(duration: 0.8), value: tint)
         .onChange(of: pulse) { _, new in
             guard new != nil, !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 0.4)) { boost = 0.22 }
-            Task { try? await Task.sleep(for: .seconds(1.2)); withAnimation(.easeInOut(duration: 2.5)) { boost = 0 } }
+            withAnimation(.easeOut(duration: 0.35)) { boost = 0.12 }
+            Task {
+                try? await Task.sleep(for: .seconds(1.1))
+                withAnimation(.easeInOut(duration: 1.8)) { boost = 0 }
+            }
         }
     }
 }

@@ -210,6 +210,7 @@ struct AppPartView: View {
     let part: AppPart
     let snapshot: StoredEvent
     let model: AppModel
+    var standalone: Bool = false
     let onOpen: () -> Void
 
     var body: some View {
@@ -237,15 +238,15 @@ struct AppPartView: View {
             if let section = model.snapshots("section.snapshot").compactMap(CustomSection.init)
                 .first(where: { $0.app == snapshot.app && $0.key == key }) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Divider()
+                    if !standalone { Divider() }
                     SectionCard(section: section, inline: true)
                 }
             }
         case .attention:
-            AttentionList(items: AttentionItem.all(model).filter { $0.app == snapshot.app })
+            AttentionList(items: AttentionItem.all(model).filter { $0.app == snapshot.app }, standalone: standalone)
         case .trends:
             VStack(alignment: .leading, spacing: 14) {
-                Divider()
+                if !standalone { Divider() }
                 AppExtras(app: snapshot.app, model: model)
             }
         }
@@ -261,10 +262,13 @@ private struct AppHeader: View {
         return 0
     }
     @Environment(AppModel.self) private var model: AppModel?
+    @State private var showSubscribers = false
 
     var body: some View {
         let p = snapshot.payload
         let mrr = snapshot.app.flatMap { model?.mrr?.apps[$0] }
+        let shortApp = ComingSoon.shortName(snapshot.app ?? "")
+        let activeSubs = ReleaseSubscribers.shared.activeCount(forApp: shortApp)
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 12) {
                 AppIcon(app: snapshot.app, size: 44)
@@ -282,6 +286,17 @@ private struct AppHeader: View {
                     }
                 }
                 Spacer(minLength: 8)
+                if let model, !shortApp.isEmpty {
+                    Button { showSubscribers = true } label: {
+                        Label(activeSubs > 0 ? "\(activeSubs) subscriber\(activeSubs == 1 ? "" : "s")" : "Subscribers",
+                              systemImage: "envelope.badge.person.crop")
+                    }
+                    .buttonStyle(.pill)
+                    .help("Manage release subscribers and draft update notes for \(shortApp)")
+                    .sheet(isPresented: $showSubscribers) {
+                        ReleaseSubscribersSheet(model: model, initialApp: shortApp).buttonStyle(.pill)
+                    }
+                }
                 if let rating = p[path: "rating"]?.number {
                     // What the number is, in plain sight (not only in a tooltip): an average over this many ratings.
                     let count = Format.number(p[path: "ratings_count"])
@@ -324,12 +339,13 @@ private struct AppHeader: View {
 /// An app's problems, the two most urgent first; the rest one click away so one busy app can't stretch the row.
 private struct AttentionList: View {
     let items: [AttentionItem]
+    var standalone: Bool = false
     @State private var showAll = false
 
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Divider()
+                if !standalone { Divider() }
                 HStack {
                     Text("Needs attention").font(.headline)
                     Spacer()

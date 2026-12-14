@@ -187,6 +187,18 @@ final class ScriptedIMAP: IMAPTransport, @unchecked Sendable {
         #expect(r.first { $0.host == "api.x.com" }?.lastTooMany == now)
         #expect(l.readings(now: now.addingTimeInterval(2 * 86_400)).count == 1)               // a day later the old 429 is forgotten, the limit stays
     }
+
+    @Test func expired429ResetClearsWhenLive200Arrives() {
+        let l = QuotaLedger(), t0 = Date(timeIntervalSince1970: 1_793_900_000)
+        l.note(host: "api.appstoreconnect.apple.com", status: 429, headers: ["Retry-After": "60"], now: t0)
+        #expect(l.readings(now: t0).first?.resetsAt == t0.addingTimeInterval(60))
+
+        let t1 = t0.addingTimeInterval(3600)
+        l.note(host: "api.appstoreconnect.apple.com", status: 200, headers: ["X-Rate-Limit": "user-hour-lim:3600;user-hour-rem:3500;"], now: t1)
+        let asc = l.readings(now: t1).first { $0.host == "api.appstoreconnect.apple.com" }
+        #expect(asc?.resetsAt == nil)
+        #expect(asc?.usedPercent.map { Int($0.rounded()) } == 3)
+    }
 }
 
 @Suite struct ReleaseTimelineTests {

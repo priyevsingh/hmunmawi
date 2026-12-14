@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.9.0",
+      "items": [
+        {
+          "title": "Instant navigation and Bento dashboards",
+          "detail": "Apps, Log, and Automations now switch instantly with zero idle timer or GPU drain, full App Nap when Mac routines are off, and live progress indicators for checks and approvals.",
+          "action": "page:apps"
+        },
+        {
+          "title": "Visual weekly story and AI pause countdowns",
+          "detail": "Your week, in a story now highlights key numbers in a compact Bento strip, and AI job pause shows exact reset countdowns alongside ready API credits and 1-click hide for ended plans.",
+          "action": "page:today"
+        },
+        {
+          "title": "Release Notes viewer",
+          "detail": "Dismissing What's new with Got it now stays hidden for the version, and you can browse all release notes anytime from Settings or the Hmunmawi menu.",
+          "action": "settings:about"
+        }
+      ]
+    },
+    {
       "version": "1.8.10",
       "items": [
         {

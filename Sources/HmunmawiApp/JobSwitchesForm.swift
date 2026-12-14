@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import HmunmawiCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -15,7 +14,6 @@ struct JobSwitchesForm: View {
     @State private var problem: SwitchFile.Problem?
     @State private var url: URL?
     @State private var note: String?
-    private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
     /// Jobs Hmunmawi itself runs that act for you or watch your services, switched on and off here as in Automations.
     @State private var builtIn: [MyRoutine] = []
@@ -118,7 +116,7 @@ struct JobSwitchesForm: View {
         }
         .onAppear { reload() }
         .onChange(of: chosen) { reload() }
-        .onReceive(tick) { _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reload() }
     }
 
     private func row(_ s: SwitchFile.Switch) -> some View {

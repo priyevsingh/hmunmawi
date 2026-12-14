@@ -37,4 +37,13 @@ import Testing
         #expect(StatusPill.ago(now.addingTimeInterval(-5), now: now) == "just now")
         #expect(StatusPill.ago(now.addingTimeInterval(-3 * 3600), now: now).contains("3 hours"))
     }
+
+    @Test func minuteClockPausesWhenOccludedAndCatchesUpOnReturn() {
+        let before = MinuteClock.shared.minute
+        MinuteClock.shared.syncVisibility(false)
+        #expect(MinuteClock.shared.isPaused)
+        MinuteClock.shared.syncVisibility(true)
+        #expect(!MinuteClock.shared.isPaused)
+        #expect(MinuteClock.shared.minute == before + 1)
+    }
 }

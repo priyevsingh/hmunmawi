@@ -5,23 +5,57 @@ import SwiftUI
 /// heatmap. On arrival the day replays as light travelling along each line in the order jobs ran; after that
 /// a line only moves when a real run changes. Hover a node to light its paths; click a worker to open it.
 struct AutomationsPage: View {
+    enum Section: String, CaseIterable, Identifiable {
+        case pulse = "Pulse & Schedule"
+        case flow = "Flow Map"
+        case routines = "Routines"
+        var id: Self { self }
+    }
+
     let model: AppModel
+    var isActiveTab: Bool = true
     @State private var scrolling = false   // true while the page is being scrolled: the map's moving light waits
+    @State private var section: Section = .pulse
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What runs by itself, and where it goes").font(.callout).foregroundStyle(.secondary)
                     Kit.glow(FlowModel.cached(model).headline, tint: FlowModel.cached(model).headline.contains("need") ? Brand.caution : Brand.good)
                         .font(.largeTitle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                LivingFlow(model: model, scrolling: scrolling)
-                AutomationDay(model: model)
-                AutomationExtras(model: model)
+                if !Routines.shared.runningSince.isEmpty {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        let activeTitles = Routines.shared.runningSince.keys.sorted().map { id in
+                            MyRoutines.read().first { $0.id == id }?.title ?? id
+                        }
+                        Text("Running now: \(activeTitles.joined(separator: ", "))")
+                            .font(.callout.weight(.medium))
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .contentCard(cornerRadius: 14)
+                }
+                Picker("Automations section", selection: $section) {
+                    ForEach(Section.allCases) { s in Text(s.rawValue).tag(s) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 420)
+
+                switch section {
+                case .pulse:
+                    AutomationDay(model: model)
+                case .flow:
+                    LivingFlow(model: model, scrolling: scrolling)
+                case .routines:
+                    AutomationExtras(model: model, isActiveTab: isActiveTab)
+                }
             }
             .readableWidth()
+            .animation(.snappy(duration: 0.22), value: section)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
@@ -165,14 +199,23 @@ struct LivingFlow: View {
                                               // timeline below is told to pause when it ends)
     @Environment(DetailPresenter.self) private var presenter: DetailPresenter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let replaySeconds = 12.0     // the day plays back slowly, like a calm breath
-    private static let glide = 2.6               // seconds for one dot to cross one line
+    private static let replaySeconds = 6.0      // the day plays back calmly on arrival, then rests at 0% CPU
+    private static let glide = 2.4               // seconds for one dot to cross one line
 
     var body: some View {
         let flow = FlowModel.cached(model)
         KitCard {
-            CardHeader(symbol: "point.3.connected.trianglepath.dotted", title: "Who runs what", tint: Brand.Category.web,
-                       caption: "Mac · \(BotName.current) · Cloud · You")
+            HStack(spacing: 10) {
+                CardHeader(symbol: "point.3.connected.trianglepath.dotted", title: "Who runs what", tint: Brand.Category.web,
+                           caption: "Mac · \(BotName.current) · Cloud · You")
+                if !reduceMotion {
+                    Button { startReplay() } label: {
+                        Label("Replay", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.pill)
+                    .help("Replay today's flow animation")
+                }
+            }
             HStack(alignment: .top, spacing: 0) {
                 column("Comes from", flow.sources.map { ($0.id, $0.title, $0.symbol, Brand.secondaryText, nil as String?) })
                     .frame(minWidth: 210, maxWidth: .infinity)
@@ -190,6 +233,7 @@ struct LivingFlow: View {
         }
         // Scrolling ends any hover glow at once so scrolling only moves finished pictures.
         .onChange(of: scrolling) { _, now in if now { replaying = false; hovered = nil } }
+        .onAppear { if !reduceMotion { startReplay() } }
         // End the playback with a state change: the timeline's "paused" is only re-read when the view
         // updates, so a clock comparison alone left it drawing 30 times a second forever (~45% CPU idle).
         .task(id: replay) {
@@ -197,6 +241,11 @@ struct LivingFlow: View {
             try? await Task.sleep(for: .seconds(Self.replaySeconds + Self.glide + 0.2))
             if !Task.isCancelled { replaying = false }
         }
+    }
+
+    private func startReplay() {
+        replay = .now
+        replaying = true
     }
 
     // MARK: Columns and nodes

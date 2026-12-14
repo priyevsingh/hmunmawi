@@ -257,6 +257,7 @@ final class DetailPresenter {
 struct ZoomedDetail: View {
     let presenter: DetailPresenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var contentHeight: CGFloat?
 
     var body: some View {
         GeometryReader { g in
@@ -264,6 +265,7 @@ struct ZoomedDetail: View {
                 let frame = g.frame(in: .global)
                 let delta = presenter.source == .zero ? .zero : CGSize(width: presenter.source.midX - frame.midX, height: presenter.source.midY - frame.midY)
                 let startScale = max(0.25, min(1, presenter.source.width / 400))
+                let maxH = max(240, g.size.height - 60)
                 ZStack {
                     Color.black.opacity(presenter.expanded ? 0.28 : 0)
                         .ignoresSafeArea()
@@ -273,20 +275,58 @@ struct ZoomedDetail: View {
                         if let custom = presenter.custom {
                             if let w = presenter.customWidth { custom.frame(width: w) }
                             else {
-                                // A whole story opened in place: as wide as fits, scrolling inside when taller than the window.
-                                let w = min(1180, g.size.width - 80), h = g.size.height - 60
-                                ScrollView { custom.padding(28) }
-                                    .frame(width: w)
-                                    .frame(maxHeight: h)
-                                    .scrollBounceBehavior(.basedOnSize)
+                                // A whole story opened in place: hugs its content height tightly with zero dead bottom space,
+                                // scrolling only when taller than the window.
+                                let w = min(1180, g.size.width - 80)
+                                ScrollView {
+                                    custom
+                                        .padding(28)
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                            contentHeight = h
+                                        }
+                                }
+                                .frame(width: w)
+                                .frame(height: contentHeight.map { min($0, maxH) })
+                                .frame(maxHeight: maxH)
+                                .scrollBounceBehavior(.basedOnSize)
                             }
                         }
                         else if let model = presenter.model {
-                            ScrollView { InfoCard(model: model) }
-                                .frame(maxHeight: min(720, g.size.height - 80))
-                                .scrollBounceBehavior(.basedOnSize)
+                            let infoMaxH = min(720, g.size.height - 80)
+                            ScrollView {
+                                InfoCard(model: model)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                        contentHeight = h
+                                    }
+                            }
+                            .frame(height: contentHeight.map { min($0, infoMaxH) })
+                            .frame(maxHeight: infoMaxH)
+                            .scrollBounceBehavior(.basedOnSize)
                         }
                     }
+                        .overlay(alignment: .topTrailing) {
+                            HStack(spacing: 6) {
+                                if presenter.depth > 1 {
+                                    Button { presenter.close() } label: {
+                                        Image(systemName: "chevron.left")
+                                            .font(.caption.weight(.bold))
+                                            .frame(width: 24, height: 24)
+                                            .background(.quaternary.opacity(0.75), in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Back")
+                                }
+                                Button { presenter.closeAll() } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption.weight(.bold))
+                                        .frame(width: 24, height: 24)
+                                        .background(.quaternary.opacity(0.75), in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("Close (Esc)")
+                            }
+                            .padding(14)
+                        }
                         .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 22))
                         // Not fixed vertically: the height offered is the window's, so tall stories pick the scrolling version.
                         .fixedSize(horizontal: true, vertical: false)
@@ -299,6 +339,9 @@ struct ZoomedDetail: View {
                         .opacity(presenter.expanded ? 1 : 0)
                 }
                 .frame(width: g.size.width, height: g.size.height)
+                .onChange(of: presenter.isOpen) { _, open in
+                    if !open { contentHeight = nil }
+                }
                 .task(id: presenter.generation) {
                     withAnimation(.easeOut(duration: 0.18)) {
                         presenter.expanded = true

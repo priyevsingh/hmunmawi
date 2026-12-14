@@ -5,7 +5,8 @@ import SwiftUI
 /// Opens the app's windows from AppKit (Dock menu, notification taps) with SwiftUI's own action, captured once.
 @MainActor enum WindowOpener {
     static var open: OpenWindowAction?
-    static func show(page: String? = nil) {
+    static func show(page: String? = nil, app: String? = nil) {
+        if let app, !app.isEmpty { AppDelegate.model?.requestedApp = app }
         if let page, let p = Page(rawValue: page.capitalized) { UserDefaults.standard.set(p.rawValue, forKey: "HMPage") }
         if page == "permissions" {
             UserDefaults.standard.set("permissions", forKey: "HMSettingsTab")
@@ -119,7 +120,6 @@ struct MenuBarPanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.panelClose) private var panelClose
     @State private var settings = MenuBarSettings.shared
-    @State private var checking = false
     @State private var policy = AIPolicyService.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -133,9 +133,9 @@ struct MenuBarPanel: View {
         }
     }
 
-    private func open(_ page: String) {
+    private func open(_ page: String, app: String? = nil) {
         closePanel()
-        WindowOpener.show(page: page)
+        WindowOpener.show(page: page, app: app)
     }
 
     var body: some View {
@@ -149,13 +149,46 @@ struct MenuBarPanel: View {
             if settings.number == .problems { connections; needsALook }
             if settings.number == .waiting { waiting }
             let t = MenuBarFacts.today(model.events, amount: { Money.shared.amount($0) })
-            section("Today") {
-                Text(MenuBarFacts.headline(t, money: { Money.shared.format($0, from: Money.shared.target, decimals: 0) }))
-                    .font(.headline)
+            Button { open(model.waiting.isEmpty ? "today" : "log") } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("TODAY").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        if !model.waiting.isEmpty {
+                            Text("\(model.waiting.count) waiting")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Brand.caution.opacity(0.18), in: Capsule())
+                                .foregroundStyle(Brand.caution)
+                        }
+                    }
+                    Text(MenuBarFacts.headline(t, money: { Money.shared.format($0, from: Money.shared.target, decimals: 0) }))
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(model.truth.color.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(model.truth.color.opacity(0.18), lineWidth: 0.75))
+            }
+            .buttonStyle(.plain)
+            if !Routines.shared.runningSince.isEmpty {
+                let titles = Routines.shared.runningSince.keys.sorted().map { id in
+                    MyRoutines.read().first { $0.id == id }?.title ?? id
+                }
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Running: \(titles.joined(separator: ", "))")
+                        .font(.caption.weight(.medium)).lineLimit(1)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             if settings.number != .problems { connections; needsALook }
             feed
             if settings.showQuickNumbers { quickNumbers }
+            outreachNudge
             aiPause
             macPermissions
             if settings.number != .waiting { waiting }
@@ -243,7 +276,10 @@ struct MenuBarPanel: View {
         if !items.isEmpty {
             section(model.isDemo ? "Latest (sample)" : "Latest") {
                 ForEach(items) { e in
-                    Button { open(e.kind == "review.new" || e.kind == "asc.webhook" || e.kind == "ci.build" || e.kind == "release.stage" ? "apps" : "today") } label: {
+                    Button {
+                        let targetPage = e.kind == "review.new" || e.kind == "asc.webhook" || e.kind == "ci.build" || e.kind == "release.stage" ? "apps" : "today"
+                        open(targetPage, app: targetPage == "apps" ? e.app : nil)
+                    } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: icon(e.kind)).foregroundStyle(tint(e)).frame(width: 16)
                             VStack(alignment: .leading, spacing: 1) {
@@ -254,9 +290,10 @@ struct MenuBarPanel: View {
                             Text(Ago.text(millis: e.occurredAt))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                        .padding(.horizontal, 6).padding(.vertical, 4)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(MenuBarRowStyle())
                 }
             }
         }
@@ -360,9 +397,42 @@ struct MenuBarPanel: View {
         }
     }
 
+    @ViewBuilder private var outreachNudge: some View {
+        let count = model.isDemo ? 0 : Outreach.newCount(Outreach.side().suggestions) { ProjectStore.shared.shows($0) }
+        if count > 0 {
+            Button { open("log") } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "megaphone.fill").foregroundStyle(Brand.Category.users)
+                    Text("\(count) outreach suggestion\(count == 1 ? "" : "s") ready")
+                        .font(.callout.weight(.medium))
+                    Spacer()
+                    Text("Review").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(MenuBarRowStyle())
+        }
+    }
+
     @ViewBuilder private var waiting: some View {
         if !model.waiting.isEmpty {
-            section("Waiting for you") {
+            let nonCritical = model.waiting.filter { !AppModel.isCriticalWaiting($0.job) }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("WAITING FOR YOU").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    if let bp = model.batchApproveProgress {
+                        ProgressView(value: Double(bp.completed), total: Double(max(bp.total, 1)))
+                            .controlSize(.mini).frame(width: 56)
+                    } else if nonCritical.count >= 2 {
+                        Button("Approve all (\(nonCritical.count))") {
+                            Task { await model.approveAllNonCritical() }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
                 ForEach(model.waiting.prefix(3)) { w in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Button { open("log") } label: {
@@ -373,11 +443,19 @@ struct MenuBarPanel: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.plain)
-                        Button("Approve") {
+                        let busy = model.isWaitingApproving(w.job.id)
+                        Button {
                             Task { await model.approve(w.job) }
+                        } label: {
+                            if busy {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text("Approve")
+                            }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .disabled(busy)
                     }
                 }
                 if model.waiting.count > 3 { Text("and \(model.waiting.count - 3) more in Log").font(.caption).foregroundStyle(.secondary) }
@@ -401,13 +479,21 @@ struct MenuBarPanel: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
-            Button("Open") { open("today") }.keyboardShortcut("o")
-            Button(checking ? "Checking…" : "Check all") {
-                checking = true
-                Task { await model.checkAll(); checking = false }
+        VStack(alignment: .leading, spacing: 8) {
+            if let p = model.checkProgress {
+                VStack(alignment: .leading, spacing: 3) {
+                    ProgressView(value: Double(p.completed), total: Double(max(p.total, 1)))
+                        .controlSize(.small)
+                    Text("Checking \(p.currentName) (\(p.completed)/\(p.total))…")
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
-            .disabled(checking || model.isDemo)
+            HStack(spacing: 8) {
+                Button("Open") { open("today") }.keyboardShortcut("o")
+                Button(model.checkProgress != nil ? "Checking…" : "Check all") {
+                    Task { await model.checkAll() }
+                }
+                .disabled(model.checkProgress != nil || model.isDemo)
             Menu(settings.notificationsPaused ? "Paused" : "Pause") {
                 if settings.notificationsPaused { Button("Resume notifications") { settings.resume(); model.updateTruth() } }
                 Button("For 1 hour") { settings.pause(.hour); model.updateTruth() }
@@ -418,7 +504,21 @@ struct MenuBarPanel: View {
             Spacer()
             Button { open("settings") } label: { Image(systemName: "gearshape") }.help("Settings").accessibilityLabel("Settings")
             Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }.help("Quit Hmunmawi").accessibilityLabel("Quit Hmunmawi")
+            }
         }
         .controlSize(.small)
+    }
+}
+
+private struct MenuBarRowStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(configuration.isPressed ? Color.primary.opacity(0.10) : hovering ? Color.primary.opacity(0.06) : .clear)
+            )
+            .onHover { hovering = $0 }
     }
 }

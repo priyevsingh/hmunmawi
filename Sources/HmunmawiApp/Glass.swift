@@ -86,6 +86,7 @@ private struct HoverLift: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.primary.opacity(hovering ? 0.16 : 0), lineWidth: 1))
+            .animation(.easeOut(duration: 0.15), value: hovering)
             .onHover { if $0 && ScrollGate.active { return }; hovering = $0 }
     }
 }
@@ -96,10 +97,16 @@ extension View {
     /// Content surface (Apple puts Liquid Glass on controls and navigation, not on content).
     func contentCard(tint: Color? = nil, cornerRadius: CGFloat = 20) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        // A near-solid surface: black text on near-white (white on near-black) for full contrast,
-        // with just enough translucency that the wallpaper's colour still warms the edges.
+        let topEdge = Color.white.opacity(0.28)
+        let bottomEdge = Color(nsColor: .separatorColor).opacity(0.45)
+        // A near-solid surface: crisp specular top hairline + full contrast text, zero GPU shader cost.
         return background(Brand.surface, in: shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5))
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(colors: [topEdge, bottomEdge], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 0.75
+                )
+            )
     }
 
     /// Small label chip on content: a quiet fill, not glass.

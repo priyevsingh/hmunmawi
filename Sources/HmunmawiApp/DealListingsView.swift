@@ -5,6 +5,13 @@ import SwiftUI
 /// Interactive Deal & Directory Launches sheet: browse matching free directories,
 /// run pre-flight checks, copy self-serve fields, queue gated PRs/pitches, and copy Live Listed Links.
 struct DealListingsView: View {
+    enum SectionTab: String, CaseIterable, Identifiable {
+        case directories = "Directories"
+        case liveLinks = "Live Links"
+        case offerDetails = "Offer Details"
+        var id: Self { self }
+    }
+
     let appName: String
     let appStoreID: String?
     let initialOfferCode: String?
@@ -14,6 +21,7 @@ struct DealListingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var deals = DealListings.shared
+    @State private var section: SectionTab = .directories
     @State private var selectedPlatform: DealPlatform = .ios
     @State private var freeOnly = true
     @State private var selectedDirectoryID: String = DealDirectory.builtIn.first?.id ?? "indie-app-sales"
@@ -60,17 +68,28 @@ struct DealListingsView: View {
                 Button("Done") { dismiss() }.buttonStyle(.pill)
             }
 
-            Divider()
+            Picker("Deal section", selection: $section) {
+                Text("Directories").tag(SectionTab.directories)
+                Text(liveSubmissions.isEmpty ? "Live Links" : "Live Links (\(liveSubmissions.count))").tag(SectionTab.liveLinks)
+                Text("Offer Details").tag(SectionTab.offerDetails)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 420)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    liveLinksSection
-                    Divider()
-                    offerDetailsSection
-                    Divider()
-                    directoriesSection
+                    switch section {
+                    case .directories:
+                        directoriesSection
+                    case .liveLinks:
+                        liveLinksSection
+                    case .offerDetails:
+                        offerDetailsSection
+                    }
                 }
             }
+            .animation(.snappy(duration: 0.2), value: section)
 
             if let statusNote {
                 Text(statusNote)

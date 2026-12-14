@@ -1,16 +1,19 @@
+import AppKit
 import Foundation
 import Observation
 import SwiftUI
 
-/// A clock that ticks once a minute. Leaf `AgoText` views read it so only the timestamp label redraws every minute
-/// instead of an entire dashboard page.
+/// A clock that ticks once a minute while a window is visible on screen. Leaf `AgoText` views read it so only the
+/// timestamp label redraws every minute instead of an entire dashboard page, and the timer suspends when occluded.
 final class MinuteClock: Observable, @unchecked Sendable {
     static let shared = MinuteClock()
 
     private let registrar = ObservationRegistrar()
     private let lock = NSLock()
     private var ticks = 0
+    private var suspended = false
     private let timer: DispatchSourceTimer
+    private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
 
     /// How many minutes have passed since launch; reading it is what ties a view to the clock.
     var minute: Int {
@@ -18,11 +21,49 @@ final class MinuteClock: Observable, @unchecked Sendable {
         return lock.withLock { ticks }
     }
 
+    /// True while the timer is paused because no app window is visible.
+    var isPaused: Bool {
+        lock.withLock { suspended }
+    }
+
     private init() {
         timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(2))
+        timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
         timer.setEventHandler { [weak self] in self?.tick() }
         timer.resume()
+
+        let nc = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.willCloseNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification,
+            NSApplication.didBecomeActiveNotification,
+        ]
+        for name in names {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.syncVisibility(AppModel.windowOnScreen()) }
+            })
+        }
+    }
+
+    deinit {
+        for obs in observers { NotificationCenter.default.removeObserver(obs) }
+    }
+
+    func syncVisibility(_ visible: Bool) {
+        let shouldCatchUp: Bool = lock.withLock {
+            if visible && suspended {
+                suspended = false
+                timer.resume()
+                return true
+            } else if !visible && !suspended {
+                suspended = true
+                timer.suspend()
+            }
+            return false
+        }
+        if shouldCatchUp { tick() }
     }
 
     func tick() {
@@ -77,7 +118,7 @@ struct MinuteHeaderText: View {
         let now = Date.now
         let when = Ago.text(since, now: now)
         let latestText = latestMillis.map {
-            " · updated \(Ago.text(Date(timeIntervalSince1970: Double($0) / 1000), now: now, clampFuture: true))"
+            " · latest event \(Ago.text(Date(timeIntervalSince1970: Double($0) / 1000), now: now, clampFuture: true))"
         } ?? ""
         Text("\(prefix)\(firstLook ? "" : " · last looked \(when)")\(latestText)")
             .font(.callout)

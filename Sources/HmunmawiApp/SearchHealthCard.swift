@@ -190,6 +190,7 @@ private func shFixStatusTint(_ st: SearchHealthFixStatus) -> Color {
 /// with every problem and its Fix buttons.
 struct SearchHealthCard: View {
     let project: Project?
+    var isActiveTab: Bool = true
     @State private var store = SearchHealthStore.shared
     @State private var open = false
 
@@ -216,12 +217,7 @@ struct SearchHealthCard: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Choose file…") { SearchHealthDetail.choose() }.buttonStyle(.pill)
                 }
-            } else {
-                Color.clear.frame(height: 0)
             }
-        }
-        .task {
-            while !Task.isCancelled { store.reload(); try? await Task.sleep(for: .seconds(60)) }
         }
     }
 

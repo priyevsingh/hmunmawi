@@ -133,7 +133,25 @@ struct RoutinesSheet: View {
                                 if Routines.shared.state(r) == .changedOutside {
                                     Button("Approve…") { approving = r }.help("Changed outside the app; approve it to let it run")
                                 } else if case .on = Routines.shared.state(r), !(RoutineKind(rawValue: r.does ?? "")?.builtIn ?? true) {
-                                    Button("Run now") { Task { runNotes[r.id] = await Routines.shared.runNow(r.id, by: .you); routines = MyRoutines.read(); onChange() } }
+                                    let isRunning = Routines.shared.isRunning(r.id)
+                                    Button {
+                                        Task { runNotes[r.id] = await Routines.shared.runNow(r.id, by: .you); routines = MyRoutines.read(); onChange() }
+                                    } label: {
+                                        if isRunning {
+                                            HStack(spacing: 5) {
+                                                ProgressView().controlSize(.small)
+                                                if let started = Routines.shared.runningSince[r.id] {
+                                                    Text("Running \(max(0, Int(Date.now.timeIntervalSince(started))))s")
+                                                        .monospacedDigit()
+                                                } else {
+                                                    Text("Running…")
+                                                }
+                                            }
+                                        } else {
+                                            Text("Run now")
+                                        }
+                                    }
+                                    .disabled(isRunning)
                                 }
                                 // A job another scheduler runs is switched on or off there, not here.
                                 // (and one changed outside the app is approved first: switching it on mustn't run the edit).

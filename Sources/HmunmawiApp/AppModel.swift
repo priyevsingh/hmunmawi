@@ -90,6 +90,21 @@ final class AppModel {
         }
         return cache
     }
+    struct CheckProgress: Equatable, Sendable {
+        var completed: Int
+        var total: Int
+        var currentName: String
+    }
+
+    struct BatchProgress: Equatable, Sendable {
+        var completed: Int
+        var total: Int
+    }
+
+    private(set) var checkProgress: CheckProgress? = nil
+    private(set) var batchApproveProgress: BatchProgress? = nil
+    var requestedApp: String? = nil
+
     var audit: [AuditEntry] = []
     var waiting: [WaitingAction] = []
     var status = SystemStatus()
@@ -660,9 +675,8 @@ final class AppModel {
             // Sorting and grouping happen off the main thread; the screen only receives the finished lookup.
             var cache = await Task.detached(priority: .userInitiated) { Self.buildSnapshots(fresh) }.value
             // Apps the script feed doesn't describe get their page from Hmunmawi's own add-on data (see NativeApps).
-            // Two weeks of daily sales are read for it, because the in-memory window is shorter.
-            let salesRows = (try? await store.events(kind: "revenue.daily", since: Millis(Date.now.addingTimeInterval(-15 * 86_400).timeIntervalSince1970 * 1000))) ?? []
-            let native = NativeApps.snapshots(events: fresh + salesRows, short: { ComingSoon.shortName($0) })
+            // Two weeks of daily sales are read for it, because the in-memory window is shorter (reusing the 15-day query above).
+            let native = NativeApps.snapshots(events: fresh + salesRowsForProjects, short: { ComingSoon.shortName($0) })
             if !native.isEmpty { cache["app.snapshot"] = (cache["app.snapshot"] ?? []) + native }
             events = fresh
             snapshotCache = visibleSnapshots(cache)
@@ -779,8 +793,10 @@ final class AppModel {
             let newAudit = try await store.recentAudit(limit: 100)
             if newAudit.first?.id != audit.first?.id || newAudit.count != audit.count || newAudit.last?.id != audit.last?.id { audit = newAudit }
             if let liveStore {
+                let backupsDir = backupsDirectory
+                let fetchedBackup = await Task.detached(priority: .utility) { SystemStatus.latestBackup(in: backupsDir) }.value
                 let s = SystemStatus.make(audit: try await liveStore.recentAudit(limit: 400),
-                                          addOns: addOns, backups: backupsDirectory)
+                                          addOns: addOns, backups: backupsDirectory, lastBackup: .some(fetchedBackup))
                 if String(describing: s) != String(describing: status) { status = s }
             }
             updateTruth()
@@ -1603,10 +1619,60 @@ final class AppModel {
 
     /// Checks a connection now without sending anything: a messaging connection with its own check (ntfy) only
     /// sees whether its server answers; one without a check falls back to `test` (a real test alert).
-    /// Menu bar → Check all: every connected source that reads data checks now (one refresh at the end).
+    /// Menu bar → Check all (and ⇧⌘R): every connected source that reads data checks now concurrently (max 4 at once).
     func checkAll() async {
-        guard let engine else { return }
-        for row in addOns where row.approved && row.missing.isEmpty && row.manifest.poll != nil { await engine.poll(row.id, preempt: true) }
+        guard let engine, checkProgress == nil else { return }
+        let ready = addOns.filter { $0.approved && $0.missing.isEmpty && $0.manifest.poll != nil }
+        await pollRows(ready, engine: engine)
+    }
+
+    /// Toolbar Refresh (⌘R): refreshes the UI immediately, and polls any connected source not checked in the last 5 minutes.
+    func refreshSmart() async {
+        await refresh()
+        guard let engine, !isDemo, checkProgress == nil else { return }
+        let cutoff = Date.now.addingTimeInterval(-300)
+        let lastSeenByName = Dictionary(uniqueKeysWithValues: status.connections.compactMap { c in c.lastSeen.map { (c.name, $0) } })
+        let stale = addOns.filter { row in
+            guard row.approved, row.missing.isEmpty, row.manifest.poll != nil else { return false }
+            guard let seen = lastSeenByName[row.manifest.name] else { return true }
+            return seen < cutoff
+        }
+        guard !stale.isEmpty else { return }
+        await pollRows(stale, engine: engine)
+    }
+
+    private func pollRows(_ rows: [AddOnRow], engine: Engine) async {
+        guard !rows.isEmpty else { await refresh(); return }
+        let total = rows.count
+        var completed = 0
+        checkProgress = CheckProgress(completed: 0, total: total, currentName: rows[0].manifest.name)
+        defer { checkProgress = nil }
+
+        await withTaskGroup(of: String.self) { group in
+            var next = 0
+            let limit = min(4, total)
+            while next < limit {
+                let row = rows[next]
+                next += 1
+                group.addTask {
+                    await engine.poll(row.id, preempt: true)
+                    return row.manifest.name
+                }
+            }
+            for await finishedName in group {
+                completed += 1
+                let nextName = next < total ? rows[next].manifest.name : finishedName
+                checkProgress = CheckProgress(completed: completed, total: total, currentName: nextName)
+                if next < total {
+                    let row = rows[next]
+                    next += 1
+                    group.addTask {
+                        await engine.poll(row.id, preempt: true)
+                        return row.manifest.name
+                    }
+                }
+            }
+        }
         await refresh()
     }
 
@@ -1865,7 +1931,13 @@ final class AppModel {
     /// Approves all currently waiting non-critical items, explicitly skipping all alwaysAsk critical actions.
     func approveAllNonCritical() async {
         let targets = waiting.filter { !Self.isCriticalWaiting($0.job) }.map(\.job)
-        for job in targets { await approve(job) }
+        guard !targets.isEmpty else { return }
+        batchApproveProgress = BatchProgress(completed: 0, total: targets.count)
+        defer { batchApproveProgress = nil }
+        for (index, job) in targets.enumerated() {
+            await approve(job)
+            batchApproveProgress = BatchProgress(completed: index + 1, total: targets.count)
+        }
     }
 
     /// Approves a grouped batch of waiting items (e.g. a multi-field connection setup card).

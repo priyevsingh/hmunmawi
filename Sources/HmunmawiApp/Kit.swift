@@ -5,8 +5,10 @@ import SwiftUI
 /// Liquid Glass styles only (`.glass`, and `.glassProminent` for the single main action). Status colours
 /// (green, amber, red) appear only when something is good or wrong; otherwise the section's colour.
 enum Kit {
-    static let number = Font.system(size: 30, weight: .bold)
+    static let heroNumber = Font.system(size: 38, weight: .bold, design: .rounded)
+    static let number = Font.system(size: 32, weight: .bold, design: .rounded)
     static let outcome = Font.title3
+    static let eyebrow = Font.caption.weight(.semibold)
     static let badge: CGFloat = 34
 }
 
@@ -85,50 +87,34 @@ enum Shaders {
     static let library: ShaderLibrary? = Bundle.main.url(forResource: "Hmunmawi", withExtension: "metallib").map { ShaderLibrary(url: $0) }
 }
 
-/// The one icon: no disc behind it; the symbol itself, drawn heavy, is a thick piece of coloured
-/// glass (the `iconGel` shader: bevel, key light, rim, specular, soft halo). The light drifts only while the
-/// pointer is over it, so at rest it's a still picture and costs nothing.
+/// The one icon: Apple Health-style tinted rounded SF Symbol badge (zero GPU shaders, crisp at any DPI).
 struct IconBadge: View {
     let symbol: String
     let tint: Color
     var size: CGFloat = Kit.badge
-    /// A plain coloured symbol, no glass shader: for dense maps with dozens of icons on one screen (measured: the shader
-    /// icons were part of the flow map's scroll cost).
     var flat = false
-    @State private var hovering = false
-    @State private var start = Date()
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
-            if !flat, let library = Shaders.library {
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !hovering || reduceMotion)) { timeline in
-                    let t = 2.0 + (hovering && !reduceMotion ? timeline.date.timeIntervalSince(start) : 0)
-                    glyph.foregroundStyle(.white)
-                        .layerEffect(library.iconGel(.float2(CGSize(width: size, height: size)), .color(tint), .float(Float(t)),
-                                                     .float2(CGSize.zero), .float(colorScheme == .dark ? 1 : 0)),
-                                     maxSampleOffset: CGSize(width: size * 0.2, height: size * 0.2))
-                        // Flattened into one bitmap that is only redrawn when the light moves (hover) or the colour changes,
-                        // so scrolling past a page of icons moves pictures instead of running a shader on each, every frame.
-                        .drawingGroup()
-                }
-                // (No extra drop shadow: the shader draws its own soft halo, and a blurred shadow behind every one of the many
-                // icons on a page was a major drawing cost while scrolling: measured with Instruments, Nov 2026.)
+            if flat {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.62, weight: .semibold))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(tint)
             } else {
-                glyph.foregroundStyle(tint)
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(tint.opacity(colorScheme == .dark ? 0.22 : 0.14))
+                    .overlay {
+                        Image(systemName: symbol)
+                            .font(.system(size: size * 0.50, weight: .semibold))
+                            .symbolRenderingMode(.monochrome)
+                            .foregroundStyle(tint)
+                    }
             }
         }
         .frame(width: size, height: size)
-        .onHover { on in if on && ScrollGate.active { return }; hovering = on; if on { start = .now } }
         .accessibilityHidden(true)
-    }
-
-    private var glyph: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.64, weight: .black))
-            .symbolRenderingMode(.monochrome)
-            .frame(width: size, height: size)
     }
 }
 

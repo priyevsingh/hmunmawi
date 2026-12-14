@@ -36,10 +36,26 @@ struct FrontPage: View {
                 }
                 // Sample label first, so the sample sales under it never look like yours.
                 if model.isDemo { DemoBanner() }
+                if !model.isDemo, !model.waiting.isEmpty {
+                    Button {
+                        UserDefaults.standard.set(Page.log.rawValue, forKey: "HMPage")
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "hand.raised.fill").foregroundStyle(Brand.caution)
+                            Text("\(model.waiting.count) item\(model.waiting.count == 1 ? "" : "s") ready for your OK")
+                                .font(.callout.weight(.medium))
+                            Spacer()
+                            Text("Review in Log →").font(.callout.weight(.semibold)).foregroundStyle(Brand.caution)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .contentCard(cornerRadius: 14)
+                    }
+                    .buttonStyle(.plain)
+                }
                 Ticker(events: model.events)
                 if ProjectStore.shared.selected?.kind == .website {
                     WebsiteStories(model: model)
-                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected) }
+                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected, isActiveTab: isActiveTab) }
                 } else {
                     EqualRowsGrid(minWidth: 300) {
                         MoneyStory(model: model, facts: facts, earned: earned, missing: paid.notConverted, estimate: estimate, since: since)
@@ -47,7 +63,7 @@ struct FrontPage: View {
                         HealthStory(model: model)
                     }
                     ProjectsStrip(model: model)
-                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected) }
+                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected, isActiveTab: isActiveTab) }
                     // The journey is built from the script feed's funnel; without one every step would read 0, which
                     // is not what happened, so the card waits until the figures exist.
                     if !model.snapshots("flow.snapshot").isEmpty {
@@ -80,6 +96,13 @@ struct FrontPage: View {
             }
         }
         .onAppear { if reduceMotion { revealed = true; OpeningTitle.markShown() } }
+        .task(id: isActiveTab) {
+            guard isActiveTab, !model.isDemo else { return }
+            while !Task.isCancelled {
+                SearchHealthStore.shared.reload()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
 
     /// Green when wins lead the day, amber when worries do.
@@ -282,7 +305,7 @@ struct RollingNumber: View {
 
     @ViewBuilder private func line(_ before: Double?, stacked: Bool) -> some View {
         let number = Text(format(shown ?? before ?? value))
-            .font(.system(size: 44, weight: .bold)).monospacedDigit()
+            .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
             .foregroundStyle(Kit.vibrant(tint))
             .contentTransition(.numericText(value: shown ?? value))
             .lineLimit(1).fixedSize()
@@ -428,6 +451,19 @@ private struct MoneyStory: View {
         let proceeds = converted ?? usd
         // The newest count: Apple's subscription report (MRR's) when it's there, so this matches the MRR line below.
         let subs = model.mrr?.total.latest.map { Double($0.active) } ?? facts.subscribers.last?.1 ?? 0
+        let coreFooter: String = proceeds > 0 || portal?[path: "proceeds_usd"] != nil
+            ? (stale ? "Stale: newest report \(asOf ?? "old")" : "Net proceeds \(windowPhrase)")
+                + (won.liveApplied ? " · live" : (asOf.map { " · \($0)" } ?? ""))
+                + (won.partial ? " · partial" : "")
+            : "Your earnings show here once App Store Connect is connected."
+        let extraDetails: [String] = [
+            "Gross revenue is what customers paid before Apple's cut (refunds deducted). The big number is your net proceeds after Apple's cut.",
+            liveLabel,
+            won.partial ? ("Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted.")) : nil,
+            MoneyWindow.estimateNote(won.estimated, when: "the latest rate when it was read"),
+            converted != nil ? Money.shared.ratesAgeNote.map { "Converted with \($0)." } : nil,
+            { let m = MRRSummary.footer(model.mrr, notes: mrrNotes).trimmingCharacters(in: .whitespaces); return m.isEmpty ? nil : m }()
+        ].compactMap { $0 }
         StoryColumn(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money,
                     sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true))\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
                                          : (subs == 1 ? "1 person pays for your apps right now." : subs > 0 ? "\(Int(safe: subs)) people pay for your apps right now." : "No paying subscribers yet."),
@@ -437,18 +473,8 @@ private struct MoneyStory: View {
                                         format: { Money.text($0, code, decimals: 0) }, tint: Brand.Category.money,
                                         deltaLabel: windowName) : nil,
                     trend: facts.subscribers, trendLabel: "Paying subscribers (4 weeks)",
-                    footer: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
-                        ? (stale ? "Not up to date: Apple's newest daily report is \(asOf ?? "old"). " : "")
-                            + "Net proceeds \(windowPhrase)\(won.liveApplied ? "" : (asOf.map { " (\( $0 ))" } ?? ""))."
-                            + (liveLabel.map { " " + $0 } ?? "")
-                            + (won.partial ? " Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted.") : "")
-                            + (MoneyWindow.estimateNote(won.estimated, when: "the latest rate when it was read").map { " \($0)." } ?? "")
-                            + (converted != nil ? Money.shared.ratesAgeNote.map { " Converted with \($0)." } ?? "" : "")
-                            + MRRSummary.footer(model.mrr, notes: mrrNotes)
-                        : "Your earnings show here once App Store Connect is connected.",
-                    info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
-                        ? "Gross revenue is what customers paid before Apple's cut (refunds deducted). The big number is your net proceeds after Apple's cut."
-                        : nil) {
+                    footer: coreFooter,
+                    info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil ? extraDetails.joined(separator: " ") : nil) {
             CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money)
             MoneySummary(model: model)
             PurchasesCard(model: model)
