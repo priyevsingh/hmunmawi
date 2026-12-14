@@ -765,8 +765,11 @@ extension GrowthPage {
             rows.append(("flame", "Taking off", why))
         }
         for r in g[path: "top_replies"]?.array ?? [] {
-            let views = r[path: "views"]?.number.map { "\(Int(safe: $0).formatted()) views" } ?? ""
-            rows.append(("arrowshape.turn.up.left.fill", "Top reply", [r[path: "to"]?.string.map { "To \($0)" }, views].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")))
+            let to = r[path: "to"]?.string
+            let cleanTo = (to == nil || to == "a reply") ? nil : "To \(to!)"
+            let snippet = r[path: "title"]?.string.map { "\u{201C}\($0)\u{201D}" }
+            let views = r[path: "views"]?.number.map { "\(Int(safe: $0).formatted()) views" }
+            rows.append(("arrowshape.turn.up.left.fill", "Top reply", [cleanTo, snippet, views].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")))
         }
         return rows
     }
