@@ -19,7 +19,6 @@ struct ReleaseSubscribersSection: View {
         let lastNotified = subscribers.book.notifiedVersions[app]
 
         VStack(alignment: .leading, spacing: 12) {
-            Divider()
             CardHeader(
                 symbol: "envelope.badge.person.crop",
                 title: "Release notifications",
@@ -84,11 +83,20 @@ struct ReleaseSubscribersSection: View {
 
 /// Manages opt-in release subscribers, CSV/paste imports, per-app automation & templates, and mail undo actions.
 struct ReleaseSubscribersSheet: View {
+    enum SheetTab: String, CaseIterable, Identifiable {
+        case list = "Subscribers"
+        case add = "Add / Import"
+        case settings = "Automation & Template"
+        var id: Self { self }
+    }
+
     let model: AppModel
     var initialApp: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var subscribers = ReleaseSubscribers.shared
     @State private var selectedApp: String
+    @State private var sheetTab: SheetTab = .list
+    @State private var quickEmail = ""
     @State private var csvInput = ""
     @State private var searchText = ""
     @State private var statusFilter = "active"
@@ -152,25 +160,38 @@ struct ReleaseSubscribersSheet: View {
     }
 
     var body: some View {
+        let currentCount = subscribers.subscribers(forApp: selectedApp == "all" ? nil : selectedApp).count
         VStack(alignment: .leading, spacing: 14) {
             header
 
+            Picker("Section", selection: $sheetTab) {
+                Text("Subscribers (\(currentCount))").tag(SheetTab.list)
+                Text("Add / Import").tag(SheetTab.add)
+                Text("Automation & Template").tag(SheetTab.settings)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    addSubscribersCard
-
-                    if let targetApp = automationTargetApp {
-                        automationCard(for: targetApp)
+                    switch sheetTab {
+                    case .list:
+                        subscribersListCard
+                    case .add:
+                        quickAddCard
+                        addSubscribersCard
+                    case .settings:
+                        if let targetApp = automationTargetApp {
+                            automationCard(for: targetApp)
+                        }
+                        if !recentMailActions.isEmpty {
+                            recentAutoUpdatesCard
+                        }
                     }
-
-                    if !recentMailActions.isEmpty {
-                        recentAutoUpdatesCard
-                    }
-
-                    subscribersListCard
                 }
                 .padding(.vertical, 2)
             }
+            .animation(.snappy(duration: 0.2), value: sheetTab)
 
             if let note, !note.isEmpty {
                 Text(note)
@@ -203,6 +224,27 @@ struct ReleaseSubscribersSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
+            if let targetApp = automationTargetApp, subscribers.activeCount(forApp: targetApp) > 0 {
+                Button {
+                    drafting = true
+                    Task {
+                        let result = await subscribers.draftNotification(app: targetApp, model: model)
+                        note = result.note
+                        drafting = false
+                    }
+                } label: {
+                    if drafting {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Drafting…")
+                        }
+                    } else {
+                        Label("Draft update note", systemImage: "square.and.pencil")
+                    }
+                }
+                .buttonStyle(.pillProminent)
+                .disabled(drafting)
+            }
             Picker("App", selection: $selectedApp) {
                 Text("All apps").tag("all")
                 ForEach(knownApps, id: \.self) { app in
@@ -210,7 +252,36 @@ struct ReleaseSubscribersSheet: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 190)
+            .frame(width: 170)
+        }
+    }
+
+    private var quickAddCard: some View {
+        KitCard {
+            CardHeader(
+                symbol: "bolt.badge.plus",
+                title: "Quick add",
+                tint: Brand.Category.users,
+                caption: selectedApp == "all" ? "All apps" : selectedApp
+            )
+            HStack(spacing: 10) {
+                TextField("alex@example.com or \"Alex\" <alex@example.com>", text: $quickEmail)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { addQuickEmail() }
+                Button("Add") { addQuickEmail() }
+                    .buttonStyle(.pillProminent)
+                    .disabled(quickEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private func addQuickEmail() {
+        let trimmed = quickEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let summary = importRawText(trimmed)
+        if summary.added > 0 || summary.updatedApps > 0 || summary.duplicates > 0 {
+            quickEmail = ""
+            sheetTab = .list
         }
     }
 
@@ -520,6 +591,16 @@ struct ReleaseSubscribersSheet: View {
             Spacer()
 
             HStack(spacing: 6) {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(sub.email, forType: .string)
+                    note = "Copied \(sub.email)."
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .help("Copy email address")
+
                 if !sub.isActive {
                     Button("Reactivate") {
                         if subscribers.reactivate(email: sub.email) {

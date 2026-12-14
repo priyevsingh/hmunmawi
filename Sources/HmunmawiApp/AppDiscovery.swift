@@ -30,7 +30,6 @@ struct AppDiscovery: View {
             // Cancellations already have their own section on the page.
             if impressions > 0 || !sources.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    Divider()
                     CardHeader(symbol: "magnifyingglass", title: "How people find \(app)", tint: Brand.Category.users,
                                caption: p[path: "downloads_source_days"]?.number.map { "Last \(Int(safe: $0)) days" })
                     if impressions > 0 {
@@ -52,6 +51,8 @@ struct AppDiscovery: View {
                         RankedBars(bars: sources, sorted: true, tint: Brand.Category.users)
                     }
                 }
+                .padding(22)
+                .contentCard(cornerRadius: 24)
             }
         }
     }

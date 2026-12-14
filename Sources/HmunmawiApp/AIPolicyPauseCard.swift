@@ -28,6 +28,52 @@ struct AIPolicyPauseCard: View {
     private var shownHeadline: String { UsageWatch.pauseHeadline(blocked: snap.blocked, policyHeadline: AIPolicyDisplay.headline(snap), readings: watch.readings) }
     private var shownBlocked: Bool { snap.blocked || providerLine != nil }
 
+    /// Earliest concrete reset time from either the policy file or a 100%-blocked Claude reading.
+    private var effectiveResetDate: Date? {
+        if snap.blocked, let u = snap.effectiveUntilEpoch, u > 0, u <= 4_000_000_000 {
+            let d = Date(timeIntervalSince1970: TimeInterval(u))
+            if d > .now { return d }
+        }
+        let blockingClaude = watch.readings.filter { r in
+            r.service.hasPrefix("Claude")
+                && (r.usedPercent ?? 0) >= 100
+                && (r.resets.map { $0 > .now } ?? false)
+                && (r.read.map { Date.now.timeIntervalSince($0) < 36 * 3600 } ?? true)
+        }
+        return blockingClaude.compactMap(\.resets).max()
+    }
+
+    private var isIndefinitePause: Bool {
+        guard snap.blocked else { return false }
+        guard let u = snap.effectiveUntilEpoch, u > 0 else { return true }
+        return u > 4_000_000_000
+    }
+
+    private var activeCreditLeftUSD: Double {
+        Credits.shared.current
+            .map { max(0, $0.amountUSD - Credits.shared.used($0)) }
+            .filter { $0 > 0.01 }
+            .reduce(0, +)
+    }
+
+    private var blockedProviderReadings: [UsageWatch.Reading] {
+        watch.readings.filter { r in
+            (r.usedPercent ?? 0) >= 100
+                && (r.resets.map { $0 > .now } ?? true)
+                && (r.read.map { Date.now.timeIntervalSince($0) < 36 * 3600 } ?? true)
+        }
+    }
+
+    private static func compactCountdown(to date: Date, now: Date = .now) -> String {
+        let secs = max(60, Int(date.timeIntervalSince(now)))
+        let days = secs / 86_400
+        let hours = (secs % 86_400) / 3600
+        let mins = (secs % 3600) / 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(mins)m" }
+        return "\(max(1, mins))m"
+    }
+
     var body: some View {
         KitCard {
             CardHeader(symbol: "pause.circle.fill", title: "AI job pause", tint: Brand.Category.users,
@@ -61,16 +107,76 @@ struct AIPolicyPauseCard: View {
     // MARK: Read-only status
 
     @ViewBuilder private var statusBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             if policy.busy && policy.statusJSON.isEmpty {
                 Label("Reading pause policy…", systemImage: "hourglass")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             } else {
-                Text(shownHeadline)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(shownBlocked ? Brand.caution : Brand.Category.users)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: shownBlocked ? "pause.circle.fill" : "checkmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(shownBlocked ? Brand.caution : Brand.good)
+                    Text(shownHeadline)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(shownBlocked ? Brand.caution : Brand.Category.users)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let resetDate = effectiveResetDate {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Brand.caution)
+                        Text("Resets in \(Self.compactCountdown(to: resetDate)) · \(AIPolicyDisplay.formatResetIST(resetDate))")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .monospacedDigit()
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Brand.caution.opacity(0.12), in: Capsule())
+                } else if isIndefinitePause {
+                    Label("Paused indefinitely · resumes only when you clear it", systemImage: "infinity")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Brand.caution)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Brand.caution.opacity(0.12), in: Capsule())
+                } else if providerLine != nil {
+                    Label("Reset time not in Claude usage file yet · auto-rechecks every minute", systemImage: "clock.badge.questionmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(.quaternary.opacity(0.45), in: Capsule())
+                }
+
+                if !blockedProviderReadings.isEmpty || activeCreditLeftUSD > 0.01 {
+                    HStack(spacing: 6) {
+                        ForEach(blockedProviderReadings) { r in
+                            let who = [r.service, r.detail].compactMap { $0 }.joined(separator: " · ")
+                            let resetSuffix = r.resets.map { " · resets in \(Self.compactCountdown(to: $0))" } ?? ""
+                            Label("\(who)\(resetSuffix)", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(Brand.caution)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Brand.caution.opacity(0.10), in: Capsule())
+                        }
+                        if activeCreditLeftUSD > 0.01 {
+                            Label("API Credits · $\(Int(activeCreditLeftUSD.rounded())) ready", systemImage: "checkmark.circle.fill")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(Brand.good)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Brand.good.opacity(0.10), in: Capsule())
+                        }
+                    }
+                }
+
                 ForEach(Array(AIPolicyDisplay.restrictionLines(snap).enumerated()), id: \.offset) { _, line in
                     Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

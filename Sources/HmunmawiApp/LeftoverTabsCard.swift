@@ -17,6 +17,7 @@ extension SafariAuto {
 /// Automations: shown only when a job left a Safari tab behind that the app can't safely tell from one of yours. Tabs it
 /// can recognise are closed by themselves; this one waits for your OK.
 struct LeftoverTabsCard: View {
+    var isActiveTab: Bool = true
     @State private var tabs = SafariAuto.unmatchedTabs
     @State private var note: String?
     @State private var busy = false
@@ -48,7 +49,8 @@ struct LeftoverTabsCard: View {
                 }
             }
         }
-        .task {
+        .task(id: isActiveTab) {
+            guard isActiveTab else { return }
             while !Task.isCancelled {
                 tabs = SafariAuto.unmatchedTabs
                 try? await Task.sleep(for: .seconds(60))

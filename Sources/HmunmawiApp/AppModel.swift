@@ -27,6 +27,20 @@ final class AppModel {
     private(set) var events: [StoredEvent] = []
     /// Newest daily snapshot per kind (one per app), built once per refresh so views never scan all events.
     private(set) var snapshotCache: [String: [StoredEvent]] = [:]
+    private(set) var overviewFacts: OverviewFacts?
+    @ObservationIgnored private var snapshotRevision: Int = 0
+    @ObservationIgnored private var visibleSnapshotMemo: (sig: String, map: [String: [StoredEvent]])?
+
+    /// O(1) cached visible snapshots per kind; only re-filters if snapshotRevision, addOns, or DisconnectedConnections changed.
+    func cachedVisibleSnapshots() -> [String: [StoredEvent]] {
+        let disconnected = DisconnectedConnections.all()
+        let addOnSig = addOns.map { "\($0.id):\($0.approved):\($0.missing.count)" }.joined(separator: ",")
+        let sig = "\(snapshotRevision)|\(disconnected.sorted().joined(separator: ","))|\(addOnSig)"
+        if let memo = visibleSnapshotMemo, memo.sig == sig { return memo.map }
+        let filtered = visibleSnapshots(snapshotCache)
+        visibleSnapshotMemo = (sig, filtered)
+        return filtered
+    }
 
     /// A check where Apple's build or TestFlight request failed sends the version without its build facts; those
     /// come from the newest earlier reading of the same version, so one server error doesn't read as "Parked".
@@ -76,6 +90,21 @@ final class AppModel {
         }
         return cache
     }
+    struct CheckProgress: Equatable, Sendable {
+        var completed: Int
+        var total: Int
+        var currentName: String
+    }
+
+    struct BatchProgress: Equatable, Sendable {
+        var completed: Int
+        var total: Int
+    }
+
+    private(set) var checkProgress: CheckProgress? = nil
+    private(set) var batchApproveProgress: BatchProgress? = nil
+    var requestedApp: String? = nil
+
     var audit: [AuditEntry] = []
     var waiting: [WaitingAction] = []
     var status = SystemStatus()
@@ -554,6 +583,13 @@ final class AppModel {
     /// views keyed on it (Payday) redraw and reload when it moves.
     private(set) var windowLastID: Int64 = 0
 
+    @ObservationIgnored private var lastRefreshAt: Date = .distantPast
+
+    func refreshIfStale(minInterval: TimeInterval) async {
+        guard Date.now.timeIntervalSince(lastRefreshAt) >= minInterval else { return }
+        await refresh()
+    }
+
     func refresh() async {
         if refreshing { refreshAgain = true; return }
         refreshing = true
@@ -562,6 +598,7 @@ final class AppModel {
             refreshAgain = false
             await refreshOnce()
         } while refreshAgain
+        lastRefreshAt = .now
         if !isDemo && runsEngine && !TestProfile.runningUnitTests {
             Task { await Outreach.syncFromOrigin() }
             Task { await PlaybookActionStore.shared.refreshFromHub() }
@@ -638,12 +675,14 @@ final class AppModel {
             // Sorting and grouping happen off the main thread; the screen only receives the finished lookup.
             var cache = await Task.detached(priority: .userInitiated) { Self.buildSnapshots(fresh) }.value
             // Apps the script feed doesn't describe get their page from Hmunmawi's own add-on data (see NativeApps).
-            // Two weeks of daily sales are read for it, because the in-memory window is shorter.
-            let salesRows = (try? await store.events(kind: "revenue.daily", since: Millis(Date.now.addingTimeInterval(-15 * 86_400).timeIntervalSince1970 * 1000))) ?? []
-            let native = NativeApps.snapshots(events: fresh + salesRows, short: { ComingSoon.shortName($0) })
+            // Two weeks of daily sales are read for it, because the in-memory window is shorter (reusing the 15-day query above).
+            let native = NativeApps.snapshots(events: fresh + salesRowsForProjects, short: { ComingSoon.shortName($0) })
             if !native.isEmpty { cache["app.snapshot"] = (cache["app.snapshot"] ?? []) + native }
             events = fresh
             snapshotCache = visibleSnapshots(cache)
+            snapshotRevision &+= 1
+            visibleSnapshotMemo = nil
+            overviewFacts = OverviewFacts(model: self)
             APPName.known = (cache["app.snapshot"] ?? []).compactMap(\.app)
             WorldWatch.developerSites = ProjectStore.shared.projects.flatMap(\.members).filter { $0.contains(".") && !$0.contains(" ") }
             await postStoryEvents()
@@ -717,20 +756,27 @@ final class AppModel {
             if let store = liveStore {
                 let since = Millis(Date.now.addingTimeInterval(-400 * 86_400).timeIntervalSince1970 * 1000)
                 let rows = (try? await store.events(kind: "revenue.daily", since: since)) ?? []
-                // The one dedupe rule (DailyEvents.oneSourcePerDay): Apple's rows first, complete over partial, newest;
-                // apps keyed on their normalised short name, then shown by their pretty name.
-                var byMonth: [String: [String: Double]] = [:]
-                for e in Self.oneSourcePerDay(rows) {
-                    guard let day = e.payload[path: "day"]?.string, day.count >= 7, let v = e.payload[path: "proceeds_usd"]?.number else { continue }
-                    byMonth[String(day.prefix(7)), default: [:]][APPName.pretty(e.app ?? "App"), default: 0] += v
-                }
-                // Months built from daily reports that are not whole yet (older days still being read, or a day with an
-                // amount in a currency without a rate) are flagged, never shown as complete.
                 let history = snapshots("money.portal").first?.payload[path: "history_from"]?.string
-                let partial = MonthCoverage.partialMonths(
-                    knownDays: rows.compactMap { $0.payload[path: "day"]?.string },
-                    partialDays: rows.filter { $0.payload[path: "partial"] == .bool(true) }.compactMap { $0.payload[path: "day"]?.string },
-                    historyFrom: history)
+                // The one dedupe rule (DailyEvents.oneSourcePerDay): Apple's rows first, complete over partial, newest;
+                // apps keyed on their normalised short name, then shown by their pretty name. Run off @MainActor.
+                let (rawByMonth, partial) = await Task.detached(priority: .utility) { () -> ([String: [String: Double]], Set<String>) in
+                    var m: [String: [String: Double]] = [:]
+                    for e in Self.oneSourcePerDay(rows) {
+                        guard let day = e.payload[path: "day"]?.string, day.count >= 7, let v = e.payload[path: "proceeds_usd"]?.number else { continue }
+                        m[String(day.prefix(7)), default: [:]][e.app ?? "App", default: 0] += v
+                    }
+                    let p = MonthCoverage.partialMonths(
+                        knownDays: rows.compactMap { $0.payload[path: "day"]?.string },
+                        partialDays: rows.filter { $0.payload[path: "partial"] == .bool(true) }.compactMap { $0.payload[path: "day"]?.string },
+                        historyFrom: history)
+                    return (m, p)
+                }.value
+                var byMonth: [String: [String: Double]] = [:]
+                for (ym, appsMap) in rawByMonth {
+                    for (rawApp, v) in appsMap {
+                        byMonth[ym, default: [:]][APPName.pretty(rawApp), default: 0] += v
+                    }
+                }
                 if partial != partialMonths { partialMonths = partial }
                 if historyFrom != history { historyFrom = history }
                 if byMonth != dailyProceeds { dailyProceeds = byMonth }
@@ -747,8 +793,10 @@ final class AppModel {
             let newAudit = try await store.recentAudit(limit: 100)
             if newAudit.first?.id != audit.first?.id || newAudit.count != audit.count || newAudit.last?.id != audit.last?.id { audit = newAudit }
             if let liveStore {
+                let backupsDir = backupsDirectory
+                let fetchedBackup = await Task.detached(priority: .utility) { SystemStatus.latestBackup(in: backupsDir) }.value
                 let s = SystemStatus.make(audit: try await liveStore.recentAudit(limit: 400),
-                                          addOns: addOns, backups: backupsDirectory)
+                                          addOns: addOns, backups: backupsDirectory, lastBackup: .some(fetchedBackup))
                 if String(describing: s) != String(describing: status) { status = s }
             }
             updateTruth()
@@ -1571,10 +1619,60 @@ final class AppModel {
 
     /// Checks a connection now without sending anything: a messaging connection with its own check (ntfy) only
     /// sees whether its server answers; one without a check falls back to `test` (a real test alert).
-    /// Menu bar → Check all: every connected source that reads data checks now (one refresh at the end).
+    /// Menu bar → Check all (and ⇧⌘R): every connected source that reads data checks now concurrently (max 4 at once).
     func checkAll() async {
-        guard let engine else { return }
-        for row in addOns where row.approved && row.missing.isEmpty && row.manifest.poll != nil { await engine.poll(row.id, preempt: true) }
+        guard let engine, checkProgress == nil else { return }
+        let ready = addOns.filter { $0.approved && $0.missing.isEmpty && $0.manifest.poll != nil }
+        await pollRows(ready, engine: engine)
+    }
+
+    /// Toolbar Refresh (⌘R): refreshes the UI immediately, and polls any connected source not checked in the last 5 minutes.
+    func refreshSmart() async {
+        await refresh()
+        guard let engine, !isDemo, checkProgress == nil else { return }
+        let cutoff = Date.now.addingTimeInterval(-300)
+        let lastSeenByName = Dictionary(uniqueKeysWithValues: status.connections.compactMap { c in c.lastSeen.map { (c.name, $0) } })
+        let stale = addOns.filter { row in
+            guard row.approved, row.missing.isEmpty, row.manifest.poll != nil else { return false }
+            guard let seen = lastSeenByName[row.manifest.name] else { return true }
+            return seen < cutoff
+        }
+        guard !stale.isEmpty else { return }
+        await pollRows(stale, engine: engine)
+    }
+
+    private func pollRows(_ rows: [AddOnRow], engine: Engine) async {
+        guard !rows.isEmpty else { await refresh(); return }
+        let total = rows.count
+        var completed = 0
+        checkProgress = CheckProgress(completed: 0, total: total, currentName: rows[0].manifest.name)
+        defer { checkProgress = nil }
+
+        await withTaskGroup(of: String.self) { group in
+            var next = 0
+            let limit = min(4, total)
+            while next < limit {
+                let row = rows[next]
+                next += 1
+                group.addTask {
+                    await engine.poll(row.id, preempt: true)
+                    return row.manifest.name
+                }
+            }
+            for await finishedName in group {
+                completed += 1
+                let nextName = next < total ? rows[next].manifest.name : finishedName
+                checkProgress = CheckProgress(completed: completed, total: total, currentName: nextName)
+                if next < total {
+                    let row = rows[next]
+                    next += 1
+                    group.addTask {
+                        await engine.poll(row.id, preempt: true)
+                        return row.manifest.name
+                    }
+                }
+            }
+        }
         await refresh()
     }
 
@@ -1833,7 +1931,13 @@ final class AppModel {
     /// Approves all currently waiting non-critical items, explicitly skipping all alwaysAsk critical actions.
     func approveAllNonCritical() async {
         let targets = waiting.filter { !Self.isCriticalWaiting($0.job) }.map(\.job)
-        for job in targets { await approve(job) }
+        guard !targets.isEmpty else { return }
+        batchApproveProgress = BatchProgress(completed: 0, total: targets.count)
+        defer { batchApproveProgress = nil }
+        for (index, job) in targets.enumerated() {
+            await approve(job)
+            batchApproveProgress = BatchProgress(completed: index + 1, total: targets.count)
+        }
     }
 
     /// Approves a grouped batch of waiting items (e.g. a multi-field connection setup card).

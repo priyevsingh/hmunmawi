@@ -4,6 +4,7 @@ import SwiftUI
 /// Today's story: the engine's strongest wins and worries, and the next steps, three of each.
 struct StoryBoard: View {
     let model: AppModel
+    var embedded: Bool = false
 
     /// Scores declared attention items below live revenue/subscriber drops unless critical, and lowers stale review-drought and chronic rating-floor notices.
     static func declaredScore(for item: AttentionItem) -> Double {
@@ -33,7 +34,17 @@ struct StoryBoard: View {
         // The same action for several apps becomes one line naming them all.
         let sectionTodos = model.snapshots("section.snapshot").compactMap(CustomSection.init).filter { !model.replacedByApp($0) }.flatMap(\.items)
             .map { item -> AttentionItem in var i = item; if i.action == nil { i.action = i.outcome ?? i.title }; return i }
-        let next = Array(Dictionary(grouping: (AttentionItem.all(model) + sectionTodos).filter { $0.action != nil }, by: { $0.action! })
+        let crashRates = CrashFree.apps(model.events)
+        let filteredNext = (AttentionItem.all(model) + sectionTodos).filter { item in
+            guard item.action != nil else { return false }
+            if (item.action ?? "").lowercased().contains("fix the top crash"),
+               let r = crashRates.first(where: { $0.app.caseInsensitiveCompare(item.app) == .orderedSame }),
+               !r.needsFixing && r.percent >= 99.9 {
+                return false
+            }
+            return true
+        }
+        let next = Array(Dictionary(grouping: filteredNext, by: { $0.action! })
             .compactMap { _, items -> AttentionItem? in
                 guard var first = items.first else { return nil }
                 if items.count > 1 { first.outcome = (first.outcome ?? first.title) + " · " + items.map(\.app).joined(separator: ", ") }
@@ -41,6 +52,7 @@ struct StoryBoard: View {
             }
             .sorted { ($0.severityRank, $0.app) < ($1.severityRank, $1.app) }.prefix(3))
         VStack(alignment: .leading, spacing: 14) {
+            if embedded { Divider().padding(.bottom, 2) }
             EqualRowsGrid(minWidth: 300, spacing: 20) {
                 Lane(title: "WIN", symbol: "sparkles", tint: Brand.good, empty: "Flatline, the good kind. No fireworks today") {
                     ForEach(Array(wins.enumerated()), id: \.element.id) { i, f in FindingRow(finding: f, rank: i + 1) }
@@ -53,9 +65,11 @@ struct StoryBoard: View {
                 }
             }
         }
-        .padding(20)
+        .padding(embedded ? 0 : 20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .contentCard(cornerRadius: 22)
+        .background {
+            if !embedded { Color.clear.contentCard(cornerRadius: 22) }
+        }
     }
 }
 

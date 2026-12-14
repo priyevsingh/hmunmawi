@@ -8,13 +8,14 @@ import SwiftUI
 /// it opens in place with its trend and breakdown.
 struct FrontPage: View {
     let model: AppModel
-    @State private var opening = OpeningTitle.due
+    var isActiveTab: Bool = true
+    @State private var opening = false
     @State private var sharingWeek = false
-    @State private var revealed = !OpeningTitle.due
+    @State private var revealed = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let facts = OverviewFacts(model: model)
+        let facts = model.overviewFacts ?? OverviewFacts(model: model)
         let since = LastSeen.since
         let cutoff = Millis(since.timeIntervalSince1970 * 1000)
         let sales = model.events.filter { $0.occurredAt > cutoff && ["revenue.purchase", "revenue.renewal"].contains($0.kind) }
@@ -26,7 +27,7 @@ struct FrontPage: View {
         // Currencies the ECB lacks are converted at today's rate from a second source: said, never silent.
         let estimate = Money.shared.estimatedNote(among: Money.currencies(of: paidEvents))
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 headline(facts: facts, earned: earned, missing: paid.notConverted, estimate: estimate, sales: sales, since: since)
                 WhatsNewCard()
                 SetupChecklist(model: model, permissions: Permissions.shared) { step in
@@ -35,10 +36,26 @@ struct FrontPage: View {
                 }
                 // Sample label first, so the sample sales under it never look like yours.
                 if model.isDemo { DemoBanner() }
+                if !model.isDemo, !model.waiting.isEmpty {
+                    Button {
+                        UserDefaults.standard.set(Page.log.rawValue, forKey: "HMPage")
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "hand.raised.fill").foregroundStyle(Brand.caution)
+                            Text("\(model.waiting.count) item\(model.waiting.count == 1 ? "" : "s") ready for your OK")
+                                .font(.callout.weight(.medium))
+                            Spacer()
+                            Text("Review in Log →").font(.callout.weight(.semibold)).foregroundStyle(Brand.caution)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .contentCard(cornerRadius: 14)
+                    }
+                    .buttonStyle(.plain)
+                }
                 Ticker(events: model.events)
                 if ProjectStore.shared.selected?.kind == .website {
                     WebsiteStories(model: model)
-                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected) }
+                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected, isActiveTab: isActiveTab) }
                 } else {
                     EqualRowsGrid(minWidth: 300) {
                         MoneyStory(model: model, facts: facts, earned: earned, missing: paid.notConverted, estimate: estimate, since: since)
@@ -46,7 +63,7 @@ struct FrontPage: View {
                         HealthStory(model: model)
                     }
                     ProjectsStrip(model: model)
-                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected) }
+                    if !model.isDemo { SearchHealthCard(project: ProjectStore.shared.selected, isActiveTab: isActiveTab) }
                     // The journey is built from the script feed's funnel; without one every step would read 0, which
                     // is not what happened, so the card waits until the figures exist.
                     if !model.snapshots("flow.snapshot").isEmpty {
@@ -58,14 +75,12 @@ struct FrontPage: View {
                 }
             }
             .readableWidth()
-            .modifier(Entrance(active: revealed, delay: 0.05))
-            .environment(\.sceneActive, revealed)
+            .environment(\.sceneActive, isActiveTab && revealed)
         }
         // Moments float above the page (no empty gap when there's none).
         .overlay(alignment: .top) { MomentBanner(model: model).frame(maxWidth: 560).padding(.top, 12) }
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .scaleEffect(revealed || reduceMotion ? 1 : 1.06)
-        .background { SceneBackdrop(tint: mood, pulse: model.flash?.id) }
+        .background { SceneBackdrop(tint: mood, pulse: model.flash?.id).environment(\.sceneActive, isActiveTab && revealed) }
         .overlay {
             if opening && !reduceMotion {
                 // The softened page behind the opening title is a material that exists only while the title shows. A blur on
@@ -81,6 +96,13 @@ struct FrontPage: View {
             }
         }
         .onAppear { if reduceMotion { revealed = true; OpeningTitle.markShown() } }
+        .task(id: isActiveTab) {
+            guard isActiveTab, !model.isDemo else { return }
+            while !Task.isCancelled {
+                SearchHealthStore.shared.reload()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
 
     /// Green when wins lead the day, amber when worries do.
@@ -94,7 +116,6 @@ struct FrontPage: View {
 
     /// The day's headline: what changed since you last looked, then the one thing worth knowing.
     private func headline(facts: OverviewFacts, earned: Double, missing: Int, estimate: String?, sales: [StoredEvent], since: Date) -> some View {
-        let when = Ago.text(since)
         let span = LastSeen.spanText
         let first: String = {
             if ProjectStore.shared.selected?.kind == .website {
@@ -139,9 +160,12 @@ struct FrontPage: View {
         }
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                let latestText = model.events.first.map { " · updated \(Ago.text(millis: $0.occurredAt))" } ?? ""
-                Text("\(TodayStory.greeting) · \(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))\(LastSeen.isFirstLook ? "" : " · last looked \(when)")\(latestText)")
-                    .font(.callout).foregroundStyle(.secondary)
+                MinuteHeaderText(
+                    prefix: "\(TodayStory.greeting) · \(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))",
+                    since: since,
+                    firstLook: LastSeen.isFirstLook,
+                    latestMillis: model.events.first?.occurredAt
+                )
                 Spacer()
                 // A card of the week to post (X, Threads, LinkedIn, stories).
                 if !model.isDemo, model.weeklyStats() != nil {   // anything to share at all
@@ -281,7 +305,7 @@ struct RollingNumber: View {
 
     @ViewBuilder private func line(_ before: Double?, stacked: Bool) -> some View {
         let number = Text(format(shown ?? before ?? value))
-            .font(.system(size: 44, weight: .bold)).monospacedDigit()
+            .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
             .foregroundStyle(Kit.vibrant(tint))
             .contentTransition(.numericText(value: shown ?? value))
             .lineLimit(1).fixedSize()
@@ -309,7 +333,7 @@ struct RollingNumber: View {
         let from = shown ?? LastSeen.value(scoped)
         guard !reduceMotion, let from, from != value else { shown = value; return }
         shown = from
-        withAnimation(.smooth(duration: 1.4).delay(0.6)) { shown = value }
+        withAnimation(.smooth(duration: 0.45)) { shown = value }
     }
 }
 
@@ -325,9 +349,8 @@ struct StoryColumn<Detail: View>: View {
     let trendLabel: String
     let footer: String?
     var info: String? = nil
-    @ViewBuilder let detail: Detail
+    @ViewBuilder let detail: () -> Detail
     @Environment(DetailPresenter.self) private var presenter: DetailPresenter?
-    @State private var box = FrameBox()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -356,14 +379,13 @@ struct StoryColumn<Detail: View>: View {
         .background { Color.clear.contentCard(cornerRadius: 22) }
         .hoverLift()
         .contentShape(.rect)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { box.rect = $0 }
         .onTapGesture { open() }
         // The same action as a tap, offered to assistive tools as a button (it also opens the card from the keyboard).
         .accessibilityAction(named: Text("Open \(title)")) { open() }
     }
 
     private func open() {
-        presenter?.show(view: AnyView(VStack(alignment: .leading, spacing: 22) { detail }), from: box.rect)
+        presenter?.show(view: AnyView(VStack(alignment: .leading, spacing: 22) { detail() }), from: .zero)
     }
 }
 
@@ -429,6 +451,19 @@ private struct MoneyStory: View {
         let proceeds = converted ?? usd
         // The newest count: Apple's subscription report (MRR's) when it's there, so this matches the MRR line below.
         let subs = model.mrr?.total.latest.map { Double($0.active) } ?? facts.subscribers.last?.1 ?? 0
+        let coreFooter: String = proceeds > 0 || portal?[path: "proceeds_usd"] != nil
+            ? (stale ? "Stale: newest report \(asOf ?? "old")" : "Net proceeds \(windowPhrase)")
+                + (won.liveApplied ? " · live" : (asOf.map { " · \($0)" } ?? ""))
+                + (won.partial ? " · partial" : "")
+            : "Your earnings show here once App Store Connect is connected."
+        let extraDetails: [String] = [
+            "Gross revenue is what customers paid before Apple's cut (refunds deducted). The big number is your net proceeds after Apple's cut.",
+            liveLabel,
+            won.partial ? ("Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted.")) : nil,
+            MoneyWindow.estimateNote(won.estimated, when: "the latest rate when it was read"),
+            converted != nil ? Money.shared.ratesAgeNote.map { "Converted with \($0)." } : nil,
+            { let m = MRRSummary.footer(model.mrr, notes: mrrNotes).trimmingCharacters(in: .whitespaces); return m.isEmpty ? nil : m }()
+        ].compactMap { $0 }
         StoryColumn(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money,
                     sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true))\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
                                          : (subs == 1 ? "1 person pays for your apps right now." : subs > 0 ? "\(Int(safe: subs)) people pay for your apps right now." : "No paying subscribers yet."),
@@ -438,18 +473,8 @@ private struct MoneyStory: View {
                                         format: { Money.text($0, code, decimals: 0) }, tint: Brand.Category.money,
                                         deltaLabel: windowName) : nil,
                     trend: facts.subscribers, trendLabel: "Paying subscribers (4 weeks)",
-                    footer: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
-                        ? (stale ? "Not up to date: Apple's newest daily report is \(asOf ?? "old"). " : "")
-                            + "Net proceeds \(windowPhrase)\(won.liveApplied ? "" : (asOf.map { " (\( $0 ))" } ?? ""))."
-                            + (liveLabel.map { " " + $0 } ?? "")
-                            + (won.partial ? " Partial: " + (notConverted.isEmpty ? "some days weren't fully read yet." : "\(notConverted) paid in currencies with no exchange rate, not converted.") : "")
-                            + (MoneyWindow.estimateNote(won.estimated, when: "the latest rate when it was read").map { " \($0)." } ?? "")
-                            + (converted != nil ? Money.shared.ratesAgeNote.map { " Converted with \($0)." } ?? "" : "")
-                            + MRRSummary.footer(model.mrr, notes: mrrNotes)
-                        : "Your earnings show here once App Store Connect is connected.",
-                    info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
-                        ? "Gross revenue is what customers paid before Apple's cut (refunds deducted). The big number is your net proceeds after Apple's cut."
-                        : nil) {
+                    footer: coreFooter,
+                    info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil ? extraDetails.joined(separator: " ") : nil) {
             CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money)
             MoneySummary(model: model)
             PurchasesCard(model: model)

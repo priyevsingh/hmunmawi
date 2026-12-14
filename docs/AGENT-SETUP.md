@@ -15,12 +15,21 @@ Give this guide to your coding agent when you want it to help connect and inspec
 | | 🧑 You (a few clicks) | 🤖 Your agent (everything else) |
 |---|---|---|
 | **Install** | Install the notarized `.zip`, open the app once | Checks `hm doctor` and tells you what is missing |
-| **Allow** | Press **Allow App Store Connect** and **Approve** in **Log → Waiting** | Stages the keys (`hm set-key ... value=- < file`), never prints them |
+| **Allow** | Press **Allow App Store Connect** and **Approve** in **Log -> Needs OK** (or the Menu Bar) | Stages the keys (`hm set-key ... value=- < file`), never prints them |
 | **Check** | Look at the green checkmarks | Runs `hm doctor`, `hm status`, `hm review-list` |
 | **Later** | Switch things on in **Settings → Jobs** | Reads and reports (`hm unfollow-status`, `hm routine-list`), can pause a job; never starts one |
 
 > [!IMPORTANT]
 > **Guard rails for agents:** never run bare `swift build` / `swift run`; never put a secret on a command line or in chat; never start automatic X unfollows, add a routine that acts on an outside account, or approve your own change. Those are the owner's clicks, in the app. Approving a key is always the owner's click, even in Full Autopilot.
+
+## Agent Quick Reference (MCP & CLI)
+
+| Intent | Read-Only (Instant) | Approval-Gated (`Log -> Needs OK`) |
+|---|---|---|
+| **Setup & Health** | `hm doctor`, `hm status`, `hm services` | `hm set-key connection=<id> field=<key> value=-` |
+| **Apps & Reviews** | `hm review-list`, `hm data-read` | `hm_act` (`review-reply`, `shield-fix item=submit`) |
+| **Routines & Jobs** | `hm routine-list`, `hm usage`, `hm unfollow-status` | `hm_change` (`routine-add`, `routine-remove`, `set`) |
+| **Web & Outreach** | `hm deals-list`, `hm deals-links`, `hm subscribers-list` | `hm_act` (`deploy-redeploy`, `outreach-send`, `release-notify-draft`) |
 
 ## How the Human + Agent Handoff Works
 
@@ -76,7 +85,7 @@ Agents never accept secrets through MCP (`hm_act` rejects `set-key`). Always pas
 hm set-key connection=appstoreconnect field=privateKey value=- < ~/Downloads/AuthKey_ABC123.p8
 ```
 
-After each `hm set-key`, Hmunmawi parks the request in **Log -> Waiting**. Ask the user to click **Approve** there (the UI masks secrets automatically while confirming).
+After each `hm set-key`, Hmunmawi parks the request in **Log -> Needs OK** (also accessible from the Menu Bar). Ask the user to click **Approve** there (the UI masks secrets automatically while confirming). Both the main window (`⇧⌘R` Check all) and Menu Bar show synchronized progress while sources refresh.
 
 ### 4. Verify
 Run `hm doctor`, `hm status`, or `hm review-list`:

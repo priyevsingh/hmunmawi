@@ -8,7 +8,7 @@
 <h1 align="center">Hmunmawi</h1>
 
 <p align="center">
-  A free, open-source Mac command center for indie makers running Apple apps (iPhone, iPad, Watch, Mac, TV, Vision Pro), website projects, search, social channels, and scheduled Mac jobs—with zero cloud dashboards or surprise changes.
+  A free, open-source Mac command center for indie makers running Apple apps (iPhone, iPad, Watch, Mac, TV, Vision Pro), website projects, search, social channels, and scheduled Mac jobs - with zero cloud dashboards or surprise changes.
 </p>
 
 <p align="center">
@@ -58,9 +58,9 @@
 
 <br>
 
-## Ship healthier Apple apps and websites in minutes a day—catch problems early, never miss growth.
+## Ship healthier Apple apps and websites in minutes a day - catch problems early, never miss growth.
 
-Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 from your Mac's menu bar—turning revenue, search traffic, crashes, and background jobs into one calm morning answer, catching broken deploys or sites before users notice, and queueing every fix and outreach draft for your one-click OK.
+Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 from your Mac's menu bar - turning revenue, search traffic, crashes, and background jobs into one calm morning answer, catching broken deploys or sites before users notice, and queueing every fix and outreach draft for your one-click OK.
 
 <div align="center">
 <table>
@@ -140,12 +140,20 @@ everything else is exactly what the app shows.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/real-apps.png" alt="The Apps page on a real developer's Mac: each app's release, rating and crash-free sessions (numbers blurred)"></td>
-<td width="50%"><img src="docs/images/real-automations.png" alt="The Automations map on a real developer's Mac: routines from Apple sales, this Mac, mail and the website to reports"></td>
+<td width="50%"><img src="docs/images/real-apps.png" alt="The Apps page on a real developer's Mac: Overview Bento card with release, rating and crash-free sessions (numbers blurred)"></td>
+<td width="50%"><img src="docs/images/real-automations.png" alt="The Automations Pulse &amp; Schedule on a real developer's Mac: day sky of routines and Mac jobs"></td>
 </tr>
 <tr>
-<td align="center"><sub>Every release tracked from build to live, checked for rejection risks.</sub></td>
-<td align="center"><sub>Routines and Mac jobs on one map: who runs what, and where it lands.</sub></td>
+<td align="center"><sub>Every app organized into Overview, Stability &amp; Reviews, and Growth &amp; Releases.</sub></td>
+<td align="center"><sub>Automations Pulse &amp; Schedule: every routine and Mac job on a live 24-hour sky.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/real-log.png" alt="The Log page on a real developer's Mac: Needs OK, Outreach, and Activity &amp; World"></td>
+<td width="50%"><img src="docs/images/real-automations-flow.png" alt="The Automations Flow Map on a real developer's Mac: sources, routines, and destinations"></td>
+</tr>
+<tr>
+<td align="center"><sub>Log: Needs OK, Outreach follow-ups, and signed Activity &amp; World in one place.</sub></td>
+<td align="center"><sub>Flow Map: sources, who runs each routine, and where results land.</sub></td>
 </tr>
 </table>
 
@@ -160,6 +168,7 @@ everything else is exactly what the app shows.
 <tr><td width="30%">🧠 <b>Free AI, on your Mac</b></td><td>Apple's on-device AI drafts your X replies for free: no key, nothing leaves your Mac. Bring any AI key for more, or use none at all. <a href="docs/AI-AND-COSTS.md#apples-on-device-ai">When and how</a>.</td></tr>
 <tr><td width="30%">𝕏 <b>Grow on X, safely</b></td><td>Your X numbers, best posting hours, ready replies, and unfollows by hand or (opt-in) automatic: your criteria, a small daily number, your Keep list and your newest follows protected, with a list screen that shows what it did. You always post yourself. <a href="docs/X-SETUP.md">Set up X</a> · <a href="docs/X-UNFOLLOWS.md">How X unfollows works</a>.</td></tr>
 <tr><td width="30%">🤖 <b>Agent-ready</b></td><td>Claude Code, Cursor and others read what you see through <code>hm</code> or MCP, under the same approval rules.</td></tr>
+<tr><td width="30%">⚡ <b>Native macOS speed &amp; battery life</b></td><td>Built in Swift 6 and SwiftUI for macOS 26+: instant tab switching, zero idle GPU or timer drain, full App Nap, and live progress for checks and approvals.</td></tr>
 </table>
 
 ## Get started in 10 minutes
@@ -190,27 +199,34 @@ Hmunmawi updates itself: Hmunmawi → Check for Updates… The update window say
 
 ## Documentation
 
+### For Users
+
 | Guide | What it's for |
 |---|---|
 | [**1-App Quickstart**](docs/QUICKSTART.md) | 5-minute setup guide for an indie developer with one iOS/macOS app (no scripts or websites needed) |
-| [**AI Agent Setup**](docs/AGENT-SETUP.md) | Give this to Claude Code, Cursor, or Codex to install, run `hm doctor`, and connect your app |
 | [**The full guide**](docs/GUIDE.md) | Every page, card, setting and connection, with pictures from a real Mac |
-| [Set up X](docs/X-SETUP.md) | Your X numbers and glance, drafts at your best hours, reply ideas, and unfollows by hand or automatic, with or without Grok Bot (also for your agent) |
+| [Set up X](docs/X-SETUP.md) | Your X numbers and glance, drafts at your best hours, reply ideas, and unfollows by hand or automatic, with or without Grok Bot |
 | [**X unfollows, explained**](docs/X-UNFOLLOWS.md) | Choose who it unfollows, see what it did, and how it keeps your account safe: criteria, the four checks, the list screen, Running / Paused / Held / Complete |
-| [GitHub Discussions](https://github.com/priyevsingh/hmunmawi/discussions) | Q&A & Setup Help, Add-ons, Scripts & MCP, Wall of Apps / Show & Tell, and Ideas & Feature Requests |
-| [hm commands](docs/HM-COMMANDS.md) | Every command an agent (or you) can run, and what needs approval |
 | [Routines](docs/ROUTINES.md) | Everything Hmunmawi can run on its own clock, and how to set each one up |
 | [AI credits, costs and profit](docs/AI-AND-COSTS.md) | Payday, what tools and AI cost you, free startup credits, plan limits and the AI job pause |
+| [Every capability](docs/CAPABILITIES.md) | The one canonical list of what Hmunmawi does |
+| [Wall of Apps](docs/WALL-OF-APPS.md) | Every app on the wall, and how to add yours |
+| [GitHub Discussions](https://github.com/priyevsingh/hmunmawi/discussions) | Q&A & Setup Help, Add-ons, Scripts & MCP, Wall of Apps / Show & Tell, and Ideas & Feature Requests |
+| [Privacy](PRIVACY.md) · [Security](SECURITY.md) | Exactly what leaves your Mac, and how to report a problem |
+
+### For AI Agents & Developers
+
+| Guide | What it's for |
+|---|---|
+| [**AI Agent Setup**](docs/AGENT-SETUP.md) | Give this to Claude Code, Cursor, or Codex to install, run `hm doctor`, and connect your app |
+| [For AI agents](AGENTS.md) | `hm`, MCP, architecture invariants, and approval rules for Claude Code, Cursor and contributors |
+| [hm commands](docs/HM-COMMANDS.md) | Every command an agent (or you) can run, and what needs approval |
+| [Your private workspace](docs/PRIVATE-WORKSPACE.md) | Build your own private repo of scripts, data and AI briefs that drives Hmunmawi, with a folder layout, STATE.md and AGENTS.md starters |
 | [Your own numbers](docs/SCRIPT-FEED.md) | Show numbers from your backend, a spreadsheet or any script as cards |
+| [Writing a connection](docs/ADD-ONS.md) | Build your own add-on, in any language |
 | [X, technical](docs/X-TECHNICAL.md) | How the X features work: pages read, how posts are picked, limits, agent parameters |
 | [The X file](docs/X-FILE.md) | Feed X numbers from Grok Bot or your own script (no paid X API) |
-| [Every capability](docs/CAPABILITIES.md) | The one canonical list of what Hmunmawi does |
-| [Your private workspace](docs/PRIVATE-WORKSPACE.md) | Build your own private repo of scripts, data and AI briefs that drives Hmunmawi, with a folder layout, STATE.md and AGENTS.md starters |
-| [Writing a connection](docs/ADD-ONS.md) | Build your own add-on, in any language |
-| [For AI agents](AGENTS.md) | `hm`, MCP and the approval rules for Claude Code, Cursor and others |
-| [Wall of Apps](docs/WALL-OF-APPS.md) | Every app on the wall, and how to add yours |
-| [Privacy](PRIVACY.md) · [Security](SECURITY.md) | Exactly what leaves your Mac, and how to report a problem |
-| [Contributing](CONTRIBUTING.md) · [Releasing](docs/RELEASING.md) | Fixes, new connections, and how a signed release is made. A release is published only after the exact signed build has been installed and thoroughly tested on the coordinating Mac (`build/mac-test-<version>.record`); `publish-release.sh` refuses without that record. |
+| [Contributing](CONTRIBUTING.md) · [Releasing](docs/RELEASING.md) | Fixes, new connections, and how a signed release is made (`build/mac-test-<version>.record` required before `publish-release.sh`) |
 | [Live-sales relay](docs/ASC-WEBHOOK-RELAY.md) | Only for work on the live-sales Cloudflare worker |
 
 ## Everything else
@@ -233,16 +249,13 @@ Hmunmawi updates itself: Hmunmawi → Check for Updates… The update window say
 
 - **Today:** *Know in one look how your apps and websites are doing.* One sentence on how things are going, **Today's story** (3 wins, 3 worries, and next steps), your money, reach and app health, and the journey from
   "seen on Google" to "paid".
-- **Apps:** *Everything about each app on one page.* Per-app downloads, subscribers, monthly recurring revenue, crash-free sessions, reviews by country,
-  offer codes, customer release notifications, versions on their way to release, and a report card a week after each release.
+- **Apps:** *Everything about each app in one segmented Bento view.* Overview, Stability & Reviews, and Growth & Releases tabs per app (`⌘[` / `⌘]` to cycle apps, Menu Bar deep-linking): downloads, subscribers, monthly recurring revenue, crash-free sessions, reviews by country, offer codes, customer release notifications, versions on their way to release, and a report card a week after each release.
 - **Why people stop paying:** *Keep more of your subscribers.* Trials, cancellations, failed payments and refunds from Apple's subscription
   reports, plus renewal by plan and Day 1 / 7 / 28 retention.
 - **Costs and profit:** *Know what's really left after Apple and your tools.* Apple's next payment, what your tools and AI cost (spent one-time grants collapsed cleanly as Finished grants, stale usage flagged), plan
   limits and what's really left. See [AI credits, costs and profit](docs/AI-AND-COSTS.md).
-- **Log:** *Nothing slips through.* Everything that came in, next steps worth doing, and anything waiting for your OK.
-- **Automations:** *The chores run themselves.* Your Mac jobs and bots on one map, with Run now and Pause, plus routines Hmunmawi runs
-  itself: reminders, website watch, Watch my services, Mac-alive heartbeat, Check links on my site, Check my workspace Python, Outreach replies, offer-code warnings, AI briefs on your own numbers, post drafts, follow-ups,
-  key watch, judging your changes, and your own scripts. See [docs/ROUTINES.md](docs/ROUTINES.md).
+- **Log:** *Nothing slips through.* Segmented into **Needs OK**, **Outreach**, and **Activity & World**, with determinate batch-approve progress, next steps worth doing, and Menu Bar approval sync.
+- **Automations:** *The chores run themselves.* Live running-routine progress strip and **Pulse & Schedule**, **Flow Map**, and **Routines** views: Mac jobs and bots on one map with Run now (with live elapsed progress) and Pause, plus routines Hmunmawi runs itself (`⌘R` smart refresh, `⇧⌘R` concurrent Check all): reminders, website watch, Watch my services, Mac-alive heartbeat, Check links on my site, Check my workspace Python, Outreach replies, offer-code warnings, AI briefs on your own numbers, post drafts, follow-ups, key watch, judging your changes, and your own scripts. See [docs/ROUTINES.md](docs/ROUTINES.md).
 - **Rules:** *It reacts the way you would.* Plain sentences, no code. New rules start in Try out.
 - **Publish:** *Your numbers on any device, or shared with anyone you choose.* Your numbers as a web page (see *Publish* below).
 - **Agents:** *Your AI agent does the busywork, with your OK.* AI coding agents can read your numbers and ask to act (see *For AI agents* below).

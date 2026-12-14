@@ -23,4 +23,31 @@ import Testing
         #expect(notes.start_here.first?.action == nil)   // Start here shows on Today: no button back to Today
         #expect(WhatsNewCard.buttonTitle("settings:jobs") == "Open Jobs" && WhatsNewCard.buttonTitle("page:automations") == "Open Automations")
     }
+
+    @MainActor @Test func dismissPersistsSeenAndStaysHidden() throws {
+        let suite = "hm-whatsnew-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = WhatsNew.Store(defaults: defaults)
+        let sampleNotes = WhatsNew.Notes(
+            versions: [
+                WhatsNew.Version(
+                    version: "1.8.10",
+                    items: [WhatsNew.Item(title: "Test change", detail: "Details here.", action: nil)]
+                )
+            ],
+            start_here: []
+        )
+
+        let state = WhatsNewState(store: store, notes: sampleNotes, current: "1.8.10", freshInstall: false)
+        #expect(state.show != .none)
+
+        state.dismiss(store: store, current: "1.8.10")
+        #expect(state.show == .none)
+        #expect(store.lastSeen == "1.8.10")
+
+        let state2 = WhatsNewState(store: store, notes: sampleNotes, current: "1.8.10", freshInstall: false)
+        #expect(state2.show == .none)
+    }
 }

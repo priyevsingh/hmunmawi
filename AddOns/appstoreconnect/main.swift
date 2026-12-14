@@ -52,6 +52,17 @@ enum Heavy {
     static func done() { Pending.note(State.file("hm-heavy-poll"), "\(Date.now.timeIntervalSince1970)") }
 }
 
+/// Lightweight 10-minute review check (newest 5 reviews per app) so new reviews notify near real-time without
+/// triggering the full hourly Heavy check.
+enum FastReview {
+    static let interval: TimeInterval = 600
+    static func due() -> Bool {
+        guard let t = try? String(contentsOf: State.file("hm-fast-review-poll"), encoding: .utf8), let last = Double(t) else { return true }
+        return Date.now.timeIntervalSince1970 - last >= interval
+    }
+    static func done() { Pending.note(State.file("hm-fast-review-poll"), "\(Date.now.timeIntervalSince1970)") }
+}
+
 /// How long one check may spend on heavy, postponable work (Rejection Shield, daily reads, backfills). The app
 /// stops waiting for a check after 10 minutes and drops its result, so work that doesn't fit stays due and runs in
 /// the next hourly check instead. Everything a check must have (builds, release state, reviews, the last week's
@@ -89,6 +100,7 @@ struct AppStoreConnect: HmunmawiPlugin {
 
     func poll(core: Core) async throws -> [PluginEvent] {
         let heavy = Heavy.due()
+        let fastReviews = !heavy && !RateLimit.tight && FastReview.due()
         Budget.until = heavy ? Date.now.addingTimeInterval(240) : Date.now.addingTimeInterval(45)
         Pending.notes = []   // a previous check the app never confirmed: its work will be read again
         RateLimit.tight = false
@@ -268,6 +280,21 @@ struct AppStoreConnect: HmunmawiPlugin {
                     payload: .object(["app_id": .string(appID), "count": .number(Double(rows.count)), "more": .bool(more), "reviews": .array(rows)]),
                     occurredAt: Int64(Date.now.timeIntervalSince1970 * 1000), dedupeKey: "reviews-open-\(appID)-\(ids)"))
             }
+            } else if fastReviews, !RateLimit.tight, Budget.left {
+                if let reviews = try? await get("\(Self.base)/apps/\(appID)/customerReviews?sort=-createdDate&limit=5", core: core) {
+                    for review in reviews[path: "data"]?.array ?? [] {
+                        guard let id = review[path: "id"]?.string,
+                              let created = review[path: "attributes.createdDate"]?.string.flatMap(dates.date(from:)),
+                              created > cutoff
+                        else { continue }
+                        let a = review[path: "attributes"] ?? .null
+                        events.append(PluginEvent(
+                            kind: "review.new", app: name,
+                            payload: .object(["review_id": .string(id), "rating": a[path: "rating"] ?? .null, "title": a[path: "title"] ?? .null,
+                                              "body": a[path: "body"] ?? .null, "territory": a[path: "territory"] ?? .null]),
+                            occurredAt: Int64(created.timeIntervalSince1970 * 1000), dedupeKey: "review-\(id)"))
+                    }
+                }
             }
         }
         if heavy {
@@ -338,6 +365,9 @@ struct AppStoreConnect: HmunmawiPlugin {
             events += await SubEvents.events(vendor: vendor, apps: apps[path: "data"]?.array ?? [], core: core)
         }
             Heavy.done()
+            FastReview.done()
+        } else if fastReviews {
+            FastReview.done()
         }
         return events
     }

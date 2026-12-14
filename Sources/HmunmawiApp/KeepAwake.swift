@@ -14,21 +14,39 @@ final class KeepAwake {
 
     private var assertion: IOPMAssertionID = 0
     private var held = false
-    private var timer: Timer?
+    private var powerSource: CFRunLoopSource?
 
     var mode: Mode {
         get { Mode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "off") ?? .off }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: Self.modeKey); apply() }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: Self.modeKey)
+            syncPowerObserver()
+            apply()
+        }
     }
 
     /// Whether the assertion is held right now (for Settings and `hm status`).
     var isHolding: Bool { held }
 
     func start() {
+        syncPowerObserver()
         apply()
-        // Power source changes (plugging in, unplugging) are picked up within a minute.
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in Task { @MainActor in KeepAwake.shared.apply() } }
+    }
+
+    private func syncPowerObserver() {
+        if mode == .pluggedIn {
+            guard powerSource == nil else { return }
+            let src = IOPSNotificationCreateRunLoopSource({ _ in
+                Task { @MainActor in KeepAwake.shared.apply() }
+            }, nil)?.takeRetainedValue()
+            if let src {
+                CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+                powerSource = src
+            }
+        } else if let src = powerSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
+            powerSource = nil
+        }
     }
 
     nonisolated static func onACPower() -> Bool {

@@ -2,6 +2,25 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.0 (build 215), 14 Dec 2026
+
+**In plain English**
+- **Instant navigation and native macOS battery life.** Switching between Today, Apps, Log, and Automations is instant, idle GPU and background timer polling are gone so App Nap works normally, and Refresh / Approve All show live progress in both the main window and the menu bar.
+- **Cleaner Bento dashboards across the app.** Apps, Log, and Automations use compact 3-segment layouts, Customer Release Subscribers and Outreach are quicker to act on, Today's Story drops dead space, and Your week, in a story summarizes the week with visual KPI tiles.
+- **Clearer AI limits, faster reviews, and recallable Release Notes.** Expired local AI sources can be hidden and restored in one click, App Store Connect API quotas stay live, AI job pause shows exact reset countdowns, new App Store reviews poll every 10 minutes, and What's new stays dismissed after Got it with a dedicated Release Notes viewer in Settings and the Hmunmawi menu.
+
+**Added**
+- `UsageWatch` (`UsageReadingRow`): `sourceKey` tagging, 1-click hide (`eye.slash` hover button and context menu) backed by `HMUsageSourcesOff`, and a `Hidden:` restore footer; `AIPolicyPauseCard` reset countdown pill and active API credit vs blocked provider lane chips.
+- `WeeklyStory.snapshot(_:)` and visual KPI Bento strip + semantic highlight rows in `WeeklyStoryCard` while keeping `plain(_:)` and `polishPrompt(facts:)` intact.
+- `WhatsNewState.shared` (`@Observable`) for persistent `Got it` dismissal plus `WhatsNewHistorySheet` accessible from **Settings -> About -> Release Notes** and **Hmunmawi -> Release Notes…**.
+- `AppModel.CheckProgress`, `AppModel.BatchProgress`, bounded concurrent `TaskGroup` refreshes, `FastReview` 600s polling in `asc-addon`, and `Credits.refreshLive(force:)` manual refresh bypass.
+
+**Fixed**
+- Eliminated idle 5s/60s timer and Metal shader energy drain (`KeepAwake` event-driven `IOPSNotificationCreateRunLoopSource`, `MinuteClock` window-occlusion pause, `Routines` conditional `beginActivity`, `StatusPill` static green state).
+- `QuotaLedger.note` and `QuotaLedger.readings` now clear expired HTTP 429 `resetsAt` timestamps once live `200 OK` headers arrive so **App Store Connect API** stays on its aligned progress bar instead of folding into "Gone quiet".
+- Aligned `UsageReadingRow` progress bars by moving the hide icon inline with the title, tightened `Detail` popover height sizing, and suppressed contradictory crash actions when `CrashFree` is healthy.
+- Tests: `AgoTests`, `ServicesAppTests` (`UsageSourceHideTests`), `MailTests` (`expired429ResetClearsWhenLive200Arrives`), and `WhatsNewFileTests` (`dismissPersistsSeenAndStaysHidden`).
+
 ## 1.8.10 (build 214), 12 Dec 2026
 
 **In plain English**

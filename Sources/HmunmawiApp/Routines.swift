@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import HmunmawiCore
+import Observation
 
 /// What a routine Hmunmawi runs can do (Phase 1: the ones that only read and tell you; nothing here changes,
 /// sends to others or publishes anything, so there is nothing to approve).
@@ -60,14 +61,37 @@ enum RoutineKind: String, CaseIterable, Identifiable {
 /// Routines Hmunmawi runs itself: the clock, the runs, and what each kind does. Routines live in the same job list
 /// as the ones you only list (joblists/my-routines.json), so agents and the Automations map see one list.
 @MainActor
+@Observable
 final class Routines {
     static let shared = Routines()
-    weak var model: AppModel?
-    private var loop: Task<Void, Never>?
-    private var activity: NSObjectProtocol?
-    private var claimed: Set<String> = []           // run keys started this session (the store also refuses repeats)
-    private var lastStart: [String: Date] = [:]     // for the 10-minute guard on runs not started by the clock or you
-    private var running: Set<String> = []
+    @ObservationIgnored weak var model: AppModel?
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var activity: NSObjectProtocol?
+    @ObservationIgnored private var claimed: Set<String> = []           // run keys started this session (the store also refuses repeats)
+    @ObservationIgnored private var lastStart: [String: Date] = [:]     // for the 10-minute guard on runs not started by the clock or you
+    @ObservationIgnored private var running: Set<String> = []
+    /// Live running routines and when each started, observed by Automations and RoutinesSheet.
+    private(set) var runningSince: [String: Date] = [:]
+
+    func isRunning(_ id: String) -> Bool { runningSince[id] != nil }
+
+    func hasEnabledMacRoutines(_ list: [MyRoutine] = MyRoutines.read()) -> Bool {
+        list.contains { r in
+            r.who == "mac" && state(r) == .on && RoutineKind(rawValue: r.does ?? "").map { !$0.builtIn } == true
+        }
+    }
+
+    private func syncActivity(for list: [MyRoutine] = MyRoutines.read()) {
+        let want = hasEnabledMacRoutines(list)
+        if want && activity == nil {
+            // Runs must start on the minute even while the window is closed (no App Nap delay); sleep is still allowed.
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep],
+                                                             reason: "Hmunmawi routines run on time")
+        } else if !want, let current = activity {
+            ProcessInfo.processInfo.endActivity(current)
+            activity = nil
+        }
+    }
 
     // MARK: Signing (a routine edited outside the app never runs until you approve it here)
 
@@ -310,9 +334,7 @@ final class Routines {
         self.model = model
         guard loop == nil else { return }
         upgradeSignatures()
-        // Runs must start on the minute even while the window is closed (no App Nap delay); sleep is still allowed.
-        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep],
-                                                         reason: "Hmunmawi routines run on time")
+        syncActivity()
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.tick()
@@ -337,13 +359,15 @@ final class Routines {
         // Without the signing key every routine looks "changed outside the app"; handing your Mac jobs back to
         // their own timers then would make them run twice once the key is readable again. Wait for the key.
         if key != nil { await MacJobRoutine.reconcile(MyRoutines.read(), state: { self.state($0) }) }
+        let currentRoutines = MyRoutines.read()
+        syncActivity(for: currentRoutines)
         // Only switching a routine off resets it: states that pass during a restart (the Keychain not read yet) must
         // not, or slots due right after the restart would count as "before the takeover" and be skipped.
-        for r in MyRoutines.read() {
+        for r in currentRoutines {
             if state(r) == .off { UserDefaults.standard.removeObject(forKey: "HMRoutineOnSince.\(r.id)") }
             else if state(r) == .on { _ = Self.onSince(r.id, now: now) }   // noted each minute, before any slot is due
         }
-        for r in MyRoutines.read() where r.who == "mac" {
+        for r in currentRoutines where r.who == "mac" {
             guard state(r) == .on, let kind = RoutineKind(rawValue: r.does ?? ""), !kind.builtIn else { continue }
             guard let slot = dueSlot(r, now: now) else { continue }
             // A Mac job that had its own timer until this routine took over: slots from before the takeover
@@ -490,7 +514,12 @@ final class Routines {
                              occurredAt: Millis(Date.now.timeIntervalSince1970 * 1000), dedupeKey: "routine-run:\(slotKey)")
             _ = try? await store.ingest(mark, rules: [])
         }
-        running.insert(r.id); defer { running.remove(r.id) }
+        running.insert(r.id)
+        runningSince[r.id] = .now
+        defer {
+            running.remove(r.id)
+            runningSince.removeValue(forKey: r.id)
+        }
         lastStart[r.id] = .now
         let outcome: (ok: Bool, note: String)
         switch kind {
@@ -1255,8 +1284,9 @@ final class Routines {
         let data = context("numbers")
         guard !data.isEmpty else { return [] }
         let prompt = """
-        Write 5 short social posts (each under \(maxLength) characters, no links, no hashtags) about my apps, from the \
-        numbers below. Only facts from these numbers. One post per line, nothing else.\(Self.draftRules(r))
+        Write 5 sharp, high-signal social posts for indie Apple developers (each under \(maxLength) characters, no links, no hashtags). \
+        Blend real numbers below with practical iOS/macOS engineering, Swift/SwiftUI/on-device architecture takeaways, or App Store conversion and retention lessons that teach other builders something concrete. \
+        Avoid dry stat dumps or generic hype; use only facts from the numbers below. One post per line, nothing else.\(Self.draftRules(r))
 
         \(data)
         """
