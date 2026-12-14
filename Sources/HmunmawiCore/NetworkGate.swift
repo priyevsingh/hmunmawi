@@ -3,6 +3,11 @@ import Security
 
 public protocol SecretStore: Sendable {
     func secret(plugin: String, name: String) throws -> String?
+    func refreshFromSource(plugin: String, name: String) -> String?
+}
+
+public extension SecretStore {
+    func refreshFromSource(plugin: String, name: String) -> String? { nil }
 }
 
 public struct MemorySecretStore: SecretStore {
@@ -170,6 +175,13 @@ public struct KeychainSecretStore: SecretStore {
 
     private enum KeychainRead: Equatable {
         case missing, value(String), unreadable, failed(OSStatus)
+    }
+
+    /// Force-refreshes a secret from its saved file/source when the current Keychain copy was rejected (e.g. revoked OAuth token).
+    public func refreshFromSource(plugin: String, name: String) -> String? {
+        guard !inMemory, let catalog,
+              SecretRebinder.rebind(store: self, catalog: catalog, plugin: plugin, name: name, force: true) else { return nil }
+        return try? peekSecret(plugin: plugin, name: name)
     }
 
     /// Keychain read without auto-rebind (used by `SecretRebinder`).
@@ -511,7 +523,15 @@ extension NetworkGate {
             throw WireError("missing_secret", "Secret “signIn” has not been set yet")
         }
         let token = try await GoogleTokenCache.shared.token(plugin: manifest.id, scope: "user-sign-in") {
-            try await GoogleUserToken.fetch(signInJSON: json, transport: transport)
+            do {
+                return try await GoogleUserToken.fetch(signInJSON: json, transport: transport)
+            } catch let error as WireError where error.code == "google_auth" {
+                if let fresh = secrets.refreshFromSource(plugin: manifest.id, name: "signIn"),
+                   !fresh.isEmpty, fresh != json {
+                    return try await GoogleUserToken.fetch(signInJSON: fresh, transport: transport)
+                }
+                throw error
+            }
         }
         var out = spec
         out.headers = out.headers.mapValues { $0.replacingOccurrences(of: tag, with: token) }
