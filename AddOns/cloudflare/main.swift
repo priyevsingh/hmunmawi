@@ -9,7 +9,7 @@ struct CloudflareVisitors: HmunmawiPlugin {
     static let query = """
         query($zone: String!, $since: Date!, $until: Date!) { viewer { zones(filter: {zoneTag: $zone}) {
           httpRequests1dGroups(limit: 40, filter: {date_geq: $since, date_lt: $until}, orderBy: [date_ASC]) {
-            dimensions { date } sum { pageViews requests } uniq { uniques } } } } }
+            dimensions { date } sum { pageViews requests threats } uniq { uniques } } } } }
         """
 
     func poll(core: Core) async throws -> [PluginEvent] {
@@ -85,14 +85,17 @@ struct CloudflareVisitors: HmunmawiPlugin {
 
         var days: [JSONValue] = [], values: [JSONValue] = []
         var visitors7 = 0.0, pageViews7 = 0.0, visitors28 = 0.0
+        var threats7 = 0
         for row in first[path: "httpRequests1dGroups"]?.array ?? [] {
             guard let day = row[path: "dimensions.date"]?.string else { continue }
             let uniques = row[path: "uniq.uniques"]?.number ?? 0
             let pageViews = row[path: "sum.pageViews"]?.number ?? 0
+            let threats = Int(row[path: "sum.threats"]?.number ?? 0)
             visitors28 += uniques
             if day >= since7 {
                 visitors7 += uniques
                 pageViews7 += pageViews
+                threats7 += max(0, threats)
             }
             days.append(.string(day))
             values.append(.number(uniques))
@@ -118,6 +121,15 @@ struct CloudflareVisitors: HmunmawiPlugin {
         var out = [PluginEvent(kind: "section.snapshot", app: siteName, payload: payload,
                                occurredAt: Int64(now.timeIntervalSince1970 * 1000),
                                dedupeKey: "section.snapshot-cloudflare-visitors-\(zone.lowercased())-\(today)-\(Self.utcHour())")]   // UTC hour with the UTC date
+        // Check zone WAF/rate-limit posture (non-fatal if the token lacks Zone WAF Read).
+        if let secResp = try? await core.http(HTTPRequestSpec(
+            url: "https://api.cloudflare.com/client/v4/zones/\(zone)/rulesets", headers: headers)) {
+            let posture = CloudflareSecurity.parse(status: secResp.status, body: secResp.body ?? "")
+            let secPayload = JSONValue.object(CloudflareSecurity.sectionPayload(posture, siteName: siteName, threats7d: threats7))
+            out.append(PluginEvent(kind: "section.snapshot", app: siteName, payload: secPayload,
+                                   occurredAt: Int64(now.timeIntervalSince1970 * 1000),
+                                   dedupeKey: "section.snapshot-cloudflare-security-\(zone.lowercased())-\(today)-\(Self.utcHour())"))
+        }
         // When the token itself expires (once a day; a token without an end date says so). Never fails the poll.
         if let login = await Self.tokenExpiry(core: core, account: account, headers: headers, today: today) { out.append(login) }
         return out

@@ -51,7 +51,7 @@
     },
     {
       "key": "apiToken",
-      "label": "API token (My Profile → API Tokens → Create Token, permissions: Zone → Analytics → Read, Zone → Zone → Read, Account → Account Analytics → Read and Account → Workers Scripts → Read)",
+      "label": "API token (My Profile → API Tokens → Create Token, permissions: Zone → Analytics → Read, Zone → Zone → Read, Account → Account Analytics → Read and Account → Workers Scripts → Read; add Zone → Zone WAF → Read for Edge Security checks)",
       "type": "secret",
       "required": true
     },
