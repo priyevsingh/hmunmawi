@@ -2,6 +2,19 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.4 (build 219), 15 Dec 2026
+
+**In plain English**
+
+- **Cloudflare Edge Security checks.** Hmunmawi now checks any connected Cloudflare zone for custom WAF exploit-blocking and burst rate-limit rules, flagging unprotected sites with simple Cloudflare Dashboard or `cf` CLI guidance before bot floods exhaust your `100,000`/day Workers limit.
+- **Refreshed Wall of Apps.** Rebuilt the Wall of Apps mosaic and app list with updated live icons.
+
+**Added**
+
+- Pure `CloudflareSecurity` ruleset parser and `sectionPayload` builder in `Sources/HmunmawiPluginKit/CloudflareSecurity.swift` with unit tests in `Tests/HmunmawiCoreTests/CloudflareSecurityTests.swift`.
+- `Edge security (Cloudflare)` section snapshot and optional `Zone -> Zone WAF -> Read` guidance in `AddOns/cloudflare/main.swift` and `AddOns/cloudflare/manifest.json` (`#110`).
+- Rebuilt Wall of Apps mosaic and listing assets (`#109`).
+
 ## 1.9.3 (build 218), 14 Dec 2026
 
 **In plain English**
