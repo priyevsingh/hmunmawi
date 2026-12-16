@@ -1108,7 +1108,9 @@ struct AddOnSection: View {
         var lines: [(String, String)] = []
         let p = row.manifest.permissions
         if !p.hosts.isEmpty {
-            let why = ["api.frankfurter.dev": "exchange rates", "api.appstoreconnect.apple.com": "your App Store data"]
+            let why = ["api.frankfurter.dev": "exchange rates", "api.appstoreconnect.apple.com": "your App Store data",
+                       "asp-us-west-2.s3.us-west-2.amazonaws.com": "Apple analytics report downloads",
+                       "asp-us-west-2.s3.amazonaws.com": "Apple analytics report downloads"]
             lines.append(("Contacts " + p.hosts.map { h in why[h].map { "\(h) (\($0))" } ?? h }.joined(separator: ", "), "network"))
         }
         if !p.secrets.isEmpty { lines.append(("Uses the keys you enter here, without seeing them", "key")) }
@@ -1124,6 +1126,7 @@ struct AddOnSection: View {
                                            "analytics": "visitors", "section": "summary cards", "flow": "your journey",
                                            "offer": "offer codes", "offercodes": "offer codes", "rating": "ratings", "ratings": "ratings",
                                            "money": "sales", "nominations": "featuring nominations", "pagetests": "product page tests",
+                                           "cpp_analytics": "custom product page stats",
                                            "perf": "app performance", "release": "releases", "versions": "releases",
                                            "suboffers": "subscription offers", "subscription": "subscribers",
                                            "testflight": "TestFlight feedback", "x": "followers and search", "search": "followers and search"]

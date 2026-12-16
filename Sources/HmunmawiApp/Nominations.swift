@@ -1,3 +1,4 @@
+import AppKit
 import HmunmawiCore
 import SwiftUI
 
@@ -148,39 +149,394 @@ private struct NominationEditor: View {
     }
 }
 
-/// Product page tests (A/B) and custom product pages for one app, read from App Store Connect.
+/// Pure formatting and comparison math for Custom Product Page (CPP) UI cards.
+enum CppCardFormatting {
+    enum Window: String, CaseIterable {
+        case w7 = "7d"
+        case w30 = "30d"
+        var label: String { self == .w7 ? "Last 7 days" : "Last 30 days" }
+        var shortLabel: String { self == .w7 ? "7d" : "30d" }
+    }
+
+    struct WindowMetrics: Equatable {
+        let impressions: Int
+        let views: Int
+        let uniqueViews: Int
+        let downloads: Int
+        let cvr: Double?
+        let topSource: String?
+
+        init(json: JSONValue?) {
+            self.impressions = Int(safe: json?[path: "impressions"]?.number ?? 0)
+            self.views = Int(safe: json?[path: "views"]?.number ?? 0)
+            self.uniqueViews = Int(safe: json?[path: "unique_views"]?.number ?? 0)
+            self.downloads = Int(safe: json?[path: "downloads"]?.number ?? 0)
+            if let c = json?[path: "cvr"]?.number, c.isFinite {
+                self.cvr = c
+            } else {
+                self.cvr = nil
+            }
+            self.topSource = json?[path: "top_source"]?.string
+        }
+    }
+
+    struct PageRow: Identifiable, Equatable {
+        var id: String { name }
+        let name: String
+        let visible: Bool
+        let url: String?
+        let metrics: WindowMetrics
+    }
+
+    @MainActor
+    static func appID(for app: String, model: AppModel) -> String? {
+        if let id = OfferCodesPart.appID(app, model: model) { return id }
+        let target = ComingSoon.shortName(app)
+        func match(_ kind: String) -> String? {
+            model.snapshots(kind).first {
+                guard let name = $0.app else { return false }
+                return name == app || ComingSoon.shortName(name).caseInsensitiveCompare(target) == .orderedSame
+            }?.payload[path: "app_id"]?.string
+        }
+        return match("cpp_analytics.snapshot") ?? match("pagetests.snapshot")
+    }
+
+    static func percent(_ ratio: Double?) -> String {
+        guard let ratio, ratio.isFinite, ratio >= 0 else { return "-" }
+        let pct = min(ratio * 100, 999.9)
+        return String(format: "%.1f%%", pct)
+    }
+
+    static func humanSource(_ raw: String?) -> String? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        switch raw.lowercased() {
+        case "web referrer": return "Mostly from Web links"
+        case "app referrer": return "From other apps"
+        case "app store search": return "From App Store search"
+        case "app store browse": return "From App Store browse"
+        case "apple search ads": return "From Apple Search Ads"
+        case "institutional purchase": return "Volume / school installs"
+        default: return "From \(raw)"
+        }
+    }
+
+    /// Returns a readable comparison badge vs the Default App Store page (nil if sample is too small).
+    static func comparisonBadge(page: WindowMetrics, defaultPage: WindowMetrics) -> (text: String, tone: Int)? {
+        guard page.views > 0 else { return nil }
+        if page.views < 20 { return ("Early sample", 0) }
+        guard let pCVR = page.cvr, let dCVR = defaultPage.cvr, defaultPage.views >= 20 else { return nil }
+        let deltaPct = (pCVR - dCVR) * 100
+        if abs(deltaPct) < 0.5 { return ("~Same as Default", 0) }
+        let sign = deltaPct > 0 ? "+" : ""
+        return ("\(sign)\(String(format: "%.1f", deltaPct))% vs Default", deltaPct > 0 ? 1 : -1)
+    }
+
+    /// Relative share (0...1) for the compact visual comparison bar against the highest visible CVR.
+    static func barFill(cvr: Double?, maxCVR: Double) -> Double {
+        guard let cvr, cvr.isFinite, cvr > 0, maxCVR > 0 else { return 0 }
+        return min(1, max(0.08, cvr / maxCVR))
+    }
+}
+
+/// Product page tests (A/B / PPO) and Custom Product Pages (CPP) with opt-in analytics, read from App Store Connect.
 struct PageTestsPart: View {
     let app: String
     let model: AppModel
 
+    @State private var window: CppCardFormatting.Window = .w30
+    @State private var showAllPages = false
+    @State private var showInfo = false
+    @State private var enabling = false
+    @State private var enableMessage: String?
+    @State private var copiedPage: String?
+
     var body: some View {
-        if let appID = OfferCodesPart.appID(app, model: model),
-           let p = model.snapshots("pagetests.snapshot").first(where: { $0.payload[path: "app_id"]?.string == appID })?.payload {
-            let tests = p[path: "tests"]?.array ?? [], pages = p[path: "pages"]?.array ?? []
-            VStack(alignment: .leading, spacing: 6) {
-                Divider()
-                HStack {
-                    Label { Text("Product page tests").foregroundStyle(.primary) } icon: { Image(systemName: "rectangle.split.2x1.fill").foregroundStyle(Brand.Category.web) }
-                        .font(.headline)
-                    Spacer()
-                    if let url = URL(string: "https://appstoreconnect.apple.com/apps/\(appID)/distribution/ios/product-page-optimization") {
-                        Link(destination: url) { Label("Show me how", systemImage: "safari") }.buttonStyle(.pill)
+        if let appID = CppCardFormatting.appID(for: app, model: model) {
+            let testsPayload = model.snapshots("pagetests.snapshot").first(where: { $0.payload[path: "app_id"]?.string == appID })?.payload
+            let analyticsPayload = model.snapshots("cpp_analytics.snapshot").first(where: { $0.payload[path: "app_id"]?.string == appID })?.payload
+            let tests = testsPayload?[path: "tests"]?.array ?? []
+            let pageList = (analyticsPayload?[path: "pages"]?.array?.isEmpty == false ? analyticsPayload?[path: "pages"]?.array : testsPayload?[path: "pages"]?.array) ?? []
+
+            if !tests.isEmpty || !pageList.isEmpty {
+                let state = analyticsPayload?[path: "state"]?.string ?? "not_loaded"
+                let syncedDays = Int(safe: analyticsPayload?[path: "synced_days"]?.number ?? 0)
+                let pendingDays = Int(safe: analyticsPayload?[path: "pending_days"]?.number ?? 0)
+                let latestDate = analyticsPayload?[path: "latest_date"]?.string
+                let blockedHost = analyticsPayload?[path: "blocked_host"]?.string
+                let defMetrics = CppCardFormatting.WindowMetrics(json: analyticsPayload?[path: "default_page"]?[path: window.rawValue])
+                let rows = sortedRows(from: pageList, window: window)
+                let visibleRows = showAllPages ? rows : Array(rows.prefix(3))
+                let maxCVR = max(defMetrics.cvr ?? 0, rows.compactMap(\.metrics.cvr).max() ?? 0)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider()
+                    header(appID: appID, hasTests: !tests.isEmpty, hasPages: !pageList.isEmpty, state: state)
+
+                    if !tests.isEmpty {
+                        ForEach(Array(tests.enumerated()), id: \.offset) { _, t in
+                            Text([t[path: "name"]?.string ?? "A/B Test",
+                                  (t[path: "state"]?.string ?? "").replacingOccurrences(of: "_", with: " ").lowercased(),
+                                  t[path: "traffic"]?.number.map { "\(Int(safe: $0))% of visitors" }].compactMap { $0 }.joined(separator: " · "))
+                                .font(.callout)
+                        }
+                    }
+
+                    if !rows.isEmpty {
+                        statusBanner(appID: appID, state: state, syncedDays: syncedDays, pendingDays: pendingDays,
+                                     latestDate: latestDate, blockedHost: blockedHost, rows: rows)
+
+                        if state == "ready" && defMetrics.views > 0 {
+                            HStack(spacing: 6) {
+                                Text("Default store page:")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Text("\(defMetrics.views.formatted()) views · \(defMetrics.downloads.formatted()) installs · \(CppCardFormatting.percent(defMetrics.cvr)) rate (CVR)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(visibleRows) { row in
+                                cppRowCard(row: row, defMetrics: defMetrics, maxCVR: maxCVR, analyticsReady: state == "ready")
+                            }
+                        }
+
+                        if rows.count > 3 {
+                            Button {
+                                withAnimation(.snappy(duration: 0.2)) { showAllPages.toggle() }
+                            } label: {
+                                Text(showAllPages ? "Show fewer pages" : "Show all \(rows.count) custom pages (CPP)")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+                        }
                     }
                 }
-                if tests.isEmpty {
-                    Text(Quips.pick(["No A/B tests running. Your screenshots are winging it.", "No page tests yet. One test could tell you which screenshots sell."]))
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                ForEach(Array(tests.enumerated()), id: \.offset) { _, t in
-                    Text([t[path: "name"]?.string ?? "Test", (t[path: "state"]?.string ?? "").replacingOccurrences(of: "_", with: " ").lowercased(),
-                          t[path: "traffic"]?.number.map { "\(Int(safe: $0))% of visitors" }].compactMap { $0 }.joined(separator: " · "))
-                        .font(.callout)
-                }
-                if !pages.isEmpty {
-                    Text("\(pages.count) custom product page\(pages.count == 1 ? "" : "s"): " + pages.prefix(4).compactMap { $0[path: "name"]?.string }.joined(separator: ", "))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func header(appID: String, hasTests: Bool, hasPages: Bool, state: String) -> some View {
+        HStack(spacing: 8) {
+            Label {
+                Text(hasPages && hasTests ? "Product pages (CPP) & A/B" : (hasPages ? "Custom product pages (CPP)" : "Product page tests"))
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "rectangle.split.2x1.fill").foregroundStyle(Brand.Category.web)
+            }
+            .font(.headline)
+
+            Spacer(minLength: 4)
+
+            if state == "ready" {
+                HStack(spacing: 2) {
+                    ForEach(CppCardFormatting.Window.allCases, id: \.rawValue) { w in
+                        Button {
+                            window = w
+                        } label: {
+                            Text(w.shortLabel)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(Capsule().fill(window == w ? Color.accentColor.opacity(0.18) : Color.clear))
+                                .foregroundStyle(window == w ? Color.primary : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(w.label)
+                    }
                 }
             }
+
+            Button {
+                showInfo.toggle()
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("About Custom Product Page stats")
+            .popover(isPresented: $showInfo, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("About Custom Product Page (CPP) stats").font(.headline)
+                    Text("Compares each Custom Product Page (CPP) against your Default App Store listing.")
+                    Text("Install rate (CVR) = new downloads & redownloads divided by product page views (automatic app updates excluded).")
+                    Text("Apple counts users who share App Analytics (~20-30% of devices) and suppresses days with fewer than ~5 opt-in visitors for privacy.")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .padding(14)
+                .frame(width: 280)
+            }
+
+            if let url = URL(string: hasPages
+                ? "https://appstoreconnect.apple.com/apps/\(appID)/distribution/ios/customproductpages"
+                : "https://appstoreconnect.apple.com/apps/\(appID)/distribution/ios/product-page-optimization") {
+                Link(destination: url) { Label("ASC", systemImage: "safari") }.buttonStyle(.pill)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusBanner(appID: String, state: String, syncedDays: Int, pendingDays: Int,
+                              latestDate: String?, blockedHost: String?, rows: [CppCardFormatting.PageRow]) -> some View {
+        switch state {
+        case "not_enabled", "stopped_inactivity":
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(state == "stopped_inactivity"
+                         ? "Apple paused App Store analytics for inactivity."
+                         : "App Store analytics aren't turned on for this app yet.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Button(enabling ? "Turning on..." : (state == "stopped_inactivity" ? "Resume stats" : "Turn on stats")) {
+                        Task { await enableAnalytics(appID: appID) }
+                    }
+                    .buttonStyle(.pill)
+                    .disabled(enabling)
+                }
+                if let enableMessage {
+                    Text(enableMessage).font(.caption).foregroundStyle(enableMessage.hasPrefix("Couldn") ? Brand.bad : Brand.good)
+                }
+            }
+        case "pending_first_report":
+            Text("Analytics tracking is on. Apple delivers the first daily report within 24-48 hours.")
+                .font(.callout).foregroundStyle(.secondary)
+        case "blocked_host":
+            Text("Apple's report used an unapproved download host (\(blockedHost ?? "unknown")). Update Hmunmawi to allow it.")
+                .font(.callout).foregroundStyle(Brand.bad)
+        case "ready":
+            let allZero = rows.allSatisfy { $0.metrics.views == 0 && $0.metrics.downloads == 0 }
+            if pendingDays > 0 {
+                Text("Loading older history (\(syncedDays) days loaded, \(pendingDays) left)...")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if allZero {
+                Text("0 opt-in visits recorded yet\(latestDate.map { " (as of \($0))" } ?? ""). Wait 1-3 days after approval or share a link below - Apple also hides days under ~5 opt-in visitors.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func cppRowCard(row: CppCardFormatting.PageRow, defMetrics: CppCardFormatting.WindowMetrics,
+                            maxCVR: Double, analyticsReady: Bool) -> some View {
+        let badge = analyticsReady ? CppCardFormatting.comparisonBadge(page: row.metrics, defaultPage: defMetrics) : nil
+        let fill = analyticsReady ? CppCardFormatting.barFill(cvr: row.metrics.cvr, maxCVR: maxCVR) : 0
+        let barTint: Color = {
+            guard let badge else { return Brand.Category.web }
+            if badge.tone > 0 { return Brand.good }
+            if badge.tone < 0 { return Color.secondary }
+            return Brand.Category.web
+        }()
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(row.visible ? Brand.good : Color.secondary.opacity(0.5))
+                    .frame(width: 6, height: 6)
+                Text(row.name)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Text(row.visible ? "Live" : "Draft")
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                if let url = row.url, !url.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url, forType: .string)
+                        copiedPage = row.name
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            if copiedPage == row.name { copiedPage = nil }
+                        }
+                    } label: {
+                        Label(copiedPage == row.name ? "Copied" : "Copy link",
+                              systemImage: copiedPage == row.name ? "checkmark" : "doc.on.doc")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(copiedPage == row.name ? Brand.good : Color.accentColor)
+                }
+            }
+
+            if analyticsReady {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    metricPair(value: row.metrics.views.formatted(), label: "Views")
+                    metricPair(value: row.metrics.downloads.formatted(), label: "Installs")
+                    metricPair(value: CppCardFormatting.percent(row.metrics.cvr), label: "CVR")
+                    Spacer(minLength: 4)
+                    if let badge {
+                        Text(badge.text)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(badge.tone > 0 ? Brand.good : (badge.tone < 0 ? Brand.bad : Color.secondary))
+                    }
+                }
+
+                if fill > 0 {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.secondary.opacity(0.15))
+                            Capsule().fill(barTint.gradient).frame(width: g.size.width * fill)
+                        }
+                    }
+                    .frame(height: 4)
+                }
+
+                let details = [
+                    CppCardFormatting.humanSource(row.metrics.topSource),
+                    row.metrics.impressions > 0 ? "\(row.metrics.impressions.formatted()) impressions" : nil,
+                ].compactMap { $0 }
+                if !details.isEmpty {
+                    Text(details.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+    }
+
+    @ViewBuilder
+    private func metricPair(value: String, label: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(value).font(.callout.weight(.semibold).monospacedDigit())
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func sortedRows(from list: [JSONValue], window: CppCardFormatting.Window) -> [CppCardFormatting.PageRow] {
+        list.compactMap { item -> CppCardFormatting.PageRow? in
+            guard let name = item[path: "name"]?.string else { return nil }
+            let visible = item[path: "visible"] != .bool(false)
+            let url = item[path: "url"]?.string
+            let metrics = CppCardFormatting.WindowMetrics(json: item[path: window.rawValue])
+            return CppCardFormatting.PageRow(name: name, visible: visible, url: url, metrics: metrics)
+        }
+        .sorted { a, b in
+            if a.metrics.views != b.metrics.views { return a.metrics.views > b.metrics.views }
+            if a.metrics.downloads != b.metrics.downloads { return a.metrics.downloads > b.metrics.downloads }
+            if a.visible != b.visible { return a.visible && !b.visible }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
+    }
+
+    private func enableAnalytics(appID: String) async {
+        enabling = true
+        enableMessage = nil
+        defer { enabling = false }
+        let res = await model.shieldFix(.object(["fix": .string("analytics_enable"), "app_id": .string(appID)]))
+        if res.ok {
+            enableMessage = res.message
+            await model.markCppAnalyticsRequested(app: app, appID: appID)
+        } else {
+            enableMessage = "Couldn't turn on stats: \(res.message)"
         }
     }
 }

@@ -178,7 +178,14 @@ extension Watch {
         // Apple lists an app's (v2) experiments under /v1/apps/{id}/appStoreVersionExperimentsV2; the /v2/apps path
         // answered "not found" for every app, so page tests never showed.
         let tests = try await read("\(v1)/apps/\(appID)/appStoreVersionExperimentsV2?limit=20")
-        let pages = try await read("\(v1)/apps/\(appID)/appCustomProductPages?limit=50")
+        let pages: [JSONValue]
+        do { pages = try await CppAnalytics.paged("\(v1)/apps/\(appID)/appCustomProductPages?limit=50", maxPages: 4, get: get) }
+        catch { let t = String(describing: error); if t.contains("404") || t.contains("NOT_FOUND") { pages = [] } else { throw error } }
+        let meta = pages.compactMap { x -> CppAnalytics.CustomPageMeta? in
+            guard let name = x[path: "attributes.name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+            return CppAnalytics.CustomPageMeta(name: name, visible: x[path: "attributes.visible"] != .bool(false), url: x[path: "attributes.url"]?.string)
+        }
+        CppAnalytics.savePages(meta, appID: appID)
         guard !tests.isEmpty || !pages.isEmpty else { return nil }
         let t: [JSONValue] = tests.map { x in .object(["name": x[path: "attributes.name"] ?? .null, "state": x[path: "attributes.state"] ?? .null,
                                                       "started": x[path: "attributes.startDate"] ?? .null, "ended": x[path: "attributes.endDate"] ?? .null,

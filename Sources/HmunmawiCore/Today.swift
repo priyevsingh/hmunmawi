@@ -506,7 +506,7 @@ public struct EventWindow: Sendable {
     public private(set) var rows: [StoredEvent] = []
     public private(set) var lastID: Int64 = 0
     public private(set) var loaded = false
-    private var epoch = 0
+    public private(set) var epoch = 0
 
     /// Lean: rows as `insightRows` gives them (payloads only where insights read them).
     public let lean: Bool
