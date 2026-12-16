@@ -71,7 +71,7 @@ final class UsageWatch {
         }
     }
 
-    func refresh() async {
+    func refresh(force: Bool = false) async {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false; lastRefresh = .now }
@@ -89,7 +89,7 @@ final class UsageWatch {
         // Taken from Credits' reading (one cost-report read every 30 minutes serves the whole app): a request of
         // its own every 5 minutes used up the organisation's admin rate limit, shared with other tools.
         if !off.contains("anthropic.api"), Credits.shared.hasAdminKey == true {
-            await Credits.shared.refreshLive()
+            await Credits.shared.refreshLive(force: force)
             let c = Credits.shared
             var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
             let resets = utc.dateInterval(of: .month, for: .now)?.end
@@ -107,7 +107,7 @@ final class UsageWatch {
             let sourceKey = "ai.\(p.rawValue)"
             guard !off.contains(sourceKey),
                   !out.contains(where: { $0.service.caseInsensitiveCompare(p.name) == .orderedSame }) else { continue }
-            await AIAccounts.shared.refresh(p)
+            await AIAccounts.shared.refresh(p, force: force)
             let used = AIAccounts.shared.monthUsedIncludingToday(p)
             let limit = AIAccounts.shared.monthlyLimit(p)
             let st = AIAccounts.shared.status(p)
@@ -120,8 +120,9 @@ final class UsageWatch {
             } else {
                 detail = "this month"
             }
+            let src = "\(p.name) API" + (p.dailySpend && (limit ?? 0) > 0 ? " (limit set by you)" : "")
             out.append(Reading(service: p.name, detail: detail, usedPercent: pct, resets: utcMonthEnd,
-                               source: "\(p.name) API", read: st?.read, problem: st?.problem, sourceKey: sourceKey))
+                               source: src, read: st?.read, problem: st?.problem, sourceKey: sourceKey))
         }
         let ai = AISettings.shared
         if ai.hasKey {
@@ -432,9 +433,7 @@ struct UsageCard: View {
                                    : "\(hot.count) running hot") + (watch.lastRefresh.map { " · checked \(Ago.text($0))" } ?? ""))
                     Button {
                         Task {
-                            await watch.refresh()
-                            await Credits.shared.refreshLive(force: true)
-                            await AIAccounts.shared.refreshAll()
+                            await watch.refresh(force: true)
                         }
                     } label: {
                         Image(systemName: "arrow.clockwise").symbolEffect(.rotate, isActive: watch.refreshing)

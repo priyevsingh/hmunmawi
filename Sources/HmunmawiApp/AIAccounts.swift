@@ -82,7 +82,7 @@ final class AIAccounts {
 
     // MARK: Reading
 
-    func refreshAll() async { for p in connected where !paused.contains(p) { await refresh(p) } }
+    func refreshAll(force: Bool = false) async { for p in connected where !paused.contains(p) { await refresh(p, force: force) } }
 
     func refresh(_ p: SpendProvider, force: Bool = false) async {
         guard !paused.contains(p), !busy.contains(p), let k = key(p) else { return }
