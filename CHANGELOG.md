@@ -2,6 +2,17 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.7 (build 222), 16 Dec 2026
+
+**In plain English**
+
+- **Live OpenAI & AI account reload on Today.** Clicking the reload button on the AI & subscriptions card now immediately fetches fresh spend data from connected AI accounts (including OpenAI) and clarifies when a monthly spend limit is set by you.
+
+**Fixed**
+
+- Passed `force: true` from the AI & subscriptions reload button through `UsageWatch.refresh(force:)` and `AIAccounts.refreshAll(force:)` before rebuilding readings (`#117`).
+- Clarified `(limit set by you)` on spend-only API rows (OpenAI, xAI) and updated `Limit $` help text in `Settings -> Connections` (`#117`).
+
 ## 1.9.6 (build 221), 16 Dec 2026
 
 **In plain English**
