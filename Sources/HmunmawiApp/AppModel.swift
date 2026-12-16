@@ -245,10 +245,14 @@ final class AppModel {
         loadStarted = true
         // Public builds: boot out and remove any user LaunchAgent whose program is gone
         // (including a leftover keychain-watch from an older owner/build copy).
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [weak self] in
             let cleaned = StaleLaunchAgents.cleanUserAgentsIfNeeded()
             if !cleaned.isEmpty {
                 Self.logStartup("removed stale LaunchAgents with missing programs: \(cleaned.joined(separator: ", "))")
+            }
+            if let outcome = await LoginAgentRepair.repairIfNeeded() {
+                Self.logStartup("repaired login agent (\(outcome.reason)): \(outcome.repaired ? "enabled" : "needs approval")")
+                await self?.recordLoginAgentRepair(outcome)
             }
         }
         do {
@@ -2004,6 +2008,16 @@ final class AppModel {
                        occurredAt: Millis(Date.now.timeIntervalSince1970 * 1000), dedupeKey: "appstoreconnect:cpp-analytics-\(appID)")
         _ = try? await liveStore.ingest(ev, rules: [])
         await refresh()
+    }
+
+    /// Records a login-agent self-heal in the signed audit log so the owner can confirm recovery.
+    private func recordLoginAgentRepair(_ outcome: LoginAgentRepair.Outcome) async {
+        try? await liveStore?.appendAudit(
+            actor: "app",
+            action: "heal.login_agent",
+            subject: outcome.repaired ? "repaired" : "needs_approval",
+            detail: .object(["reason": .string(outcome.reason), "repaired": .bool(outcome.repaired)])
+        )
     }
 
     /// Runs one Rejection Shield fix through the App Store Connect add-on. Returns a plain result line and the

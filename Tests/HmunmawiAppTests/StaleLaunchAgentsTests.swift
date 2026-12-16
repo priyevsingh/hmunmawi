@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import HmunmawiApp
 
@@ -50,6 +51,127 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         #expect(StaleLaunchAgents.agentsWithMissingProgram(in: root).isEmpty)
         #expect(StaleLaunchAgents.clean([]).isEmpty)
+    }
+
+    @Test func loginAgentPrintParserDetectsStaleLWCRAndHealthyStates() {
+        let broken = """
+        gui/501/io.github.priyevsingh.Hmunmawi.agent = {
+            parent bundle version = 220
+            last exit code = 78: EX_CONFIG
+            job state = spawn failed
+            properties = partial import | runatload | resolve program | needs LWCR update | has LWCR
+        }
+        """
+        let brokenReason = LoginAgentRepair.repairReason(statusOutput: broken, currentBuildVersion: "220")
+        #expect(brokenReason?.contains("needs LWCR update") == true)
+        #expect(brokenReason?.contains("spawn failed") == true)
+        #expect(brokenReason?.contains("EX_CONFIG") == true)
+
+        let healthySameBuild = """
+        gui/501/io.github.priyevsingh.Hmunmawi.agent = {
+            parent bundle version = 221
+            last exit code = 0
+            job state = running
+            properties = runatload | resolve program | has LWCR
+        }
+        """
+        #expect(LoginAgentRepair.repairReason(statusOutput: healthySameBuild, currentBuildVersion: "221") == nil)
+
+        let buildDrift = LoginAgentRepair.repairReason(statusOutput: healthySameBuild, currentBuildVersion: "222")
+        #expect(buildDrift == "build drift 221 != 222")
+
+        #expect(LoginAgentRepair.repairReason(statusOutput: "", currentBuildVersion: "221") == nil)
+    }
+
+    @Test func loginAgentProcessGuardRejectsTestsAndStagingPaths() {
+        #expect(!LoginAgentRepair.shouldRunInCurrentProcess(
+            bundleURL: URL(fileURLWithPath: "/Applications/Hmunmawi.app"),
+            bundleIdentifier: "io.github.priyevsingh.Hmunmawi",
+            isTest: true
+        ))
+        #expect(!LoginAgentRepair.shouldRunInCurrentProcess(
+            bundleURL: URL(fileURLWithPath: "/Users/dev/hmunmawi/.build/release/Hmunmawi.app"),
+            bundleIdentifier: "io.github.priyevsingh.Hmunmawi",
+            isTest: false
+        ))
+        #expect(!LoginAgentRepair.shouldRunInCurrentProcess(
+            bundleURL: URL(fileURLWithPath: "/tmp/Hmunmawi.app"),
+            bundleIdentifier: "io.github.priyevsingh.Hmunmawi",
+            isTest: false
+        ))
+        #expect(!LoginAgentRepair.shouldRunInCurrentProcess(
+            bundleURL: URL(fileURLWithPath: "/Applications/HmunmawiTest.app"),
+            bundleIdentifier: "io.github.priyevsingh.Hmunmawi.freshtest",
+            isTest: false
+        ))
+        #expect(LoginAgentRepair.shouldRunInCurrentProcess(
+            bundleURL: URL(fileURLWithPath: "/Applications/Hmunmawi.app"),
+            bundleIdentifier: "io.github.priyevsingh.Hmunmawi",
+            isTest: false
+        ))
+    }
+
+    @Test func loginAgentRepairRespectsDisabledUserPreferenceAndOnceGuard() async {
+        let steps = Mutex<[String]>([])
+        let disabledResult = await LoginAgentRepair.repairIfNeeded(
+            ignoreOnceGuard: true,
+            settleDelay: .zero,
+            currentBuildVersion: "221",
+            processEligible: true,
+            isAgentEnabled: { false },
+            inspectLaunchd: { steps.withLock { $0.append("inspect") }; return (0, "needs LWCR update") },
+            unregister: { steps.withLock { $0.append("unregister") } },
+            bootoutIfLoaded: { steps.withLock { $0.append("bootout") } },
+            register: { steps.withLock { $0.append("register") }; return true },
+            pause: { _ in }
+        )
+        #expect(disabledResult == nil)
+        #expect(steps.withLock { $0 }.isEmpty)
+
+        let sessionClaimed = Mutex(false)
+        let claim: @Sendable () -> Bool = {
+            sessionClaimed.withLock { claimed in
+                if claimed { return false }
+                claimed = true
+                return true
+            }
+        }
+        let repaired = await LoginAgentRepair.repairIfNeeded(
+            claimSessionRun: claim,
+            settleDelay: .zero,
+            currentBuildVersion: "221",
+            processEligible: true,
+            isAgentEnabled: { true },
+            inspectLaunchd: {
+                steps.withLock { $0.append("inspect") }
+                return (0, "parent bundle version = 220\nlast exit code = 78: EX_CONFIG\nproperties = needs LWCR update")
+            },
+            unregister: { steps.withLock { $0.append("unregister") } },
+            bootoutIfLoaded: { steps.withLock { $0.append("bootout") } },
+            register: { steps.withLock { $0.append("register") }; return true },
+            pause: { _ in }
+        )
+        #expect(repaired?.repaired == true)
+        #expect(steps.withLock { $0 } == ["inspect", "unregister", "bootout", "register"])
+
+        // Second call in same session must be a strict no-op.
+        let second = await LoginAgentRepair.repairIfNeeded(
+            claimSessionRun: claim,
+            settleDelay: .zero,
+            currentBuildVersion: "221",
+            processEligible: true,
+            isAgentEnabled: { true },
+            inspectLaunchd: {
+                steps.withLock { $0.append("inspect2") }
+                return (0, "needs LWCR update")
+            },
+            unregister: {},
+            bootoutIfLoaded: {},
+            register: { true },
+            pause: { _ in }
+        )
+        #expect(second == nil)
+        #expect(steps.withLock { $0 } == ["inspect", "unregister", "bootout", "register"])
     }
 
     private func writeAgent(label: String, program: String, to url: URL) throws {
