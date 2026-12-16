@@ -2,6 +2,17 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.6 (build 221), 16 Dec 2026
+
+**In plain English**
+
+- **Self-healing Open at login across macOS updates.** Hmunmawi now automatically refreshes its background login agent (`SMAppService`) if macOS leaves a stale launch constraint after an OS upgrade or app update, preventing *"Hmunmawi quit unexpectedly (Launch Constraint Violation)"* popups on reboot.
+
+**Fixed**
+
+- Added `LoginAgentRepair` (`Sources/HmunmawiApp/StaleLaunchAgents.swift`, wired in `AppModel.load()` and `PermissionsView.askOpenAtLogin()`) to detect `needs LWCR update`, `spawn failed`, `EX_CONFIG`, or build-version drift via `launchctl print` and re-register safely once per session (`#115`).
+- Skipped window re-activation in `HmunmawiApp.ensureSingleInstance()` during background `io.github.priyevsingh.Hmunmawi.agent` `RunAtLoad` handoffs, with offline unit tests in `Tests/HmunmawiAppTests/StaleLaunchAgentsTests.swift` (`#115`).
+
 ## 1.9.5 (build 220), 16 Dec 2026
 
 **In plain English**
