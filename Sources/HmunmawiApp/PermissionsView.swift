@@ -251,7 +251,11 @@ final class Permissions {
 
     func askOpenAtLogin() async {
         if SMAppService.mainApp.status == .enabled { try? await SMAppService.mainApp.unregister() }
-        try? Self.loginAgent.register()
+        if Self.loginAgent.status == .enabled {
+            _ = await LoginAgentRepair.repairIfNeeded(ignoreOnceGuard: true, settleDelay: .zero)
+        } else {
+            try? Self.loginAgent.register()
+        }
         if Self.loginAgent.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
         await refresh()
     }

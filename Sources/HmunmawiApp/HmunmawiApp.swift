@@ -49,7 +49,9 @@ struct HmunmawiApp: App {
             testProfile: TestProfile.name != nil,
             overrideAsked: ProcessInfo.processInfo.environment[SingleInstance.overrideKey] == "1"),
               let app = NSRunningApplication(processIdentifier: target.pid) else { return }
-        app.activate()
+        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != LoginAgentRepair.agentLabel {
+            app.activate()
+        }
         FileHandle.standardError.write(Data("Hmunmawi is already running (pid \(target.pid)); bringing it to the front.\n".utf8))
         exit(0)
     }
