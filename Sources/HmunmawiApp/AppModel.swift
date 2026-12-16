@@ -645,7 +645,7 @@ final class AppModel {
             }
             let failingJobs = jobStates.filter { $0.value == "failed" }.keys.sorted().joined(separator: ",")
             let webhookAt = LivePurchases.shared.ascWebhookReport?.at.timeIntervalSince1970 ?? 0
-            let signature = "\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
+            let signature = "\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
             var iw = insightWindow
@@ -1985,6 +1985,25 @@ final class AppModel {
         try? await liveStore.appendAudit(actor: "agent:\(agent)", action: "agent.waiting", subject: summary)
         await refresh()
         return id
+    }
+
+    /// Immediately marks CPP analytics as requested locally so UI updates without waiting an hour for the next poll.
+    func markCppAnalyticsRequested(app: String, appID: String) async {
+        guard !isDemo, let liveStore else { return }
+        let existing = snapshot("cpp_analytics.snapshot", app: app)?.payload
+        var obj: [String: JSONValue] = [
+            "app_id": .string(appID),
+            "state": .string("pending_first_report"),
+            "synced_days": existing?[path: "synced_days"] ?? .number(0),
+            "pending_days": existing?[path: "pending_days"] ?? .number(0),
+            "pages": existing?[path: "pages"] ?? .array([]),
+        ]
+        if let d = existing?[path: "default_page"] { obj["default_page"] = d }
+        if let l = existing?[path: "latest_date"] { obj["latest_date"] = l }
+        let ev = Event(source: "appstoreconnect", kind: "cpp_analytics.snapshot", app: app, payload: .object(obj),
+                       occurredAt: Millis(Date.now.timeIntervalSince1970 * 1000), dedupeKey: "appstoreconnect:cpp-analytics-\(appID)")
+        _ = try? await liveStore.ingest(ev, rules: [])
+        await refresh()
     }
 
     /// Runs one Rejection Shield fix through the App Store Connect add-on. Returns a plain result line and the

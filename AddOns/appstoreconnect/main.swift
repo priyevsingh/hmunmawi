@@ -322,6 +322,14 @@ struct AppStoreConnect: HmunmawiPlugin {
                      watch["page_tests"] = watch["page_tests"] ?? .string("ok"); Watch.doneToday("pagetests-\(appID)") }
                 catch { note("page_tests", error) }
             }
+            if Budget.left, Watch.dueToday("cpp-analytics-\(appID)"), CppAnalytics.slotDue(appID) {
+                do {
+                    let out = try await CppAnalytics.sync(appID: appID, app: name, core: core, get: g)
+                    if let e = out.event { events.append(e) }
+                    watch["cpp_analytics"] = watch["cpp_analytics"] ?? .string(out.watchStatus)
+                    if out.doneForToday { Watch.doneToday("cpp-analytics-\(appID)") }
+                } catch { note("cpp_analytics", error) }
+            }
             if Budget.left, Watch.dueToday("suboffers-\(appID)") {
                 do { if let e = try await Watch.subscriptionOffers(appID: appID, app: name, get: g) { events.append(e) }
                      watch["subscription_offers"] = watch["subscription_offers"] ?? .string("ok"); Watch.doneToday("suboffers-\(appID)") }

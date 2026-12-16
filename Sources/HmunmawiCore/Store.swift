@@ -81,9 +81,9 @@ public actor Store {
         return n
     }
 
-    /// Kinds that keep one current row per dedupe key (the launch-track snapshot is rewritten on every successful check
-    /// so "Checked X ago" can move forward). Rules never fire on these: a stage change is a separate event.
-    public static let replaceableKinds: Set<String> = [ReleaseStage.snapshotKind]
+    /// Kinds that keep one current row per dedupe key (the launch-track snapshot and CPP analytics snapshot are
+    /// rewritten in place so check time or partial backfill updates appear without rule alerts or row bloat).
+    public static let replaceableKinds: Set<String> = [ReleaseStage.snapshotKind, "cpp_analytics.snapshot"]
 
 
     /// Updates the existing row in place (same id) and bumps `eventsEpoch` so the UI reloads the check time.

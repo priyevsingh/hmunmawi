@@ -12,7 +12,9 @@
     "hosts": [
       "api.appstoreconnect.apple.com",
       "api.frankfurter.dev",
-      "open.er-api.com"
+      "open.er-api.com",
+      "asp-us-west-2.s3.us-west-2.amazonaws.com",
+      "asp-us-west-2.s3.amazonaws.com"
     ],
     "secrets": [
       "keyID",
@@ -56,7 +58,7 @@
       "type": "text"
     }
   ],
-  "emits": ["asc.access", "asc.watch", "ci.build", "expiry.snapshot", "finance.month", "icon.snapshot", "money.portal", "nominations.snapshot", "offercodes.snapshot", "pagetests.snapshot", "perf.snapshot", "release.check", "release.snapshot", "release.stage", "versions.snapshot", "revenue.daily", "revenue.report_landed", "review.new", "reviews.snapshot", "suboffers.snapshot", "subscription.events", "subscription.mrr", "testflight.feedback"],
+  "emits": ["asc.access", "asc.watch", "ci.build", "cpp_analytics.snapshot", "expiry.snapshot", "finance.month", "icon.snapshot", "money.portal", "nominations.snapshot", "offercodes.snapshot", "pagetests.snapshot", "perf.snapshot", "release.check", "release.snapshot", "release.stage", "versions.snapshot", "revenue.daily", "revenue.report_landed", "review.new", "reviews.snapshot", "suboffers.snapshot", "subscription.events", "subscription.mrr", "testflight.feedback"],
   "actions": [
     "asc.fix",
     "ack"

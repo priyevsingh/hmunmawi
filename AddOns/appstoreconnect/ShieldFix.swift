@@ -33,6 +33,9 @@ enum ShieldFix {
         if let fix = p[path: "fix"]?.string, fix == "list_old_builds" || fix == "expire_old_builds" {
             return try await oldBuilds(p, expire: fix == "expire_old_builds", send: send, get: get)
         }
+        if let fix = p[path: "fix"]?.string, fix == "analytics_enable" {
+            return try await analyticsEnable(p, send: send, get: get)
+        }
         guard let fix = p[path: "fix"]?.string, let vid = p[path: "version_id"]?.string, vid.count < 80 else {
             throw WireError("bad_fix", "Missing fix or version")
         }
@@ -223,6 +226,42 @@ enum ShieldFix {
             return .object(["done": .string("Nomination sent to Apple"), "undo": .null])
         default:
             throw WireError("bad_fix", "Unknown nomination action")
+        }
+    }
+
+    /// Enables ongoing App Store Connect Analytics Reports for one app when the user explicitly confirms it.
+    static func analyticsEnable(_ p: JSONValue, send: Send, get: Get) async throws -> JSONValue {
+        guard let app = p[path: "app_id"]?.string, !app.isEmpty, app.allSatisfy(\.isNumber) else {
+            throw WireError("bad_fix", "Missing app ID")
+        }
+        let existing = try await get("\(v1)/apps/\(app)/analyticsReportRequests?filter%5BaccessType%5D=ONGOING&limit=50")[path: "data"]?.array ?? []
+        if let active = existing.first(where: { $0[path: "attributes.stoppedDueToInactivity"] != .bool(true) }),
+           let reqID = active[path: "id"]?.string {
+            try? FileManager.default.removeItem(at: State.file("hm-watch-cpp-analytics-\(app)"))
+            try? FileManager.default.removeItem(at: State.file("hm-cpp-slot-\(app)"))
+            return .object(["done": .string("App Store analytics are already turned on."), "request_id": .string(reqID), "undo": .null])
+        }
+        do {
+            let made = try await send("POST", "\(v1)/analyticsReportRequests", .object([
+                "data": .object([
+                    "type": .string("analyticsReportRequests"),
+                    "attributes": .object(["accessType": .string("ONGOING")]),
+                    "relationships": .object(["app": .object(["data": .object(["type": .string("apps"), "id": .string(app)])])]),
+                ]),
+            ]))
+            StateFile.write("\(Date.now.timeIntervalSince1970)", to: State.file("cpp-requested-\(app)"))
+            try? FileManager.default.removeItem(at: State.file("hm-watch-cpp-analytics-\(app)"))
+            try? FileManager.default.removeItem(at: State.file("hm-cpp-slot-\(app)"))
+            return .object([
+                "done": .string("Turned on App Store analytics. Apple delivers your first daily report within 24-48 hours."),
+                "request_id": made[path: "data.id"] ?? .null,
+                "undo": .null,
+            ])
+        } catch let w as WireError where w.message.contains("409") || w.message.lowercased().contains("already") {
+            StateFile.write("\(Date.now.timeIntervalSince1970)", to: State.file("cpp-requested-\(app)"))
+            try? FileManager.default.removeItem(at: State.file("hm-watch-cpp-analytics-\(app)"))
+            try? FileManager.default.removeItem(at: State.file("hm-cpp-slot-\(app)"))
+            return .object(["done": .string("App Store analytics are already turned on."), "undo": .null])
         }
     }
 }

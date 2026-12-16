@@ -42,11 +42,23 @@ import HmunmawiProtocol
         let data = try Data(contentsOf: root.appending(path: "AddOns/appstoreconnect/manifest.json"))
         let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
         #expect(manifest.mayEmit("revenue.daily"))
+        #expect(manifest.mayEmit("cpp_analytics.snapshot"))
         #expect(manifest.mayEmit(OfficialSalesReport.kind),
                 "Apple's official daily report event must be in emits, or the core drops it and the ntfy/iMessage rule never fires")
         #expect(manifest.mayEmit(ReleaseStage.stageKind),
                 "A confirmed stage change must be in emits, or the Mac and phone alerts are dropped")
         #expect(manifest.poll?.everySeconds == 60)
+    }
+
+    @Test func analyticsS3HostsNeverReceiveAscSecrets() throws {
+        let data = try Data(contentsOf: root.appending(path: "AddOns/appstoreconnect/manifest.json"))
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
+        #expect(manifest.permissions.hosts.contains("asp-us-west-2.s3.us-west-2.amazonaws.com"))
+        #expect(manifest.permissions.hosts.contains("asp-us-west-2.s3.amazonaws.com"))
+        for secret in ["keyID", "issuerID", "privateKey"] {
+            #expect(manifest.permissions.secretHosts[secret] == ["api.appstoreconnect.apple.com"],
+                    "Secret \(secret) must stay locked exclusively to api.appstoreconnect.apple.com")
+        }
     }
 }
 
