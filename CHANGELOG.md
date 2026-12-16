@@ -2,6 +2,18 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.5 (build 220), 16 Dec 2026
+
+**In plain English**
+
+- **Custom Product Page (`CPP`) performance inside Apps.** See Views, New Downloads & Redownloads (automatic app updates excluded), Install Rate (`CVR`) vs your Default store page, top traffic source, and a 1-click `?ppid=` share link directly under each app card, with a one-click **Turn on stats** button when App Store analytics are off or paused.
+
+**Added**
+
+- `CppAnalyticsMath` TSV parser, Default-page alias normalization, update-download filtering, and `CppAnalytics` incremental S3 fetcher (`AddOns/appstoreconnect/CppAnalytics.swift`, `Sources/HmunmawiPluginKit/CppAnalyticsMath.swift`, `#112`).
+- Strict `NetworkGate` S3 host allowlisting without credential leakage (`AddOns/appstoreconnect/manifest.json`), `Store.replaceableKinds` + `EventWindow.epoch` reactivity (`Sources/HmunmawiCore/`), and upgraded `PageTestsPart` UI cards (`Sources/HmunmawiApp/Nominations.swift`, `SettingsView.swift`, `#112`).
+- Offline tests in `Tests/HmunmawiCoreTests/CppAnalyticsTests.swift`, `AddOnHostsTests.swift`, and `Tests/HmunmawiAppTests/CppCardFormattingTests.swift` (`#112`).
+
 ## 1.9.4 (build 219), 15 Dec 2026
 
 **In plain English**
