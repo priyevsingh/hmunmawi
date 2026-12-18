@@ -271,11 +271,13 @@ private func refundRule(approval: Approval = .auto, dryRun: Bool = false, cooldo
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let script = dir.appending(path: "stuck.sh")
-        try "#!/bin/sh\ntrap '' TERM\necho hi\n(sleep 6) &\nsleep 6\n".write(to: script, atomically: true, encoding: .utf8)
+        // Sleeps 120 s (not 6): the check below is "cut off long before the script would have ended", and its margin must
+        // survive a runner that is 10x slow (a CI run took 14 s for what takes 4 s). A broken cut-off waits the full 120 s.
+        try "#!/bin/sh\ntrap '' TERM\necho hi\n(sleep 120) &\nsleep 120\n".write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         let start = Date()
         await #expect(throws: WireError.self) { _ = try await LocalCommands.run(script.path, timeout: .seconds(1)) }
-        #expect(Date().timeIntervalSince(start) < 10)
+        #expect(Date().timeIntervalSince(start) < 60)   // normally ~4 s (1 s limit + 3 s grace); the script alone would take 120 s
 
         let loud = dir.appending(path: "loud.sh")
         try "#!/bin/sh\nyes xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n".write(to: loud, atomically: true, encoding: .utf8)

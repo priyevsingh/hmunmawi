@@ -90,8 +90,10 @@ import HmunmawiProtocol
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { done.signal() }
         let start = Date()
-        #expect(MainLoopWait.pump(timeout: 60) { done.wait(timeout: .now()) == .success })
-        #expect(Date().timeIntervalSince(start) < 15)   // far below the 60-second cap; a busy CI runner took 3.3 s
+        // A 600 s cap and a 300 s bound: "returns as soon as done" must not depend on the runner's speed (a busy CI runner
+        // took 3.3 s, then 17 s, for what takes 0.2 s). A pump that waited out its cap would take the full 600 s and fail.
+        #expect(MainLoopWait.pump(timeout: 600) { done.wait(timeout: .now()) == .success })
+        #expect(Date().timeIntervalSince(start) < 300)
         #expect(!MainLoopWait.pump(timeout: 0.2) { false })
     }
 }
