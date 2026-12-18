@@ -35,6 +35,13 @@ import Testing
         #expect(!StoryWords.reachSentence.contains { $0.isNumber })
     }
 
+    @Test func theTwoSentencesStayShortSoTheCardsLineUp() {
+        // 18 Dec 2026: a 56-character Reach sentence wrapped at the normal window width and pushed its figure ~30 pt below
+        // the Money and Health figures. The Money sentence (49 characters) fits on one line there; Reach must too.
+        #expect(StoryWords.reachSentence.count <= 48)
+        #expect(StoryWords.payingSubscribers(15, reportDay: "2026-12-16").count <= 52)
+    }
+
     @Test func reachWordsSayImpressionsAndViewsNotPeople() {
         #expect(!StoryWords.reachSentence.lowercased().contains("people"))
         #expect(StoryWords.reachFooter == "Impressions and views, last 28 days")

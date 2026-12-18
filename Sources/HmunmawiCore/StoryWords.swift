@@ -16,8 +16,9 @@ public enum StoryWords {
     }
 
     /// The Reach number is search impressions (Google, Bing) plus YouTube views, not people: the sentence says what was
-    /// counted. No figure in it: the big number under the sentence is the figure.
-    public static let reachSentence = "How often your pages showed in Google, Bing and YouTube."
+    /// counted. No figure in it: the big number under the sentence is the figure. Kept under 48 characters so it stays on
+    /// one line next to the Money sentence (a wrapped line pushes the Reach figure below Money's and Health's).
+    public static let reachSentence = "How often search and YouTube showed your pages."
     public static let reachFooter = "Impressions and views, last 28 days"
     public static let reachInfo = "Times your pages appeared in Google and Bing results (impressions) plus YouTube views, over the last 28 days. "
         + "An impression is a time your page was shown in results, not a visit: your website visitors are counted separately, under Growth."
