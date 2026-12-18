@@ -2,6 +2,18 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.8 (build 223), 18 Dec 2026
+
+**In plain English**
+
+- **Reach now says what it counts.** The big Reach number is how often your pages showed up in Google and Bing results plus YouTube views, which is not the number of people. The card now says exactly that, so 18,867 is no longer read as 18,867 visitors.
+- **Money names the day of its subscriber count.** "15 people pay for your apps right now" became "15 people were paying for your apps as of 16 Dec", because Apple's subscription report is a day or two old.
+
+**Fixed**
+
+- Money card sentence: `StoryWords.payingSubscribers` builds it from the subscription report's newest day (`MoneyWindow.asOfText`), with the plural/singular forms and a no-date fallback that claims neither a date nor "now".
+- Reach card: sentence, footer and tooltip say impressions (Google, Bing) and views (YouTube) over the last 28 days; the tooltip no longer calls YouTube views "impressions" and points to Growth for real visitors. Wording only: no number, window or data source changed (`StoryWordsTests`).
+
 ## 1.9.7 (build 222), 16 Dec 2026
 
 **In plain English**

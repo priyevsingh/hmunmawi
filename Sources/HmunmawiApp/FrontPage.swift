@@ -451,6 +451,8 @@ private struct MoneyStory: View {
         let proceeds = converted ?? usd
         // The newest count: Apple's subscription report (MRR's) when it's there, so this matches the MRR line below.
         let subs = model.mrr?.total.latest.map { Double($0.active) } ?? facts.subscribers.last?.1 ?? 0
+        // The day that count belongs to (the report's newest day, else the newest bar's), so the sentence can name it.
+        let subsDay: String? = model.mrr?.total.latest?.day ?? facts.subscribers.last.map { Money.localDay($0.0) }
         let coreFooter: String = proceeds > 0 || portal?[path: "proceeds_usd"] != nil
             ? (stale ? "Stale: newest report \(asOf ?? "old")" : "Net proceeds \(windowPhrase)")
                 + (won.liveApplied ? " · live" : (asOf.map { " · \($0)" } ?? ""))
@@ -466,7 +468,7 @@ private struct MoneyStory: View {
         ].compactMap { $0 }
         StoryColumn(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money,
                     sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true))\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
-                                         : (subs == 1 ? "1 person pays for your apps right now." : subs > 0 ? "\(Int(safe: subs)) people pay for your apps right now." : "No paying subscribers yet."),
+                                         : StoryWords.payingSubscribers(Int(safe: subs), reportDay: subsDay),
                     // Nothing earned and no report yet: no giant 0, the sentence says it.
                     number: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
                         ? RollingNumber(key: MoneyWindow.rollingKey(won, code: code), value: proceeds.rounded(),
@@ -512,11 +514,11 @@ private struct ReachStory: View {
                                   ? "Daily downloads from the App Store; connect Search Console, Bing or YouTube later for web & video."
                                   : "Connect Search Console, Bing or YouTube (Settings → Connections) to see how people find you.")
                                : fastest.map { "\($0.0) is growing fastest: \(Int(($0.1 * 100).rounded()))% of its month came this week." }
-                               ?? "How people found you this month.",
+                               ?? StoryWords.reachSentence,
                            number: anyReach ? RollingNumber(key: "reach.seen", value: seen, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) : nil,
                            trend: downloads, trendLabel: "First-time downloads a day (all apps)",
-                           footer: anyReach ? "Google, YouTube & Bing (28 days)" : nil,
-                           info: anyReach ? "Total impressions across Google, YouTube, and Bing in the last 28 days." : nil) {
+                           footer: anyReach ? StoryWords.reachFooter : nil,
+                           info: anyReach ? StoryWords.reachInfo : nil) {
             CardHeader(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web)
             GrowthPage(model: model)
             CustomSections(model: model, page: "overview")
