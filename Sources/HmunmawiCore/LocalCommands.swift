@@ -39,21 +39,27 @@ enum LocalCommands {
 
         // At the time limit: ask it to stop, then force it 3 s later, and stop waiting for output either way (a
         // child process that keeps the pipe open used to block a thread forever).
-        let killer = Task {
-            try? await Task.sleep(for: timeout)
-            guard !Task.isCancelled else { return }
+        // This runs on a Dispatch timer, not a Swift Task: a Task sleeps on the shared cooperative thread pool, and a busy
+        // pool (many tasks blocking their threads) can't wake it on time, so the limit silently never fired and a slow
+        // command simply ran to its end (seen in CI as "no error thrown" after the script's own 6 s).
+        let queue = DispatchQueue(label: "io.github.priyevsingh.Hmunmawi.localcommand-timeout", qos: .userInitiated)
+        let lastResort = DispatchWorkItem { exited.finish() }                    // last resort: stop waiting
+        let force = DispatchWorkItem {
+            if process.isRunning { killTree(process.processIdentifier) }         // never a reaped (reusable) pid
+            collector.finish()
+            queue.asyncAfter(deadline: .now() + 2, execute: lastResort)
+        }
+        let stop = DispatchWorkItem {
             collector.timedOut()
             if process.isRunning { process.terminate() }
-            try? await Task.sleep(for: .seconds(3))
-            if process.isRunning { killTree(process.processIdentifier) }   // never a reaped (reusable) pid
-            collector.finish()
-            try? await Task.sleep(for: .seconds(2))
-            exited.finish()                                                 // last resort: stop waiting
+            queue.asyncAfter(deadline: .now() + 3, execute: force)
         }
+        let (whole, atto) = timeout.components
+        queue.asyncAfter(deadline: .now() + Double(whole) + Double(atto) / 1e18, execute: stop)
         await collector.wait()
         reader.readabilityHandler = nil
         await exited.wait()
-        killer.cancel()
+        stop.cancel(); force.cancel(); lastResort.cancel()
         try? reader.close()
         if collector.overCap { throw WireError("too_large", "Output is over 5 MB") }
         // Reading the exit status of a process that is somehow still running would crash: treat it as a timeout.

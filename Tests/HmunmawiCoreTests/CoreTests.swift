@@ -290,6 +290,25 @@ private func refundRule(approval: Approval = .auto, dryRun: Bool = false, cooldo
         #expect(out.stdout == "{\"a\":1}\n" && out.status == 0)
     }
 
+    /// 18 Dec 2026 (CI, twice since 15 Dec): scriptThatIgnoresStopAndKeepsThePipeIsCutOff failed with "an error was
+    /// expected but none was thrown" after 6.85 s, which is the script's own 6 s sleep: the timeout never fired. The
+    /// time limit was a Swift Task sleeping on the shared thread pool, and a busy pool (hundreds of tests running at once,
+    /// some blocking their thread) can't wake it in time. The limit now runs on a Dispatch timer, outside that pool.
+    @Test func timeLimitFiresEvenWhileTheSharedThreadPoolIsBusy() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "hm-lc-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let script = dir.appending(path: "slow.sh")
+        try "#!/bin/sh\ntrap '' TERM\nsleep 3\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        // Occupy every thread of the cooperative pool for 5 s (more blockers than cores), before the command starts.
+        let blockers = (0..<(ProcessInfo.processInfo.activeProcessorCount + 2)).map { _ in
+            Task.detached { usleep(5_000_000) }
+        }
+        await #expect(throws: WireError.self) { _ = try await LocalCommands.run(script.path, timeout: .seconds(1)) }
+        for b in blockers { await b.value }
+    }
+
     @Test func timedOutFixSaysItMayHaveRun() {
         let e = Engine.explain(WireError("timeout", "act took longer than 600 seconds"), action: "asc.fix")
         #expect("\(e)".contains("may still have gone through"))
