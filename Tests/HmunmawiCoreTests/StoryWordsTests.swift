@@ -1,0 +1,45 @@
+import Foundation
+import Testing
+@testable import HmunmawiCore
+
+@Suite struct StoryWordsTests {
+    @Test func payingSubscribersNamesTheReportDayInsteadOfSayingNow() {
+        #expect(StoryWords.payingSubscribers(15, reportDay: "2026-12-16") == "15 people were paying for your apps as of 16 Dec.")
+        #expect(StoryWords.payingSubscribers(1, reportDay: "2026-12-16") == "1 person was paying for your apps as of 16 Dec.")
+    }
+
+    @Test func withoutAReportDayItClaimsNeitherADateNorNow() {
+        #expect(StoryWords.payingSubscribers(15, reportDay: nil) == "15 people are paying for your apps.")
+        #expect(StoryWords.payingSubscribers(1, reportDay: nil) == "1 person is paying for your apps.")
+        #expect(StoryWords.payingSubscribers(15, reportDay: "not a day") == "15 people are paying for your apps.")
+    }
+
+    @Test func noSubscribersSaysSoPlainly() {
+        #expect(StoryWords.payingSubscribers(0, reportDay: "2026-12-16") == "No paying subscribers yet.")
+        #expect(StoryWords.payingSubscribers(-3, reportDay: nil) == "No paying subscribers yet.")
+    }
+
+    @Test func noSentenceOnTheCardsStartsAGlowAtAMovementWordOrCarriesALooseNumber() {
+        // Kit.glow lights the first number or movement word; the Reach sentence has none (the big figure is the figure)
+        // and the Money one starts with its count, so the glow is "15 people" exactly as before.
+        let movement: Set<String> = ["climbing", "climbed", "rising", "rose", "up", "down", "fell", "falling", "dropped", "dropping",
+                                     "grew", "growing", "doubled", "halved", "below", "above", "record", "jumped", "slipped",
+                                     "earned", "lost", "need", "needs", "ran", "gained", "cancel", "cancels", "stopped", "broke",
+                                     "new", "settled", "steady", "higher", "lower", "rated"]
+        for sentence in [StoryWords.reachSentence, StoryWords.payingSubscribers(15, reportDay: "2026-12-16")] {
+            for w in sentence.split(separator: " ") {
+                let bare = w.lowercased().trimmingCharacters(in: .punctuationCharacters)
+                #expect(!movement.contains(bare), "\(sentence): \(bare)")
+            }
+        }
+        #expect(!StoryWords.reachSentence.contains { $0.isNumber })
+    }
+
+    @Test func reachWordsSayImpressionsAndViewsNotPeople() {
+        #expect(!StoryWords.reachSentence.lowercased().contains("people"))
+        #expect(StoryWords.reachFooter == "Impressions and views, last 28 days")
+        #expect(StoryWords.reachInfo.contains("impression"))
+        #expect(StoryWords.reachInfo.contains("YouTube views"))
+        #expect(StoryWords.reachInfo.contains("not a visit"))
+    }
+}

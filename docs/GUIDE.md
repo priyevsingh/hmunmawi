@@ -60,7 +60,7 @@ shows the same notes before you install; both come from one file in the app.
 
 <details><summary>How it works</summary>
 
-Each card has a big number and a small bar chart, and says which is which. **Money:** the big number is what you earned in 14 days after Apple's cut; the bars are people paying each day (4 weeks); MRR and its 90-day range sit underneath. **Reach:** the big number is how many times you were seen on Google, YouTube and Bing in 28 days; the bars are first-time App Store downloads a day. **Health:** crash-free sessions (lowest app each day; the scale starts just under the lowest day so small dips show), and the sentence names anything that needs a look (developer membership, unreleased apps). Point at a bar to see that day's number; click anywhere on the card to open it.
+Each card has a big number and a small bar chart, and says which is which. **Money:** the big number is what you earned in 14 days after Apple's cut; the bars are people paying each day (4 weeks), and the sentence names the day of the newest count (Apple's subscription report is a day or two old); MRR and its 90-day range sit underneath. **Reach:** the big number is how often your pages were shown on Google and Bing (impressions) plus YouTube views in 28 days, not the number of people (your real website visitors are under Growth); the bars are first-time App Store downloads a day. **Health:** crash-free sessions (lowest app each day; the scale starts just under the lowest day so small dips show), and the sentence names anything that needs a look (developer membership, unreleased apps). Point at a bar to see that day's number; click anywhere on the card to open it.
 
 </details>
 
