@@ -3,8 +3,6 @@ import HmunmawiPluginKit
 
 struct SearchConsole: HmunmawiPlugin {
     static let scope = "https://www.googleapis.com/auth/webmasters.readonly"
-    /// Search Console data is about 2-3 days behind, so every window ends 3 days ago.
-    static let lagDays = 3
 
     func poll(core: Core) async throws -> [PluginEvent] {
         let settings = await core.settings
@@ -21,10 +19,8 @@ struct SearchConsole: HmunmawiPlugin {
         day.timeZone = calendar.timeZone
         day.locale = Locale(identifier: "en_US_POSIX")
         let now = Date()
-        let end = calendar.date(byAdding: .day, value: -Self.lagDays, to: now)!
-        let start28 = day.string(from: calendar.date(byAdding: .day, value: -27, to: end)!)
-        let start7 = day.string(from: calendar.date(byAdding: .day, value: -6, to: end)!)
-        let endText = day.string(from: end)
+        let todayText = day.string(from: now)
+        let lookback = day.string(from: calendar.date(byAdding: .day, value: -35, to: now)!)
         let hour = calendar.component(.hour, from: now)
         let occurredAt = Int64(now.timeIntervalSince1970 * 1000)
 
@@ -32,6 +28,16 @@ struct SearchConsole: HmunmawiPlugin {
         var failures: [WireError] = []
         for site in sites {
             do {
+                // End on Google's latest available day, not a fixed 3-day lag.
+                let daily = try await query(core, site, ["startDate": .string(lookback), "endDate": .string(todayText),
+                                                         "dimensions": .array([.string("date")]), "rowLimit": .number(60)])
+                let keys = daily.compactMap { $0[path: "keys"]?.array?.first?.string }
+                guard let endText = SearchConsoleWindow.latestDate(fromDailyKeys: keys),
+                      let window = SearchConsoleWindow.windows(ending: endText) else {
+                    throw WireError("searchconsole_empty", "Search Console has no search data for \(site) yet")
+                }
+                let start28 = window.start28
+                let start7 = window.start7
                 let totals28 = try await query(core, site, ["startDate": .string(start28), "endDate": .string(endText)])
                 let totals7 = try await query(core, site, ["startDate": .string(start7), "endDate": .string(endText)])
                 let queries = try await query(core, site, ["startDate": .string(start28), "endDate": .string(endText),

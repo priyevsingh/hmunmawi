@@ -70,7 +70,8 @@ event. That needs the token's `event:read` scope; without it the issues part is 
 and the crash numbers still arrive. Cron / monitor check-in issues are left out unless *Also show Sentry Cron monitor issues* is on. `hm services` ranks open issues by triage priority (non-hang crashes/uptime issues first, hangs next, and aggregate `mac-jobs-ok` rollups last) with `is_hang` and `is_aggregate` flags.
 
 **Google Search Console.** Reads 50 top pages (by clicks) with their average position, so Next steps can name pages
-that rank on Google's first page but get under half your site's own click rate.
+that rank on Google's first page but get under half your site's own click rate. The 7-day and 28-day windows end on
+Google's latest available day, the same way Bing ends on Bing's latest day.
 
 ## The folder
 
