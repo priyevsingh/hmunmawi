@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.9 (build 224), 20 Dec 2026
+
+**In plain English**
+
+- **Search numbers catch up sooner.** Google Search Console now uses the latest day Google has published, so the app is not left three days behind when newer rows are already in.
+
+**Fixed**
+
+- Search Console windows now end on Google's latest available day (`SearchConsoleWindow`), the same way Bing ends on Bing's latest day.
+
 ## 1.9.8 (build 223), 18 Dec 2026
 
 **In plain English**
