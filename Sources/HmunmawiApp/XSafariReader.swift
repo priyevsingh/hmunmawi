@@ -79,12 +79,17 @@ final class XSafariReader {
             }
         }
         guard let c = counts, !merged.isEmpty else { note = "No posts of @\(h) on the page yet."; return note }
+        // Optional: read official 7D totals from Account Analytics (X Plus/Premium; non-fatal on Free X accounts).
+        var analyticsSummary: XNative.AnalyticsSummary?
+        if let araw = await Self.readTab(url: "https://x.com/i/account_analytics", js: XNative.analyticsJS, until: "Impressions") {
+            analyticsSummary = XNative.parseAnalytics(araw)
+        }
         // A page in a background tab draws only its newest posts, so build on the earlier read (same 7-day window).
         let earlier = (try? Data(contentsOf: Self.file)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
             .map { XNative.posts(fromFile: $0, handle: h) } ?? []
         let posts = XNative.merge(fresh: XNative.classify(all: Array(merged.values), originals: originals), previous: earlier, now: .now)
         var history = (UserDefaults.standard.dictionary(forKey: Self.historyKey) as? [String: Int]) ?? [:]
-        let doc = XNative.file(handle: h, read: .init(followers: c.followers, following: c.following, posts: posts, pinned: c.pinned, pinnedIDs: c.pinnedIDs),
+        let doc = XNative.file(handle: h, read: .init(followers: c.followers, following: c.following, posts: posts, pinned: c.pinned, pinnedIDs: c.pinnedIDs, analytics: analyticsSummary),
                                now: .now, today: Date.now.localDay, history: &history)
         UserDefaults.standard.set(history, forKey: Self.historyKey)
         guard let data = try? JSONSerialization.data(withJSONObject: doc, options: [.sortedKeys]) else { return nil }
