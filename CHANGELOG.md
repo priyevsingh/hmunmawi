@@ -2,6 +2,18 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.10 (build 225), 21 Dec 2026
+
+**In plain English**
+
+- **Google Accounts routing in Settings.** Configure your Google Search Console email, Google Cloud Console email, and default Cloud project ID under Settings -> Connections. API actions run first, and web-only Safari fallbacks automatically route with `authuser=` so multi-account switching never lands on the wrong Google profile.
+
+**Added**
+
+- `GoogleAccountConfig` and `GoogleAccountsStore` saving locally to `~/Library/Application Support/Hmunmawi/google-accounts.json` with `0o600` permissions (no emails stored in git).
+- `SafariFix.needsAccountSwitch(_:)` and optional `googleAccounts` routing in `SafariFix.openScript(...)` to inject `authuser=` and default `project=` parameters.
+- **Settings -> Connections -> Google Accounts (Search Console & Cloud Console)** UI with email validation, **Prefer API before Safari fallback** toggle, and routed URL preview (`#124`).
+
 ## 1.9.9 (build 224), 20 Dec 2026
 
 **In plain English**
