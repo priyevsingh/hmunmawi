@@ -8,6 +8,11 @@
           "title": "Live App Store version check for Draft update note",
           "detail": "Clicking Draft update note now checks the App Store directly for the live version before falling back to cached snapshots, so newly live releases never get stuck on the previous version.",
           "action": "page:apps"
+        },
+        {
+          "title": "Today header remembers recent sales for 2 hours",
+          "detail": "After a purchase or renewal, the Today headline keeps celebrating today's gross total and latest sale for 2 hours instead of flipping straight to 'The cash register is napping' when a background event arrives.",
+          "action": "page:today"
         }
       ]
     },
