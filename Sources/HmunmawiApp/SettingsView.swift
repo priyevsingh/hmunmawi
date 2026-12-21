@@ -622,6 +622,7 @@ private struct ConnectionsForm: View {
                 }
                 if filter == .all {
                     MailSourceSection(permissions: Permissions.shared, model: model)
+                    GoogleAccountsSection()
                 }
             }
             Section {} footer: {
@@ -1672,6 +1673,74 @@ private struct ReceiptDrop: View {
     }
 }
 
+
+/// Settings -> Connections: Google Search Console & Google Cloud Console account routing (API-first, Safari ?authuser= fallback).
+private struct GoogleAccountsSection: View {
+    @State private var config: GoogleAccountConfig = GoogleAccountsStore.load()
+    @State private var statusMessage: String?
+    @State private var isError = false
+
+    private var previewURL: String {
+        GoogleAccountsStore.routeURL("https://console.cloud.google.com/auth/audience", config: config)
+    }
+
+    var body: some View {
+        Section {
+            TextField("Search Console email", text: $config.searchConsoleEmail)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+            TextField("Google Cloud Console email", text: $config.cloudConsoleEmail)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+            TextField("Default Cloud project ID", text: $config.defaultCloudProject)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+            Toggle("Prefer API before Safari fallback", isOn: $config.preferAPI)
+            if !config.searchConsoleEmail.isEmpty || !config.cloudConsoleEmail.isEmpty {
+                LabeledContent("Routed URL preview") {
+                    Text(previewURL)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            HStack {
+                Button("Save Google Accounts") {
+                    save()
+                }
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(.caption)
+                        .foregroundStyle(isError ? .red : .secondary)
+                }
+            }
+        } header: {
+            Text("Google Accounts (Search Console & Cloud Console)")
+        } footer: {
+            Text("API actions run first using your configured service accounts. For web-only Safari actions (like Request Indexing or Publish app), Hmunmawi automatically routes to these accounts with authuser= so multi-account switching never lands on the wrong profile. Saved locally with 0600 permissions.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func save() {
+        guard GoogleAccountConfig.isValidEmail(config.searchConsoleEmail),
+              GoogleAccountConfig.isValidEmail(config.cloudConsoleEmail) else {
+            isError = true
+            statusMessage = "Enter valid email addresses."
+            return
+        }
+        do {
+            try GoogleAccountsStore.save(config)
+            isError = false
+            statusMessage = "Saved."
+        } catch {
+            isError = true
+            statusMessage = "Save failed: \(error.localizedDescription)"
+        }
+    }
+}
 
 /// Settings → Connections: where the outreach reply watch reads your mail from (see MailWatch).
 private struct MailSourceSection: View {

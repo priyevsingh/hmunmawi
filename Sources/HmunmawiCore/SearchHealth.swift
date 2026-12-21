@@ -219,14 +219,21 @@ public enum SafariFix {
         return ["login.live.com", "login.microsoftonline.com", "accounts.google.com", "/signin", "/login", "captcha", "/sorry/"].contains { l.contains($0) }
     }
 
+    /// True when a Google Console page indicates the wrong Google account is active.
+    public static func needsAccountSwitch(_ pageText: String) -> Bool {
+        let l = pageText.lowercased()
+        return l.contains("you need additional access") || l.contains("missing or blocked permissions")
+    }
+
     public static func newTag(now: Date = .now) -> String {
         "hm-sfix:\(Int(now.timeIntervalSince1970)):\(Int.random(in: 1000...9999))"
     }
 
     /// AppleScript that opens the one tab (reusing the window's single blank document only when Safari has no window),
     /// tags window.name when possible, and returns "<window id>,<tab index>".
-    public static func openScript(_ url: String, tag: String? = nil) -> String? {
-        guard isAllowed(url) else { return nil }
+    public static func openScript(_ url: String, tag: String? = nil, googleAccounts: GoogleAccountConfig? = nil) -> String? {
+        let routed = googleAccounts.map { GoogleAccountsStore.routeURL(url, config: $0) } ?? url
+        guard isAllowed(routed) else { return nil }
         let tagBlock: String
         if let tag, !tag.isEmpty {
             tagBlock = """
@@ -240,13 +247,13 @@ public enum SafariFix {
         return """
         tell application "Safari"
             if (count of windows) is 0 then
-                make new document with properties {URL:"\(url)"}
+                make new document with properties {URL:"\(routed)"}
                 set w to front window
                 set t to current tab of w
         \(tagBlock)        return ((id of w) as text) & ",1"
             end if
             set w to front window
-            set t to make new tab at end of tabs of w with properties {URL:"\(url)"}
+            set t to make new tab at end of tabs of w with properties {URL:"\(routed)"}
             set current tab of w to t
         \(tagBlock)    return ((id of w) as text) & "," & ((count of tabs of w) as text)
         end tell
