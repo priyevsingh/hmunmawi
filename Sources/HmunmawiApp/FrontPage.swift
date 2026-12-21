@@ -128,9 +128,12 @@ struct FrontPage: View {
                     ?? "Here's how the site is doing."
             }
             if model.isDemo { return "Welcome! This is a sample day. Connect App Store Connect to see yours." }
-            guard !sales.isEmpty else { return Quips.pick(["No new sales \(span). The cash register is napping.",
-                                                           "No new sales \(span). The money is fashionably late.",
-                                                           "The till's been quiet \(span). Perfect time to ship something."]) }
+            guard !sales.isEmpty else {
+                if let recent = LastSeen.recentSaleHeadline(model) { return recent }
+                return Quips.pick(["No new sales \(span). The cash register is napping.",
+                                   "No new sales \(span). The money is fashionably late.",
+                                   "The till's been quiet \(span). Perfect time to ship something."])
+            }
             guard earned > 0 else {
                 // The list holds renewals too, so it says "payments", not "new sales".
                 return sales.count == 1 ? Quips.pick(["Ka-ching! One payment \(span).", "One payment \(span). Someone has excellent taste."])
@@ -219,6 +222,26 @@ struct FrontPage: View {
     static func earnedToday(_ model: AppModel) -> (sum: Double, notConverted: Int) {
         let start = Millis(Calendar.current.startOfDay(for: .now).timeIntervalSince1970 * 1000)
         return Money.shared.total(model.events.filter { $0.occurredAt >= start && paymentKinds.contains($0.kind) })
+    }
+
+    /// Keeps celebrating a recent payment for 2 hours so a background event right after you look never flips the header to "napping".
+    static let recentSaleWindow: TimeInterval = 2 * 3_600
+    static func recentSaleHeadline(_ model: AppModel, now: Date = .now) -> String? {
+        let cutoff = Millis(now.addingTimeInterval(-recentSaleWindow).timeIntervalSince1970 * 1000)
+        let recent = model.events
+            .filter { $0.occurredAt >= cutoff && ["revenue.purchase", "revenue.renewal", "revenue.refund_reversed"].contains($0.kind) }
+            .sorted { $0.occurredAt > $1.occurredAt }
+        guard let latest = recent.first else { return nil }
+        let today = earnedToday(model)
+        let mins = max(1, Int(now.timeIntervalSince(Date(timeIntervalSince1970: Double(latest.occurredAt) / 1000)) / 60))
+        let age = mins < 60 ? "\(mins)m ago" : "\(mins / 60)h ago"
+        let appPart = latest.app.map { " (\($0))" } ?? ""
+        if today.sum > 0 {
+            return "Today so far: \(Money.shared.format(today.sum, from: Money.shared.target, decimals: 0)) gross"
+                + Money.notConvertedNote(today.notConverted)
+                + ", latest \(age)\(appPart). " + Quips.pick(["Still riding that wave.", "Cash register is warm.", "A good day to keep shipping."])
+        }
+        return "Latest payment \(age)\(appPart). " + Quips.pick(["Still riding that wave.", "Cash register is warm.", "A good day to keep shipping."])
     }
 
     /// Payments counted in "Customers paid": sales and renewals add, refunds take off (Money.total).

@@ -159,6 +159,23 @@ final class ReleaseSubscribers {
         return nil
     }
 
+    private func fetchAppStoreLiveVersion(appID: String?) async -> String? {
+        guard let appID = appID?.trimmedNilIfEmpty,
+              let url = URL(string: "https://itunes.apple.com/lookup?id=\(appID)&entity=software") else {
+            return nil
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4.0)
+        req.setValue("Hmunmawi/1.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = obj["results"] as? [[String: Any]],
+              let ver = (results.first?["version"] as? String)?.trimmedNilIfEmpty else {
+            return nil
+        }
+        return ver
+    }
+
     func fetchWhatsNew(app: String, appID: String?, model: AppModel) async -> String? {
         let target = ComingSoon.shortName(app)
         if !target.isEmpty {
@@ -210,11 +227,18 @@ final class ReleaseSubscribers {
         customSubject: String? = nil,
         customBody: String? = nil
     ) async -> (ok: Bool, note: String, jobID: Int64?) {
-        guard let ver = version?.trimmedNilIfEmpty ?? liveVersion(app: app, model: model) else {
+        let appID = resolveAppID(app: app, model: model)
+        let resolvedVersion: String?
+        if let explicit = version?.trimmedNilIfEmpty {
+            resolvedVersion = explicit
+        } else {
+            let cached = liveVersion(app: app, model: model)
+            let storeLive = await fetchAppStoreLiveVersion(appID: appID)
+            resolvedVersion = storeLive ?? cached
+        }
+        guard let ver = resolvedVersion else {
             return (false, "No live version found for \(app).", nil)
         }
-
-        let appID = resolveAppID(app: app, model: model)
         let appStoreURL = appID.map { "https://apps.apple.com/app/id\($0)" } ?? "https://apps.apple.com"
 
         let recipients = ReleaseSubscribersStore.eligibleRecipients(in: book, app: app, version: ver)
