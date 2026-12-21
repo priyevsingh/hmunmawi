@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.12 (build 227), 21 Dec 2026
+
+**In plain English**
+
+- **Live App Store check when drafting release notes.** Clicking **Draft update note** now checks the App Store directly via iTunes Lookup so newly approved releases are picked up immediately without waiting for the next background poll.
+
+**Fixed**
+
+- `ReleaseSubscribers.draftNotification(...)` calls `fetchAppStoreLiveVersion(appID:)` (4s timeout, ignoring local cache) and falls back to cached snapshots only when offline or unavailable.
+
 ## 1.9.11 (build 226), 21 Dec 2026
 
 **In plain English**
