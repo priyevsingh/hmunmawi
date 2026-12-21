@@ -278,7 +278,9 @@ final class ReleaseSubscribers {
         if let explicitSubject { draft.subject = explicitSubject }
         if let explicitBody { draft.body = explicitBody }
 
-        let versions = currentVersionsMap(model: model)
+        var versions = currentVersionsMap(model: model)
+        versions[app] = ver
+        versions[ComingSoon.shortName(app)] = ver
         let wording = Wording.rules
         if let problem = ReleaseNotifySpamLint.problem(draft.body, subject: draft.subject, wording: wording, versions: versions) {
             if !hasExplicitOverride && hasCustomConfig {
