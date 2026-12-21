@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.13 (build 228), 21 Dec 2026
+
+**In plain English**
+
+- **Draft update note spam check uses the live App Store version.** When drafting release notes for a newly live version before the next background poll, Hmunmawi now passes the freshly fetched App Store version to the lint check instead of comparing against the stale cached snapshot.
+
+**Fixed**
+
+- `ReleaseSubscribers.draftNotification(...)` updates `versions[app]` and `versions[ComingSoon.shortName(app)]` to `ver` before calling `ReleaseNotifySpamLint.problem(...)`.
+
 ## 1.9.12 (build 227), 21 Dec 2026
 
 **In plain English**
