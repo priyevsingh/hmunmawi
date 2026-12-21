@@ -103,9 +103,34 @@ public enum XNative {
           return s.closest('article')===box && (s.innerText||'').trim()==='Pinned';
         }) || /(^|\n)\s*Pinned\s*(\n|$)/i.test(full);
         var c={replies:0,reposts:0,likes:0,bookmarks:0,views:0};
+        // Tier 1: URL-anchored analytics link (/status/<id>/analytics)
+        var anLinks=Array.prototype.filter.call(box.querySelectorAll('a[href*="/analytics"]'),function(lnk){
+          var h=lnk.getAttribute('href')||'';
+          return h.indexOf('/status/'+id+'/analytics')>=0;
+        });
+        anLinks.forEach(function(lnk){
+          var txt=(lnk.getAttribute('aria-label')||'')+' '+(lnk.innerText||'');
+          var vm=/([\d.,]+\s*[KkMm]?)\s*(?:views?|impressions?)/i.exec(txt)||/^\s*([\d.,]+\s*[KkMm]?)\s*$/.exec((lnk.innerText||'').trim());
+          if(vm && c.views===0) c.views=hmNum(vm[1]);
+        });
+        // Tier 2: per-control aria-label scan inside the action bar
+        if(g){
+          Array.prototype.forEach.call(g.querySelectorAll('a[aria-label], button[aria-label]'),function(el){
+            var al=el.getAttribute('aria-label')||'';
+            var m=/([\d.,]+\s*[KkMm]?)\s+(views?|impressions?|repl(?:y|ies)|reposts?|retweets?|likes?|bookmarks?)/i.exec(al);
+            if(!m) return;
+            var v=hmNum(m[1]), w=m[2].toLowerCase();
+            if(w.indexOf('view')===0||w.indexOf('impression')===0){if(v>c.views) c.views=v;}
+            else if(w.indexOf('repl')===0){if(v>c.replies) c.replies=v;}
+            else if(w.indexOf('repost')===0||w.indexOf('retweet')===0){if(v>c.reposts) c.reposts=v;}
+            else if(w.indexOf('like')===0){if(v>c.likes) c.likes=v;}
+            else if(w.indexOf('bookmark')===0){if(v>c.bookmarks) c.bookmarks=v;}
+          });
+        }
+        // Tier 3: combined [role=group][aria-label] summary
         lab.split(',').forEach(function(p){var m=/^\s*([\d.,]+[KkMm]?)\s+([A-Za-z]+)/.exec(p); if(!m) return; var w=m[2].toLowerCase();
-          if(w.indexOf('repl')===0) c.replies=hmNum(m[1]); else if(w.indexOf('repost')===0) c.reposts=hmNum(m[1]); else if(w.indexOf('like')===0) c.likes=hmNum(m[1]);
-          else if(w.indexOf('bookmark')===0) c.bookmarks=hmNum(m[1]); else if(w.indexOf('view')===0) c.views=hmNum(m[1]);});
+          if(w.indexOf('repl')===0) c.replies=Math.max(c.replies,hmNum(m[1])); else if(w.indexOf('repost')===0||w.indexOf('retweet')===0) c.reposts=Math.max(c.reposts,hmNum(m[1])); else if(w.indexOf('like')===0) c.likes=Math.max(c.likes,hmNum(m[1]));
+          else if(w.indexOf('bookmark')===0) c.bookmarks=Math.max(c.bookmarks,hmNum(m[1])); else if(w.indexOf('view')===0||w.indexOf('impression')===0) c.views=Math.max(c.views,hmNum(m[1]));});
         acc[id]={id:id,author:who,created_at:hmWhen(id),text:ownText,reply:!!(rep||hasPrevArt),reply_to:replyTo,
           article:artTitle?artTitle.slice(0,200):null,views:c.views,likes:c.likes,replies:c.replies,reposts:c.reposts,quotes:0,bookmarks:c.bookmarks,
           pinned:isPinned};
@@ -145,15 +170,114 @@ public enum XNative {
         /// Who a reply answered (handle, no @) and an X Article's title; nil when not a reply / not an article.
         public var replyTo: String? = nil, article: String? = nil
     }
+    public struct AnalyticsSummary: Codable, Equatable, Sendable {
+        public var impressions: Int
+        public var engagements: Int
+        public var engagementRate: Double?
+        public var likes: Int
+        public var replies: Int
+        public var reposts: Int
+        public var bookmarks: Int
+        public var followers: Int?
+        public init(impressions: Int, engagements: Int, engagementRate: Double?, likes: Int, replies: Int, reposts: Int, bookmarks: Int, followers: Int? = nil) {
+            self.impressions = impressions; self.engagements = engagements; self.engagementRate = engagementRate
+            self.likes = likes; self.replies = replies; self.reposts = reposts; self.bookmarks = bookmarks; self.followers = followers
+        }
+    }
+
+    /// Reads X's Account Overview (x.com/i/account_analytics, default 7D tab) semantic text (zero fragile locators).
+    public static let analyticsJS: String = #"""
+    (function(){
+      if(/^\/(i\/flow|login)/.test(location.pathname.toLowerCase())) return JSON.stringify({error:'signed out'});
+      var text=(document.body && document.body.innerText) ? document.body.innerText.slice(0,8000) : '';
+      return JSON.stringify({url:location.href, text:text});
+    })()
+    """#
+
+    /// Parses the JSON returned by `analyticsJS`. Returns nil if "Impressions" is absent (e.g. Free X / upsell page).
+    public static func parseAnalytics(_ json: String) -> AnalyticsSummary? {
+        guard let d = json.data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              o["error"] == nil,
+              let text = o["text"] as? String else { return nil }
+        return parseAnalyticsText(text)
+    }
+
+    public static func parseAnalyticsText(_ text: String) -> AnalyticsSummary? {
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return nil }
+        func num(_ s: String) -> Int? {
+            guard let m = s.firstMatch(of: /([\d.,]+)\s*([KkMm]?)/),
+                  let n = Double(String(m.1).replacingOccurrences(of: ",", with: "")) else { return nil }
+            let mult: Double = switch String(m.2).lowercased() { case "k": 1_000; case "m": 1_000_000; default: 1 }
+            return Int((n * mult).rounded())
+        }
+        func after(_ label: String, start: Int = 0) -> String? {
+            let low = label.lowercased()
+            for i in start..<lines.count where lines[i].lowercased() == low && i + 1 < lines.count {
+                return lines[i + 1]
+            }
+            return nil
+        }
+        guard let imprIdx = lines.firstIndex(where: { $0.lowercased() == "impressions" }),
+              imprIdx + 1 < lines.count,
+              let impr = num(lines[imprIdx + 1]) else { return nil }
+        var rate: Double?
+        if let rawRate = after("Engagement rate", start: imprIdx),
+           let m = rawRate.firstMatch(of: /([\d.,]+)\s*%/),
+           let v = Double(String(m.1).replacingOccurrences(of: ",", with: "")) {
+            rate = (v / 100.0 * 10000).rounded() / 10000
+        }
+        let replies = after("Replies", start: imprIdx).flatMap(num) ?? 0
+        let likes = after("Likes", start: imprIdx).flatMap(num) ?? 0
+        let reposts = after("Reposts", start: imprIdx).flatMap(num) ?? 0
+        let bookmarks = after("Bookmarks", start: imprIdx).flatMap(num) ?? 0
+        let engagements = after("Engagements", start: imprIdx).flatMap(num) ?? (likes + replies + reposts + bookmarks)
+        if rate == nil && impr > 0 {
+            rate = (Double(engagements) / Double(impr) * 10000).rounded() / 10000
+        }
+        var followers: Int?
+        for (i, ln) in lines.enumerated() where ln.lowercased() == "verified followers" || ln.lowercased() == "active followers" {
+            let upper = min(lines.count, i + 18)
+            for nxt in lines[(i + 1)..<upper] {
+                if let m = nxt.wholeMatch(of: /\/\s*([\d.,]+\s*[KkMm]?)/) {
+                    followers = num(String(m.1))
+                    break
+                }
+            }
+            if followers != nil { break }
+        }
+        return AnalyticsSummary(impressions: impr, engagements: engagements, engagementRate: rate,
+                                likes: likes, replies: replies, reposts: reposts, bookmarks: bookmarks, followers: followers)
+    }
+
+    /// Physics check for per-post view counts: false if >= 50% of engaged posts report 0 views (>= 2 engaged)
+    /// or total impressions > 0 is less than total engagements.
+    public static func viewsReliable(_ posts: [Post]) -> Bool {
+        let engaged = posts.filter { ($0.likes + $0.replies + $0.reposts + $0.quotes + $0.bookmarks) > 0 }
+        if engaged.count >= 2 {
+            let zeros = engaged.filter { $0.impressions == 0 }.count
+            if Double(zeros) / Double(engaged.count) >= 0.5 { return false }
+        }
+        let totalImpr = posts.reduce(0) { $0 + $1.impressions }
+        var totalEng = 0
+        for p in posts { totalEng += p.likes + p.replies + p.reposts + p.quotes + p.bookmarks }
+        if totalImpr > 0 && totalImpr < totalEng { return false }
+        return true
+    }
+
     public struct Read: Equatable, Sendable {
         public var followers: Int?; public var following: Int?; public var posts: [Post]
         /// The id of your pinned post, when X's page has one.
         public var pinned: String?
         /// All pinned post/article ids reported by X's page, in order.
         public var pinnedIDs: [String]
-        public init(followers: Int?, following: Int?, posts: [Post], pinned: String? = nil, pinnedIDs: [String]? = nil) {
+        /// Optional official 7D totals from x.com/i/account_analytics (X Plus/Premium).
+        public var analytics: AnalyticsSummary?
+        public init(followers: Int?, following: Int?, posts: [Post], pinned: String? = nil, pinnedIDs: [String]? = nil, analytics: AnalyticsSummary? = nil) {
             self.followers = followers; self.following = following; self.posts = posts; self.pinned = pinned
             self.pinnedIDs = pinnedIDs ?? (pinned.map { [$0] } ?? [])
+            self.analytics = analytics
         }
     }
 
@@ -217,6 +341,10 @@ public enum XNative {
             if let old = byURL[p.url] {                 // never lose what an earlier read knew
                 if q.replyTo == nil { q.replyTo = old.replyTo }
                 if q.article == nil { q.article = old.article }
+                if q.impressions == 0 && old.impressions > 0 { q.impressions = old.impressions }
+                if q.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !old.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    q.text = old.text
+                }
             }
             byURL[p.url] = q
         }
@@ -266,7 +394,13 @@ public enum XNative {
         let articleRows = read.posts.filter { $0.article != nil }.sorted { when($0) > when($1) }.map(row)
         if let latestArticle = articleRows.first { g["latest_article"] = latestArticle }
         if !articleRows.isEmpty { g["articles"] = articleRows }
+        let reliable = viewsReliable(read.posts)
         let originals = read.posts.filter { $0.type == "post" && when($0) >= cutoff }
+        if !reliable {
+            g["taking_off_reason"] = "Views weren't readable per-post from X on this read."
+            g["top_replies"] = []
+            return g
+        }
         if originals.count >= takeOffMinPosts {
             let avg = Double(originals.reduce(0) { $0 + $1.impressions }) / Double(originals.count)
             let best = originals.max { $0.impressions < $1.impressions }!
@@ -297,11 +431,29 @@ public enum XNative {
         let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime]
         let cutoff = now.addingTimeInterval(-7 * 86400)
         let week = read.posts.filter { (iso.date(from: $0.created_at) ?? .distantPast) >= cutoff }.sorted { $0.created_at > $1.created_at }
-        if let f = read.followers { history[today] = f }
+        let effectiveFollowers = read.followers ?? read.analytics?.followers
+        if let f = effectiveFollowers { history[today] = f }
         history = Dictionary(uniqueKeysWithValues: history.sorted { $0.key < $1.key }.suffix(60).map { ($0.key, $0.value) })
         let earlier = history.keys.filter { $0 < today }.sorted().last
+        let totals7d: [String: Any]
+        if let a = read.analytics, a.impressions >= a.engagements {
+            var t: [String: Any] = [
+                "posts": week.count, "impressions": a.impressions, "engagements": a.engagements,
+                "likes": a.likes, "replies": a.replies, "reposts": a.reposts, "bookmarks": a.bookmarks,
+                "views_source": "account_analytics"
+            ]
+            if let r = a.engagementRate { t["engagement_rate"] = r }
+            totals7d = t
+        } else if viewsReliable(week) {
+            totals7d = ["posts": week.count, "impressions": week.reduce(0) { $0 + $1.impressions }, "likes": week.reduce(0) { $0 + $1.likes },
+                        "replies": week.reduce(0) { $0 + $1.replies }, "reposts": week.reduce(0) { $0 + $1.reposts }]
+        } else {
+            totals7d = ["posts": week.count, "likes": week.reduce(0) { $0 + $1.likes },
+                        "replies": week.reduce(0) { $0 + $1.replies }, "reposts": week.reduce(0) { $0 + $1.reposts },
+                        "views_status": "unavailable"]
+        }
         var doc: [String: Any] = [
-            "generated": iso.string(from: now), "source": "Hmunmawi Safari read of your own X page",
+            "generated": iso.string(from: now), "source": read.analytics != nil ? "Hmunmawi Safari read (account_analytics + own X page)" : "Hmunmawi Safari read of your own X page",
             "posts": week.map { p in
                 var row: [String: Any] = ["type": p.type, "text": p.text, "url": p.url, "created_at": p.created_at, "impressions": p.impressions,
                                           "likes": p.likes, "replies": p.replies, "reposts": p.reposts, "quotes": p.quotes, "bookmarks": p.bookmarks]
@@ -309,15 +461,14 @@ public enum XNative {
                 if let article = p.article { row["article"] = article }
                 return row
             },
-            "totals_7d": ["posts": week.count, "impressions": week.reduce(0) { $0 + $1.impressions }, "likes": week.reduce(0) { $0 + $1.likes },
-                          "replies": week.reduce(0) { $0 + $1.replies }, "reposts": week.reduce(0) { $0 + $1.reposts }],
+            "totals_7d": totals7d,
         ]
         var account: [String: Any] = ["username": handle]
-        if let f = read.followers { account["followers"] = f }
+        if let f = effectiveFollowers { account["followers"] = f }
         if let f = read.following { account["following"] = f }
         doc["account"] = account
         doc["glance"] = glance(read: read, now: now)
-        if let f = read.followers, let e = earlier, let was = history[e] { doc["followers_delta_1d"] = f - was }
+        if let f = effectiveFollowers, let e = earlier, let was = history[e] { doc["followers_delta_1d"] = f - was }
         return doc
     }
 

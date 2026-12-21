@@ -257,3 +257,92 @@ import Testing
         #expect(XUnfollow.snapshot(fromFollowing: "not json") == nil)
     }
 }
+
+@Suite struct XAccountAnalyticsAndSafetyTests {
+    static let now = try! Date("2026-12-21T11:00:00Z", strategy: .iso8601)
+    static let sampleText = """
+    Account overview
+    Verified
+    7D
+    Impressions
+    10.3K
+    1
+    0
+    .
+    3
+    K
+    ↑
+    126%
+    Engagement rate
+    0.7%
+    0
+    .
+    7
+    %
+    Engagements
+    75
+    7
+    5
+    Replies
+    10
+    1
+    0
+    Likes
+    44
+    4
+    4
+    Reposts
+    1
+    1
+    Bookmarks
+    2
+    2
+    Followers
+    Verified followers
+    101
+    / 177
+    """
+
+    @Test func parsesAccountAnalyticsSummary() throws {
+        let s = try #require(XNative.parseAnalyticsText(Self.sampleText))
+        #expect(s.impressions == 10300)
+        #expect(s.engagements == 75)
+        #expect(s.engagementRate == 0.007)
+        #expect(s.replies == 10 && s.likes == 44 && s.reposts == 1 && s.bookmarks == 2)
+        #expect(s.followers == 177)
+        #expect(XNative.parseAnalyticsText("Upgrade to Premium") == nil)
+    }
+
+    @Test func mergeKeepsPositiveViewsOverZero() {
+        let prev = [XNative.Post(type: "post", text: "keep", url: "https://x.com/e/status/1", created_at: "2026-12-20T08:00:00Z",
+                                 impressions: 120, likes: 2, replies: 0, reposts: 0, quotes: 0, bookmarks: 0)]
+        let fresh = [XNative.Post(type: "post", text: "", url: "https://x.com/e/status/1", created_at: "2026-12-20T08:00:00Z",
+                                  impressions: 0, likes: 3, replies: 0, reposts: 0, quotes: 0, bookmarks: 0)]
+        let out = XNative.merge(fresh: fresh, previous: prev, now: Self.now)
+        #expect(out.first?.impressions == 120)
+        #expect(out.first?.likes == 3)
+        #expect(out.first?.text == "keep")
+    }
+
+    @Test func viewsReliableAndFileBehavior() throws {
+        let broken = [
+            XNative.Post(type: "post", text: "a", url: "https://x.com/e/status/1", created_at: "2026-12-20T08:00:00Z",
+                         impressions: 0, likes: 2, replies: 0, reposts: 0, quotes: 0, bookmarks: 0),
+            XNative.Post(type: "post", text: "b", url: "https://x.com/e/status/2", created_at: "2026-12-20T09:00:00Z",
+                         impressions: 0, likes: 1, replies: 1, reposts: 0, quotes: 0, bookmarks: 0),
+        ]
+        #expect(!XNative.viewsReliable(broken))
+        var h: [String: Int] = [:]
+        let docBroken = XNative.file(handle: "e", read: .init(followers: 177, following: 500, posts: broken), now: Self.now, today: "2026-12-21", history: &h)
+        let tb = try #require(docBroken["totals_7d"] as? [String: Any])
+        #expect(tb["impressions"] == nil && (tb["views_status"] as? String) == "unavailable")
+        let gb = try #require(docBroken["glance"] as? [String: Any])
+        #expect((gb["taking_off_reason"] as? String)?.contains("Views weren't readable") == true)
+
+        let an = try #require(XNative.parseAnalyticsText(Self.sampleText))
+        let docAn = XNative.file(handle: "e", read: .init(followers: nil, following: 500, posts: broken, analytics: an), now: Self.now, today: "2026-12-21", history: &h)
+        let ta = try #require(docAn["totals_7d"] as? [String: Any])
+        #expect((ta["impressions"] as? Int) == 10300 && (ta["views_source"] as? String) == "account_analytics")
+        #expect(((docAn["account"] as? [String: Any])?["followers"] as? Int) == 177)
+    }
+}

@@ -2,6 +2,20 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.11 (build 226), 21 Dec 2026
+
+**In plain English**
+
+- **Reliable X impressions.** X removed view counts from the profile timeline DOM in December 2026. The Safari X reader now reads official 7-day totals from Account Analytics (`x.com/i/account_analytics`) and falls back safely without ever overwriting real view counts or showing impossible >100% engagement rates.
+
+**Fixed**
+
+- `XNative.analyticsJS` and `parseAnalyticsText(_:)` read X's semantic Account Overview summary (starting after `Impressions` so chart legends above it never shadow `Likes` or `Replies`).
+- `XNative.scanFunction` adds URL-anchored `/analytics` and per-button `aria-label` fallbacks alongside `[role=group][aria-label]`.
+- `XNative.merge(fresh:previous:now:)` preserves positive `impressions` and non-empty `text` across reads.
+- `XNative.viewsReliable(_:)` suppresses broken `0`-view fallbacks in `totals_7d` (`views_status: "unavailable"`) and `glance()`.
+- `XSafariReader.readIfDue(force:)` also fetches `x.com/i/account_analytics` when available (non-fatal on Free X accounts).
+
 ## 1.9.10 (build 225), 21 Dec 2026
 
 **In plain English**
