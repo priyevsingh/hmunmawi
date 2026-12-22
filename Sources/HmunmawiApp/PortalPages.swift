@@ -921,7 +921,7 @@ struct MoneySummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if let lifetime = model.snapshots("money.lifetime_inr").first?.payload, (lifetime[path: "gross"]?.number ?? 1) > 0 {
-                LifetimeSplit(lifetime: lifetime)
+                LifetimeSplit(model: model, lifetime: lifetime)
             }
             ProgramsCard(model: model)
             if MonthBars.months(model).isEmpty {

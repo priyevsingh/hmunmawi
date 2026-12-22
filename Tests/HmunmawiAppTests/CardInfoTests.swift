@@ -5,6 +5,14 @@ import Testing
 @testable import HmunmawiApp
 
 @Suite struct CardInfoTests {
+    @Test func monthBarsSayWhereTheyComeFrom() {
+        let feed = MonthBars.Month(label: "Oct 2026", short: "Oct", byApp: [("A", 1)], fromFeed: true)
+        let apple = MonthBars.Month(label: "Oct 2026", short: "Oct", byApp: [("A", 1)])
+        let daily = MonthBars.Month(label: "Dec 2026", short: "Dec", byApp: [("A", 1)], estimate: true)
+        #expect(MonthBars.barsNote([feed, daily]).contains("earnings feed") && MonthBars.barsNote([feed, daily]).contains("Paler"))
+        #expect(MonthBars.barsNote([apple]).contains("Apple's monthly reports") && !MonthBars.barsNote([apple]).contains("Paler"))
+    }
+
     /// Cards that show no measured number, or already print the period and the source beside their title.
     private static let withoutInfo: Set<String> = [
         "AI job pause", "Needs you", "Next steps", "Your projects", "Get set up", "Leftover Safari tabs", "Expiry watchdog", "Who runs what",

@@ -8,6 +8,7 @@ import SwiftUI
 
 /// Lifetime: one bar split into what you keep and Apple's share, with what customers paid in total.
 struct LifetimeSplit: View {
+    let model: AppModel
     let lifetime: JSONValue
     @Environment(\.sceneActive) private var sceneActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,7 +22,7 @@ struct LifetimeSplit: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 CardHeader(symbol: "chart.bar.xaxis", title: "Where the money went", tint: Brand.Category.money, caption: rangeText,
-                           info: "What customers paid, split into your share and what Apple kept (commission and taxes).\nPeriod: \(rangeText)\nSource: your lifetime earnings feed")
+                           info: CardInfo.facts(model, "What customers paid, split into your share and what Apple kept (commission and taxes).", ["money.lifetime_inr"], period: rangeText))
             }
             GeometryReader { g in
                 HStack(spacing: 3) {
@@ -87,6 +88,8 @@ struct MonthBars: View {
         var estimate = false
         /// Built from daily reports that are not all read yet (older days still loading, or an amount left out): never a complete month.
         var partial = false
+        /// The figure your own earnings feed gave (not Apple's monthly report).
+        var fromFeed = false
         var total: Double { byApp.map(\.1).reduce(0, +) }
     }
 
@@ -101,7 +104,7 @@ struct MonthBars: View {
         let pendingLabels = Self.pending(model, after: reported.last?.label)
         // Past 12 bars the same month name comes round again, so each bar then carries its year ("Oct ’25").
         let withYear = reported.count + pendingLabels.count > 12
-        let months = reported.map { Month(label: $0.label, short: Self.shortName($0.label, withYear: withYear), byApp: $0.byApp, estimate: $0.estimate, partial: $0.partial) }
+        let months = reported.map { Month(label: $0.label, short: Self.shortName($0.label, withYear: withYear), byApp: $0.byApp, estimate: $0.estimate, partial: $0.partial, fromFeed: $0.fromFeed) }
         let pending = pendingLabels.map { Self.shortName($0, withYear: withYear) }
         let apps = Self.apps(months)
         let usd: (Double) -> String = { Money.shared.format($0, from: "USD", decimals: 0) }
@@ -110,7 +113,7 @@ struct MonthBars: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 CardHeader(symbol: "calendar", title: "Earned by month", tint: Brand.Category.money,
-                           info: CardInfo.facts(model, "What your apps earned after Apple's cut, per month. Paler bars are estimates from daily sales until Apple's monthly report is out.",
+                           info: CardInfo.facts(model, "What your apps earned after Apple's cut, per month." + Self.barsNote(reported),
                                                 ["earnings.months", "finance.month", "revenue.daily"],
                                                 period: "\(months.first?.label ?? "") to \(months.last?.label ?? "")"))
                 Text(pick.map { "\($0.label) · \(usd($0.total))" } ?? "\(usd(total)) estimated, \(months.first?.short ?? "") – \(months.last?.short ?? "")")
@@ -192,6 +195,12 @@ struct MonthBars: View {
         withAnimation(.spring(response: 0.8, dampingFraction: 0.82).delay(0.25)) { grow = 1 }
     }
 
+    /// What the bars are made of, from the months really drawn.
+    static func barsNote(_ months: [Month]) -> String {
+        (months.contains(where: \.fromFeed) ? " Full-colour bars are your earnings feed's figures; Apple's exact amounts are in Payday & profit." : " Full-colour bars are Apple's monthly reports.")
+            + (months.contains(where: \.estimate) ? " Paler bars are estimates from daily sales." : "")
+    }
+
     /// The first day of a month label ("Oct 2026" or "October 2026").
     static func monthStart(_ label: String) -> Date? {
         monthParse.date(from: label) ?? monthParseLong.date(from: label)
@@ -210,7 +219,7 @@ struct MonthBars: View {
             guard let label = m[path: "label"]?.string else { return nil }
             var byApp: [(String, Double)] = []
             if case .object(let o)? = m[path: "by_app"] { byApp = o.compactMap { k, v in v.number.map { (k, $0) } }.sorted { $0.0 < $1.0 } }
-            return Month(label: label, short: String(label.prefix(3)), byApp: byApp)
+            return Month(label: label, short: String(label.prefix(3)), byApp: byApp, fromFeed: true)
         }
         // After the last month a feed gave (or from the start when there's no feed): Apple's own monthly finance
         // reports, read by the App Store Connect connection, and for the month that isn't reported yet (usually the
@@ -288,7 +297,7 @@ struct MonthBars: View {
 struct NextPayment: View {
     let model: AppModel
 
-    struct Row { let label: String; let usd: Double; let state: String; let bankINR: Double?; let due: Date? }
+    struct Row { let label: String; let usd: Double; let state: String; let bankINR: Double?; let due: Date?; var basis = "from daily sales" }
 
     /// Apple's fiscal months are close to calendar months; payment comes within 45 days after a month ends.
     static func rows(_ model: AppModel, now: Date = .now) -> [Row] {
@@ -304,7 +313,8 @@ struct NextPayment: View {
             let due = cal.date(byAdding: .day, value: 33, to: fiscal.end)
             let limit = cal.date(byAdding: .day, value: 45, to: fiscal.end) ?? fiscalEnd
             let state = paid != nil ? "paid" : fiscalEnd > now ? "so far" : limit < now ? "should have arrived" : "due"
-            return Row(label: m.label, usd: m.total, state: state, bankINR: paid, due: due)
+            return Row(label: m.label, usd: m.total, state: state, bankINR: paid, due: due,
+                       basis: m.fromFeed ? "from your earnings feed" : m.estimate ? "from daily sales" : "from Apple's monthly report")
         }
     }
 
@@ -319,12 +329,12 @@ struct NextPayment: View {
         let next = Self.nextUnpaid(rows)
         VStack(alignment: .leading, spacing: 10) {
             CardHeader(symbol: "building.columns.fill", title: "Next payment", tint: Brand.Category.money,
-                       info: CardInfo.facts(model, "The next bank payment from Apple: one fiscal month's earnings, expected 33 days after that month ends.",
+                       info: CardInfo.facts(model, "The next bank payment from Apple: one fiscal month's earnings, expected 33 days after that month ends. A paid month shows what your bank received; the others are what is expected.",
                                             ["earnings.months", "finance.month", "revenue.daily"], period: next.map { "sales of \($0.label)" }))
             if let next, let due = next.due {
                 Text("≈ " + due.formatted(.dateTime.day().month(.abbreviated)))
                     .font(.system(size: 30, weight: .bold)).foregroundStyle(Brand.Category.money.gradient)
-                Text("For \(next.label) sales · about \(Money.shared.format(next.usd, from: "USD", decimals: 0)) from daily sales (Payday & profit shows Apple's exact report)")
+                Text("For \(next.label) sales · about \(Money.shared.format(next.usd, from: "USD", decimals: 0)) \(next.basis) (Payday & profit shows Apple's exact report)")
                     .font(.callout.weight(.medium))
                 if next.state == "should have arrived" {
                     Label("Later than Apple's usual 45 days; check App Store Connect → Payments", systemImage: "clock.badge.exclamationmark.fill")

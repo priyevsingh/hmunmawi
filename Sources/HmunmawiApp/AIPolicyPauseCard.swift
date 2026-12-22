@@ -51,6 +51,7 @@ struct AIPolicyPauseCard: View {
 
     private var activeCreditLeftUSD: Double {
         Credits.shared.current
+            .filter { Credits.shared.known($0) != nil }   // an amount nobody measured is not "left"
             .map { max(0, $0.amountUSD - Credits.shared.used($0)) }
             .filter { $0 > 0.01 }
             .reduce(0, +)

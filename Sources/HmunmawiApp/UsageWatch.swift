@@ -427,10 +427,11 @@ struct UsageCard: View {
                         let left = max(0, c.amountUSD - Credits.shared.used(c))
                         return Credits.shared.percent(c) >= 80 && !Credits.isExhaustedGrant(c, left: left)
                     }.map(\.id)
+                let unread = Credits.shared.current.filter { Credits.shared.known($0) == nil }.count
+                    + watch.readings.filter { r in r.resets.map { $0 < .now.addingTimeInterval(-30 * 60) && $0 > .now.addingTimeInterval(-36 * 3600) } ?? false }.count
                 HStack(spacing: 8) {
                     CardHeader(symbol: "gauge.with.dots.needle.67percent", title: "AI & subscriptions", tint: Brand.Category.users,
-                               caption: (hot.isEmpty ? Quips.pick(["Plenty of fuel in every tank.", "All meters chilling below 80%."])
-                                   : "\(hot.count) running hot") + (watch.lastRefresh.map { " · checked \(Ago.text($0))" } ?? ""))
+                               caption: Credits.summary(hot: hot.count, unread: unread) + (watch.lastRefresh.map { " · checked \(Ago.text($0))" } ?? ""))
                     Button {
                         Task {
                             await watch.refresh(force: true)
@@ -636,6 +637,18 @@ final class Credits {
         var r = c; r.start = p.start; r.end = p.end; r.spentUSD = nil; r.next = nil   // the typed figure and arrival date were the old period's
         return r
     }
+    /// Where the used figure comes from, or what is missing when there is none.
+    static func usedSource(live: Bool, typed: Bool, hasKey: Bool) -> String {
+        if live { return "used from Anthropic API" }
+        if typed { return "used: as you typed it" }
+        return hasKey ? "used: waiting for Anthropic's cost report" : "used: not known; add an Anthropic admin key under Payday & profit → Your costs to read it"
+    }
+    /// The card's line on the right: how many meters are hot, and never "plenty" while some could not be read.
+    static func summary(hot: Int, unread: Int) -> String {
+        let missing = unread == 0 ? "" : "\(unread) not read"
+        if hot > 0 { return "\(hot) running hot" + (missing.isEmpty ? "" : ", " + missing) }
+        return missing.isEmpty ? Quips.pick(["Plenty of fuel in every tank.", "All meters chilling below 80%."]) : "The rest is below 80%, " + missing
+    }
     /// "next $40 arrives 11 Nov · this one expires 13 Nov" (or "next $40 expected ≈ 13 Nov" when no arrival date is known).
     static func nextLine(_ c: Credit, now: Date = .now) -> String? {
         let day = { (d: Date) in d.formatted(.dateTime.day().month(.abbreviated)) }
@@ -784,7 +797,9 @@ final class Credits {
         return page == nil ? rows : nil
     }
 
-    func used(_ c: Credit) -> Double { live[c.id] ?? c.spentUSD ?? 0 }
+    /// What is known to be used; nil when nothing was read and nothing typed (a new period starts that way). Never a 0 nobody measured.
+    func known(_ c: Credit) -> Double? { live[c.id] ?? c.spentUSD }
+    func used(_ c: Credit) -> Double { known(c) ?? 0 }
     /// Share of a credit used, 0–100.
     func percent(_ c: Credit) -> Double { c.amountUSD > 0 ? min(used(c), c.amountUSD) / c.amountUSD * 100 : 0 }
 }
@@ -812,7 +827,9 @@ struct CreditRows: View {
             HStack(spacing: 12) {
                 ServiceIcon(service: "Claude")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(c.name) · \(String(format: "$%.2f", row.left)) left of $\(Int(c.amountUSD).formatted())"
+                    let known = credits.known(c) != nil
+                    Text((known ? "\(c.name) · \(String(format: "$%.2f", row.left)) left of $\(Int(c.amountUSD).formatted())"
+                                : "\(c.name) · $\(Int(c.amountUSD).formatted())")
                          + (c.workspaces.map { " · \($0.joined(separator: ", ")) workspace" } ?? ""))
                     if over >= 0.01 {
                         Text("\(String(format: "$%.2f", over)) spent beyond this credit. " + (Costs.paysForAPI
@@ -822,7 +839,7 @@ struct CreditRows: View {
                     }
                     Text([row.left <= 0.005 ? Quips.pick(["All spent. Every cent did its job.", "Tank empty. Well used."]) : nil,
                           c.monthly ? Credits.nextLine(c) : nil,
-                          credits.live[c.id] != nil ? "used from Anthropic API" : "used: as you typed it"].compactMap { $0 }.joined(separator: " · "))
+                          Credits.usedSource(live: credits.live[c.id] != nil, typed: c.spentUSD != nil, hasKey: credits.hasAdminKey == true)].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
                     if let allocs = c.allocations, !allocs.isEmpty {
                         let appUsed = AISettings.shared.usdThisMonth
@@ -830,16 +847,20 @@ struct CreditRows: View {
                         let rest = max(0, row.raw - (allocs.contains { $0.source == "app" } ? appUsed : 0))
                         ForEach(allocs, id: \.self) { a in
                             let used: String = a.source == "app" ? String(format: "$%.2f used", appUsed)
-                                : (others.count == 1 ? String(format: "$%.2f used", rest) : "shares the rest")
+                                : (others.count != 1 ? "shares the rest" : credits.known(c) == nil ? "use not known" : String(format: "$%.2f used", rest))
                             Text("↳ \(a.name): \(used) · up to $\(Int(a.capUSD)) a month" + (a.note.map { " · \($0)" } ?? ""))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
                 Spacer()
-                ProgressView(value: row.pct, total: 100).tint(MeterTint.of(row.pct)).frame(width: 140)
-                Text("\(Int(row.pct.rounded()))%").font(.callout.bold().monospacedDigit()).foregroundStyle(Kit.vibrant(MeterTint.of(row.pct)))
-                    .frame(width: 46, alignment: .trailing)
+                if credits.known(c) != nil {
+                    ProgressView(value: row.pct, total: 100).tint(MeterTint.of(row.pct)).frame(width: 140)
+                    Text("\(Int(row.pct.rounded()))%").font(.callout.bold().monospacedDigit()).foregroundStyle(Kit.vibrant(MeterTint.of(row.pct)))
+                        .frame(width: 46, alignment: .trailing)
+                } else {
+                    Text("Not read").font(.callout).foregroundStyle(.secondary)
+                }
             }
         }
         if !finished.isEmpty {

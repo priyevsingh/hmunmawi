@@ -23,6 +23,13 @@ import Testing
     @Test func exhaustedNonMonthlyGrantIsRetiredWhileMonthlyStaysTracked() {
         let grant = Credits.Credit(name: "Startup credit", amountUSD: 1000, start: .now, monthly: false)
         let monthly = Credits.Credit(name: "Team monthly credit", amountUSD: 40, start: .now, monthly: true)
+        // A new period nobody has read is "not known", never $0.00 used.
+        let old = Credits.Credit(name: "Test credit", amountUSD: 40, start: .now.addingTimeInterval(-50 * 86_400), end: .now.addingTimeInterval(-20 * 86_400), monthly: true, spentUSD: 12)
+        #expect(Credits.shared.known(old) == 12)
+        #expect(Credits.shared.known(Credits.current(old)) == nil)
+        #expect(Credits.usedSource(live: false, typed: false, hasKey: false).contains("not known"))
+        #expect(Credits.summary(hot: 0, unread: 2).hasSuffix("2 not read"))
+        #expect(Credits.summary(hot: 1, unread: 0) == "1 running hot")
         #expect(Credits.isExhaustedGrant(grant, left: 0))
         #expect(!Credits.isExhaustedGrant(grant, left: 10))
         #expect(!Credits.isExhaustedGrant(monthly, left: 0))

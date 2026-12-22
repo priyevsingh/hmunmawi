@@ -489,6 +489,9 @@ private struct MoneyStory: View {
             converted != nil ? Money.shared.ratesAgeNote.map { "Converted with \($0)." } : nil,
             { let m = MRRSummary.footer(model.mrr, notes: mrrNotes).trimmingCharacters(in: .whitespaces); return m.isEmpty ? nil : m }()
         ].compactMap { $0 }
+        let moneyInfo = CardInfo.facts(model, extraDetails.joined(separator: "\n"),
+                                       ["revenue.daily", "money.portal"] + (won.liveApplied ? Array(MenuBarFacts.saleKinds) : []),
+                                       period: windowPhrase.hasPrefix("in the ") ? String(windowPhrase.dropFirst(7)) : windowPhrase)
         StoryColumn(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money,
                     sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true))\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
                                          : StoryWords.payingSubscribers(Int(safe: subs), reportDay: subsDay),
@@ -499,8 +502,8 @@ private struct MoneyStory: View {
                                         deltaLabel: windowName) : nil,
                     trend: facts.subscribers, trendLabel: StoryWords.spanLabel("Paying subscribers", facts.subscribers.map(\.0)),
                     footer: coreFooter,
-                    info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil ? extraDetails.joined(separator: " ") : nil) {
-            CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money, info: extraDetails.joined(separator: " "))
+                    info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil ? moneyInfo : nil) {
+            CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money, info: moneyInfo)
             MoneySummary(model: model)
             PurchasesCard(model: model)
             CustomSections(model: model, page: "revenue")
