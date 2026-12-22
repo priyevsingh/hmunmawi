@@ -76,6 +76,9 @@ def blur_box(im: Image.Image, box: tuple[int, int, int, int], radius: int = RADI
 # Sticky Apps header ("12 reviews waiting for your reply") — number only.
 REVIEWS_12 = (258, 340, 298, 372)
 
+# Apps sticky header: the card listing unreleased apps (icons, names, status).
+UNRELEASED_ROWS = (198, 448, 2611, 601)
+
 SPECS: dict[str, dict] = {
     # README: menu-bar panel (wide menubar crop, ticker trimmed).
     "menubar-popover": {
@@ -196,6 +199,7 @@ SPECS: dict[str, dict] = {
         "src": "guide-raw/today-whatsnew.png",
         "dest": "docs/images/guide/today-whatsnew.png",
         "boxes": [
+            (1855, 1674, 2590, 1742),  # status of unreleased apps
             (760, 975, 1080, 1045),    # sale €2.99 / ₹301
             (195, 1230, 275, 1280),    # 17
             (200, 1288, 600, 1390),    # ₹4,006
@@ -239,6 +243,9 @@ SPECS: dict[str, dict] = {
         "src": "guide-raw/apps-release.png",
         "dest": "docs/images/guide/apps-release.png",
         "boxes": [
+            UNRELEASED_ROWS,
+            (512, 1326, 640, 1364),     # downloads a day, before/after
+            (512, 1406, 640, 1444),     # downloads a day, before/after
             REVIEWS_12,                # 12 reviews (sticky)
             (2472, 698, 2615, 742),    # star + 4.5
             (2490, 738, 2528, 770),    # 38 (leave "ratings")
@@ -259,6 +266,9 @@ SPECS: dict[str, dict] = {
         "src": "guide-raw/apps-quality.png",
         "dest": "docs/images/guide/apps-quality.png",
         "boxes": [
+            UNRELEASED_ROWS,
+            (512, 840, 640, 878),       # downloads a day, before/after
+            (512, 920, 640, 958),       # downloads a day, before/after
             REVIEWS_12,
             (825, 845, 1160, 890),     # proceeds 1
             (825, 915, 1160, 965),     # proceeds 2
@@ -271,6 +281,7 @@ SPECS: dict[str, dict] = {
         "src": "guide-raw/apps-growth.png",
         "dest": "docs/images/guide/apps-growth.png",
         "boxes": [
+            UNRELEASED_ROWS,
             REVIEWS_12,
             (380, 1472, 430, 1502),    # 21 product-page visitors
             (725, 1472, 760, 1502),    # 6 App Store taps
@@ -287,6 +298,7 @@ SPECS: dict[str, dict] = {
         "src": "guide-raw/apps-paying.png",
         "dest": "docs/images/guide/apps-paying.png",
         "boxes": [
+            UNRELEASED_ROWS,
             REVIEWS_12,
             (222, 652, 250, 688),      # 9 weekly
             (370, 652, 400, 688),      # 3 yearly
@@ -322,6 +334,7 @@ SPECS: dict[str, dict] = {
         "src": "guide-raw/apps-discovery.png",
         "dest": "docs/images/guide/apps-discovery.png",
         "boxes": [
+            UNRELEASED_ROWS,
             REVIEWS_12,
             (150, 630, 2000, 710),     # leftover weekly counts from previous section
             (200, 888, 530, 970),      # 17,418
