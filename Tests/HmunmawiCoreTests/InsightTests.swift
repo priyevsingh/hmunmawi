@@ -42,6 +42,14 @@ import Testing
         #expect(InsightEngine.newLevel(m)?.lane == .win)
     }
 
+    /// A figure that is already a 7-day total is told as that total, never as an average of totals or as "today".
+    @Test func rollingTotalTitleStatesTheTotal() throws {
+        let m = metric(Array(repeating: 4809.0, count: 10) + [2790, 2780, 2775, 2770, 2765, 2760, 2760, 2760, 2760, 2760],
+                       name: "Seen on Google, 7 days")
+        let title = try #require(InsightEngine.newLevel(m)?.title)
+        #expect(title == "App: Seen on Google down: 2,760 in the latest 7 days, down from about 4,809 before", "title was: \(title)")
+    }
+
     /// A settled level names the average and the latest figure, e.g. "averaging about 155, 162 today".
     @Test func newLevelTitleNamesTheAverageAndLatest() throws {
         let prior = Array(repeating: 130.0, count: 10)
@@ -139,9 +147,9 @@ import Testing
         #expect(m.period == "1–7 Nov")
         let f = try #require(InsightEngine.unusual(m))
         #expect(f.title.contains("dropped to 2,039 for 1–7 Nov, from a usual") && !f.title.contains("since"))
-        // Without a period the old wording stays.
+        // Without a period the total is told with its number of days, not as a reading "today".
         var plain = m; plain.period = nil
-        #expect(InsightEngine.unusual(plain)?.title.contains("since") == true)
+        #expect(InsightEngine.unusual(plain)?.title.contains("2,039 in the latest 7 days") == true)
     }
 
     /// A running total that dips once (a refund, a corrected report) used to be read as a daily figure: "37 a day".

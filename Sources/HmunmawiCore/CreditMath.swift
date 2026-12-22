@@ -39,7 +39,7 @@ public enum CreditMath {
         public struct Covered: Sendable, Equatable { public let name: String; public let usd: Double }
     }
 
-    static let utc: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    public static let utc: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
     public static func utcDay(_ d: Date) -> Date { utc.startOfDay(for: d) }
 
     /// A monthly credit whose period has ended is the next period's credit (same amount, dates moved on a month at

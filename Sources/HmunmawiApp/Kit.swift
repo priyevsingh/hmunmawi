@@ -162,7 +162,7 @@ extension Kit {
     private static func glowRange(_ words: [String], from start: Int, tint: Color) -> Text {
         var end = words.count
         // Starting at a number: glow just the figure and its noun ("40 people", "14 of 14"), not the whole line.
-        let stops: Set<String> = ["used", "have", "has", "are", "is", "was", "were", "need", "needs", "ran", "from", "in", "on", "to"]
+        let stops: Set<String> = ["used", "have", "has", "are", "is", "was", "were", "need", "needs", "ran", "from", "for", "in", "on", "to"]
         if words[start].first?.isNumber == true || words[start].hasPrefix("+") || words[start].hasPrefix("$") {
             var i = start + 1
             func isNum(_ w: String) -> Bool { w.first?.isNumber == true }

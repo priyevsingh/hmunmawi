@@ -2,7 +2,7 @@
 
 This is the single canonical list of capabilities. The README, the guide, the add-on guide, release notes and the
 GitHub description all point here. When a capability is added, changed or removed in the code, change it here first
-and keep everything else in step (see [the docs rule](../AGENTS.md#docs-rule-keep-the-capability-list-in-sync)).
+and keep everything else in step (see [the docs rule](agents/RULES.md#docs-rule-keep-the-capability-list-in-sync)).
 
 Hmunmawi tracks, plans, queues and reminds. It never posts to YouTube, Instagram, Reddit, Discord or X for you, and
 anything that changes something waits for your OK. Every row can be fed by your own scripts, kept in a private
