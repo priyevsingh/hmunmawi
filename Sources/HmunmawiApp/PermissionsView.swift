@@ -25,7 +25,7 @@ final class Permissions {
     var notifications: State = .notAsked
     var fullDiskAccess = false
     /// Set when this launch is signed differently from the last one: which permissions to switch on again.
-    var identityChangeNote: String? = UserDefaults.standard.string(forKey: "HMSigningChangeNote")
+    var identityChangeNote: String? = UserDefaults.standard.string(forKey: "HMSigningChangeNote").map(SigningIdentity.tidy)
     var accessibilityTrusted = false
     /// Live catalogue used by Settings, setup, health, the menu bar and job pre-flight.
     var snapshot = MacPermissionSnapshot.empty

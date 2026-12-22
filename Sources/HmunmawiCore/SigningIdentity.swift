@@ -33,10 +33,16 @@ public enum SigningIdentity {
         "System Settings → Privacy & Security → Automation → Hmunmawi (Messages, Safari, Calendar)",
     ]
 
+    /// Certificate names often end with the team id already: "Name (TEAM) (TEAM)" reads as "Name (TEAM)". For display and
+    /// comparing only; the saved text keeps its form, so an update never looks like a new signature.
+    public static func tidy(_ s: String) -> String {
+        s.replacingOccurrences(of: #"(\([A-Z0-9]{10}\)) \1"#, with: "$1", options: .regularExpression)
+    }
+
     /// What to tell the person when the signature differs from the last launch; nil when it is the same or first run.
     public static func changeNote(previous: String?, current: String?) -> String? {
-        guard let previous, !previous.isEmpty, let current, !current.isEmpty, previous != current else { return nil }
-        return "Hmunmawi is now signed as \(current) (before: \(previous)). Saved keys carry over by themselves, but macOS asks again for each privacy permission. Switch these on again if a connection or routine says it can't reach something:\n"
+        guard let previous, !previous.isEmpty, let current, !current.isEmpty, tidy(previous) != tidy(current) else { return nil }
+        return "Hmunmawi is now signed as \(tidy(current)) (before: \(tidy(previous))). Saved keys carry over by themselves, but macOS asks again for each privacy permission. Switch these on again if a connection or routine says it can't reach something:\n"
             + regrantList.map { "• " + $0 }.joined(separator: "\n")
     }
 }

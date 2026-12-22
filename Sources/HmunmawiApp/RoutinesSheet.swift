@@ -41,6 +41,8 @@ enum MyRoutines {
 
     private struct File: Codable { var source = MyRoutines.source; var who = "bot"; var jobs: [MyRoutine] = [] }
 
+    static func title(id: String) -> String? { read().first { $0.id == id }?.title }
+
     static func read() -> [MyRoutine] {
         guard let d = try? Data(contentsOf: url), d.count < 512_000,
               let f = try? JSONDecoder().decode(File.self, from: d) else { return [] }

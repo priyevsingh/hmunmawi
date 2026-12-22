@@ -20,7 +20,9 @@ struct PurchasesCard: View {
         let days = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: Date(timeIntervalSince1970: Double($0.occurredAt) / 1000)) }
             .sorted { $0.key > $1.key }
         VStack(alignment: .leading, spacing: 14) {
-            CardHeader(symbol: "bag.fill", title: model.isDemo ? "Purchases · sample" : "Purchases", tint: Brand.Category.money)
+            CardHeader(symbol: "bag.fill", title: model.isDemo ? "Purchases · sample" : "Purchases", tint: Brand.Category.money,
+                       info: CardFacts("Each sale, renewal, refund and review as it happens. An amount is what the customer paid, before Apple's cut and tax, so your share is smaller; ≈ is that amount at the latest exchange rate. It counts in your net proceeds once Apple's report has it, or earlier when the live estimate knows what Apple pays for that product.",
+                                       events: rows, period: rows.isEmpty ? nil : "the newest \(rows.count) entries").text())
             ForEach(days, id: \.key) { day, list in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInYesterday(day) ? "Yesterday" : day.dayText)

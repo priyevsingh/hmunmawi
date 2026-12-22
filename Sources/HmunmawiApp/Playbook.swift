@@ -275,6 +275,18 @@ final class PlaybookStore {
         var higherIsBetter: Bool
         var result: String?        // "worked" / "no change" once measured
         var after: Double?
+
+        /// "“query”: clicks went 0 → 3 in 14 days". The advice's own title holds the old figures, so clicks advice names only
+        /// the page or search and shows before and after.
+        var outcome: String {
+            let better = result == "worked"
+            if kind == .pageTitle || kind == .searchGap, let b = baseline, let a = after {
+                let what = title.components(separatedBy: ": seen ").first ?? title
+                return b == a ? "\(what): clicks stayed at \(Int(b)) after 14 days"
+                    : "\(what): clicks went \(Int(b)) → \(Int(a)) after 14 days" + (better ? "" : ", no clear change")
+            }
+            return "\(title): \(better ? "better" : "no clear change") after 14 days"
+        }
     }
 
     private(set) var marks: [String: Mark] = [:]
@@ -369,7 +381,7 @@ struct NextSteps: View {
                     Divider()
                     Text("What earlier advice did").font(.callout).foregroundStyle(.secondary)
                     ForEach(Array(results), id: \.0) { _, m in
-                        Label("\(m.title): \(m.result == "worked" ? "it worked" : "no clear change") after 14 days",
+                        Label(m.outcome,
                               systemImage: m.result == "worked" ? "checkmark.seal.fill" : "minus.circle")
                             .font(.callout).foregroundStyle(m.result == "worked" ? Brand.good : Brand.secondaryText)
                     }

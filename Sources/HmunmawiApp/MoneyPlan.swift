@@ -195,7 +195,9 @@ struct MoneyPlanCard: View {
         KitCard {
             HStack {
                 CardHeader(symbol: "banknote.fill", title: "Payday & profit", tint: Brand.Category.money,
-                           caption: official != nil ? "Apple's finance report + forecasts" : "Forecasts from Apple's daily sales reports")
+                           caption: official != nil ? "Apple's finance report + forecasts" : "Forecasts from Apple's daily sales reports",
+                           info: CardInfo.facts(model, "Next Apple payday is Apple's own finance report for its last finished month, at today's exchange rate, so it moves a little every day and can differ from what your bank received. This month is a forecast from sales so far. Really yours is that forecast minus your costs, before tax.",
+                                                ["finance.month", "revenue.daily"], period: "Apple's fiscal months, not calendar months"))
                 Button { exporting = true } label: { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
                     .help("Export for accountant: Apple's payouts by fiscal month in \(money.target) (CSV)")
                 Button { editing = true } label: { Image(systemName: "slider.horizontal.3") }.buttonStyle(.borderless).help("Your costs")
@@ -635,6 +637,13 @@ private struct CostsEditor: View {
 
     // MARK: Anthropic
 
+    private func saveAdminKey(_ raw: String) {
+        let k = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard k.hasPrefix("sk-ant-admin") else { keyNote = "That isn't an Admin key: those start with sk-ant-admin."; return }
+        do { try KeychainSecretStore().setSecret(k, plugin: "usage", name: "anthropic-admin")
+             adminKey = ""; keyNote = "Saved. It's read within 30 minutes." } catch { keyNote = "Couldn't save: \(error)" }
+    }
+
     private var anthropicSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Claude API (Anthropic)").font(.headline)
@@ -642,9 +651,9 @@ private struct CostsEditor: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 SecureField("sk-ant-admin…", text: $adminKey).input(.secret, $adminKey)
+                FindKeyButton(addOn: "usage", field: "anthropic-admin", label: "Anthropic admin key", fill: saveAdminKey)
                 Button("Save key") {
-                    do { try KeychainSecretStore().setSecret(adminKey.trimmingCharacters(in: .whitespacesAndNewlines), plugin: "usage", name: "anthropic-admin")
-                         adminKey = ""; keyNote = "Saved. It's read within 30 minutes." } catch { keyNote = "Couldn't save: \(error)" }
+                    saveAdminKey(adminKey)
                 }.disabled(!adminKey.hasPrefix("sk-ant-admin"))
                 Button("Remove", role: .destructive) { confirmKeyRemove = true }
                     .confirmationDialog("Remove the Anthropic admin key?", isPresented: $confirmKeyRemove) {

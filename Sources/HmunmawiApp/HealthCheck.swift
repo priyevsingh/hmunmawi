@@ -9,16 +9,19 @@ struct HealthCheck: View {
 
     struct Check: Identifiable {
         /// What a screen shows of it, to tell whether a refresh changed anything (no redraw when it didn't).
-        var signature: String { "\(id)|\(title)|\(value)|\(level.rawValue)|\(apps.joined(separator: ","))" }
+        var signature: String { "\(id)|\(title)|\(value)|\(level.rawValue)|\(unknown)|\(apps.joined(separator: ","))" }
         let id: String
         let symbol: String
         let title: String
         let value: String
         var apps: [String] = []
         var level: Level = .good
+        /// Nobody has looked: a grey dash, never a green tick.
+        var unknown = false
         var detail: InfoModel
         enum Level: Int { case good, caution, bad }
-        var tint: Color { level == .good ? Brand.good : level == .caution ? Brand.caution : Brand.bad }
+        var mark: String { unknown ? "minus.circle" : level == .good ? "checkmark.circle.fill" : "exclamationmark.circle.fill" }
+        var tint: Color { unknown ? Brand.secondaryText : level == .good ? Brand.good : level == .caution ? Brand.caution : Brand.bad }
     }
 
     /// Silent while everything is fine (the greeting and the toolbar's status pill already say so); a banner
@@ -248,7 +251,7 @@ struct HealthCheck: View {
             var site = InfoModel(icon: .symbol("globe"), tint: Brand.Category.users, title: "Website")
             site.paragraphs = [web.detail]
             out.append(Check(id: "site", symbol: "globe", title: "Website", value: web.headline,
-                             level: web.state == .down ? .bad : .good, detail: site))
+                             level: web.state == .down ? .bad : .good, unknown: web.state == .notChecked, detail: site))
         }
 
         let account = model.snapshots("account.snapshot").first?.payload
@@ -278,7 +281,7 @@ struct HealthList: View {
             Text("Your apps").font(.callout).foregroundStyle(.secondary)
             ForEach(model.healthChecks) { c in
                 HStack(spacing: 8) {
-                    Image(systemName: c.level == .good ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    Image(systemName: c.mark)
                         .foregroundStyle(c.tint)
                     Text(c.title)
                     Spacer()
