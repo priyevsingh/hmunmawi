@@ -184,6 +184,7 @@ struct HmunmawiApp: App {
         // reported, never asked about.
         Keychain.neverPrompt()
         let r = LegacySecretMigrator.migrateKeychain(into: store)
+        _ = Backups.vault.key()
         FileHandle.standardError.write(Data("legacy: copied \(r.copied.count) [\(r.copied.joined(separator: ", "))], already there \(r.alreadyThere.count), needs one OK \(r.needsOK.count) [\(r.needsOK.keys.sorted().joined(separator: ", "))], failed \(r.failed.count)\n".utf8))
         SecKeychainSetUserInteractionAllowed(true)
         defer { Keychain.neverPrompt() }
@@ -323,7 +324,7 @@ struct OpenSettingsButton<Label: View>: View {
     /// Quitting stops routines until Hmunmawi opens again (at the next login at the latest), so a Quit you chose
     /// asks first when routines are on. Logging out, restarting, shutting down and installing an update never ask.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if Updates.shared.installing { return .terminateNow }
+        if Updates.shared.installing || Backups.restarting { return .terminateNow }
         if let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)),
            reason.typeCodeValue != 0 { return .terminateNow }   // logout / restart / shutdown
         let on = MyRoutines.read().filter { $0.who == "mac" && $0.does != nil && $0.off != true && ($0.elsewhere ?? "").isEmpty }

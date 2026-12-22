@@ -5,7 +5,7 @@ import Testing
 
 /// A Keychain where some items were made by "another signature": reads and changes of them are refused, as macOS does
 /// for a release build meeting a development build's items.
-private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
+final class FakeKeychain: KeychainBackend, @unchecked Sendable {
     private let lock = NSLock()
     private var items: [String: String] = [:]
     private var foreign = Set<String>()
@@ -13,18 +13,21 @@ private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
     func addForeign(_ account: String, _ value: String) { lock.lock(); items[account] = value; foreign.insert(account); lock.unlock() }
     func read(service: String, account: String) -> (status: OSStatus, value: String?) {
         lock.lock(); defer { lock.unlock() }
+        if refusesAll { return (errSecInteractionNotAllowed, nil) }
         guard let v = items[account] else { return (errSecItemNotFound, nil) }
         return foreign.contains(account) ? (errSecAuthFailed, nil) : (errSecSuccess, v)
     }
     func exists(service: String, account: String) -> Bool { lock.lock(); defer { lock.unlock() }; return items[account] != nil }
     func update(service: String, account: String, value: String) -> OSStatus {
         lock.lock(); defer { lock.unlock() }
+        if refusesAll { return errSecInteractionNotAllowed }
         guard items[account] != nil else { return errSecItemNotFound }
         if foreign.contains(account) { return updateSucceedsOnForeign ? errSecSuccess : errSecInteractionNotAllowed }
         items[account] = value; return errSecSuccess
     }
     func add(service: String, account: String, value: String) -> OSStatus {
         lock.lock(); defer { lock.unlock() }
+        if refusesAll { return errSecInteractionNotAllowed }
         guard items[account] == nil else { return errSecDuplicateItem }
         items[account] = value; return errSecSuccess
     }
@@ -32,6 +35,9 @@ private final class FakeKeychain: KeychainBackend, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if !foreign.contains(account) { items[account] = nil }
     }
+    /// A new certificate: everything saved so far now belongs to "another signature".
+    func changeSignature() { lock.lock(); foreign.formUnion(items.keys); lock.unlock() }
+    var refusesAll = false
     func accounts() -> [String] { lock.lock(); defer { lock.unlock() }; return items.keys.sorted() }
 }
 

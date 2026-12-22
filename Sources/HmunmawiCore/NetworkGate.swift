@@ -173,7 +173,7 @@ public struct KeychainSecretStore: SecretStore {
         }
     }
 
-    private enum KeychainRead: Equatable {
+    public enum KeychainRead: Equatable, Sendable {
         case missing, value(String), unreadable, failed(OSStatus)
     }
 
@@ -182,6 +182,21 @@ public struct KeychainSecretStore: SecretStore {
         guard !inMemory, let catalog,
               SecretRebinder.rebind(store: self, catalog: catalog, plugin: plugin, name: name, force: true) else { return nil }
         return try? peekSecret(plugin: plugin, name: name)
+    }
+
+    /// What reading a key gives, without a password box: tells "never saved" from "saved by a differently signed copy".
+    public func readState(plugin: String, name: String) -> KeychainRead {
+        if inMemory { return Memory.shared.get("\(plugin)/\(name)").map { .value($0) } ?? .missing }
+        return readKeychainItem(plugin: plugin, name: name)
+    }
+
+    /// Reads the newest saved item with macOS's own password box allowed, once. Only for a button you press.
+    public func readAsking(plugin: String, name: String) -> String? {
+        if inMemory { return Memory.shared.get("\(plugin)/\(name)") }
+        guard let slot = (0..<Self.slots).last(where: { backend.exists(service: serviceName, account: Self.account(plugin, name, slot: $0)) }) else { return nil }
+        if !useBackend { _ = SecKeychainSetUserInteractionAllowed(true) }
+        defer { if !useBackend { Keychain.neverPrompt() } }
+        return backend.read(service: serviceName, account: Self.account(plugin, name, slot: slot)).value
     }
 
     /// Keychain read without auto-rebind (used by `SecretRebinder`).

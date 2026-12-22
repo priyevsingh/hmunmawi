@@ -2,7 +2,7 @@ import Foundation
 
 public let hmunmawiProtocolVersion = 1
 
-public struct WireError: Error, Codable, Sendable, Equatable, CustomStringConvertible {
+public struct WireError: Error, Codable, Sendable, Equatable, CustomStringConvertible, LocalizedError {
     public var code: String
     public var message: String
 
@@ -12,6 +12,8 @@ public struct WireError: Error, Codable, Sendable, Equatable, CustomStringConver
     }
 
     public var description: String { "\(code): \(message)" }
+    /// What `localizedDescription` gives: the plain message, not "WireError error 1".
+    public var errorDescription: String? { message }
 }
 
 /// One line of JSON on stdin/stdout. Requests have `id` + `method`, notifications only `method`,

@@ -3,7 +3,7 @@ import Observation
 import Testing
 @testable import HmunmawiApp
 
-@Suite struct AgoTests {
+@Suite(.serialized) struct AgoTests {
     let now = Date(timeIntervalSince1970: 1_795_000_000)
     let en = Locale(identifier: "en_US")
 

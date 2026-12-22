@@ -377,7 +377,13 @@ import CryptoKit
         // Same plugin fingerprints, new trust key (for example a new Developer certificate on the same Mac).
         let key2 = SymmetricKey(size: .bits256)
         await store.setTrustKey(key2)
-        #expect(try await store.resignAllApprovals() == 2)
+        // Only what the first key really signed comes across (its permissions are what is signed; the made-up row isn't)...
+        #expect(try await store.resignApprovals(from: key) == 2)
+        #expect(try await store.isPluginApproved(id: "old", fingerprint: "sha-old"))
+        #expect(try await store.approvalSignatures().filter(\.ours).map(\.id) == ["a", "old"])
+        // ...until you approve them once more.
+        #expect(try await store.resignApprovals(ids: ["evil"]) == 1)
+        #expect(try await store.isPluginApproved(id: "evil", fingerprint: "sha-e"))
         #expect(try await store.isPluginApproved(id: "old", fingerprint: "sha-old"))
         #expect(try await store.isPluginApproved(id: "a", fingerprint: "sha-x", permissionsHash: "sha-a"))
         // No key (Keychain unavailable): approvals as stored, as before.

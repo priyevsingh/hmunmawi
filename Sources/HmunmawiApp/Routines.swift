@@ -145,6 +145,16 @@ final class Routines {
         return k
     }
 
+    /// The approval key was replaced: routines the earlier key really signed are signed with the new one.
+    nonisolated static func resigned(_ list: [MyRoutine], from earlier: SymmetricKey, to key: SymmetricKey) -> [MyRoutine] {
+        list.map { r in
+            guard isTrusted(r, key: earlier) else { return r }
+            var r = r; r.sig = signature(r, key: key); return r
+        }
+    }
+    /// Reads the key again at the next check (it was just replaced).
+    func forgetKey() { cachedKey = nil }
+
     /// An id made only of the allowed characters (no "|" or other separators).
     nonisolated static func cleanID(_ id: String) -> Bool { !id.isEmpty && InputRule.identifier.clean(id) == id }
 
