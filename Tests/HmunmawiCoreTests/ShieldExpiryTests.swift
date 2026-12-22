@@ -2,11 +2,11 @@ import Foundation
 import Testing
 @testable import HmunmawiCore
 
-/// The real case: Body Vitals 4.2.3 was parked for approval while in Prepare for Submission (11 Dec 02:45), then went
+/// The real case: Body Notes 4.2.3 was parked for approval while in Prepare for Submission (11 Dec 02:45), then went
 /// to Waiting for Review at 13:00 and is live now, but the "Needs your OK" row stayed.
 @Suite struct ShieldExpiryTests {
     func check(_ id: Int64, _ vid: String, _ state: String, at: Millis) -> StoredEvent {
-        StoredEvent(id: id, source: "appstoreconnect", kind: "release.check", app: "Body Vitals",
+        StoredEvent(id: id, source: "appstoreconnect", kind: "release.check", app: "Body Notes",
                     payload: .object(["version_id": .string(vid), "state": .string(state), "version": .string("4.2.3")]), occurredAt: at)
     }
 

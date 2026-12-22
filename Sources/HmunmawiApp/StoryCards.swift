@@ -9,6 +9,13 @@ enum StoryCards {
             .contains { text.hasPrefix($0) } || text.first?.isNumber == true
     }
 
+    /// The text as the middle of a sentence: its first letter goes small, unless it opens with a product's or one of
+    /// your apps' names.
+    nonisolated static func midSentence(_ text: String, names: [String] = []) -> String {
+        let named = names.contains { n in !n.isEmpty && text.hasPrefix(n) && !(text.dropFirst(n.count).first?.isLetter ?? false) }
+        return named || startsWithName(text) ? text : text.prefix(1).lowercased() + text.dropFirst()
+    }
+
     /// The five to tell: wins first, then worries, strongest first.
     static func pick(_ all: [Finding]) -> [Finding] {
         let wins = all.filter { $0.lane == .win }.sorted { $0.score > $1.score }

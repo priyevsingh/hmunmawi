@@ -7,7 +7,7 @@ struct StoreReplaceableIngestTests {
     @Test func aCurrentReleaseSnapshotIsUpsertedAndDoesNotRunRules() async throws {
         let store = try Store(path: ":memory:")
         let key = "appstoreconnect:" + ReleaseStage.snapshotDedupeKey(appID: "123")
-        let first = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Vitals",
+        let first = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Notes",
                           payload: .object(["state": .string("PREPARE_FOR_SUBMISSION"), "build": .string("186")]),
                           occurredAt: 1_000, dedupeKey: key)
         let rule = Rule(id: "should-not-fire", when: ReleaseStage.snapshotKind,
@@ -18,7 +18,7 @@ struct StoreReplaceableIngestTests {
         let id = a.eventID
         #expect(id != nil)
 
-        let second = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Vitals",
+        let second = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Notes",
                            payload: .object(["state": .string("PREPARE_FOR_SUBMISSION"), "build": .string("187")]),
                            occurredAt: 2_000, dedupeKey: key)
         let b = try await store.ingest(second, rules: [rule])
@@ -35,10 +35,10 @@ struct StoreReplaceableIngestTests {
         let store = try Store(path: ":memory:")
         let key = "appstoreconnect:" + ReleaseStage.snapshotDedupeKey(appID: "123")
         let payload: JSONValue = .object(["state": .string("IN_REVIEW"), "build": .string("187")])
-        let first = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Vitals",
+        let first = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Notes",
                           payload: payload, occurredAt: 1_000, dedupeKey: key)
         let id = try await store.ingest(first, rules: []).eventID
-        let second = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Vitals",
+        let second = Event(source: "appstoreconnect", kind: ReleaseStage.snapshotKind, app: "Body Notes",
                            payload: payload, occurredAt: 3_000, dedupeKey: key)
         let b = try await store.ingest(second, rules: [])
         #expect(b.eventID == id)

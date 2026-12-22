@@ -497,7 +497,7 @@ private struct MoneyStory: View {
                         ? RollingNumber(key: MoneyWindow.rollingKey(won, code: code), value: proceeds.rounded(),
                                         format: { Money.text($0, code, decimals: 0) }, tint: Brand.Category.money,
                                         deltaLabel: windowName) : nil,
-                    trend: facts.subscribers, trendLabel: "Paying subscribers (4 weeks)",
+                    trend: facts.subscribers, trendLabel: StoryWords.spanLabel("Paying subscribers", facts.subscribers.map(\.0)),
                     footer: coreFooter,
                     info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil ? extraDetails.joined(separator: " ") : nil) {
             CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money)
@@ -508,6 +508,19 @@ private struct MoneyStory: View {
     }
 }
 
+/// First-time downloads a day. The script feed's "downloads" is a running total: a day's figure is how much it rose.
+@MainActor enum DailyDownloads {
+    static func points(_ history: JSONValue?) -> [(Date, Double)] {
+        MetricExtractor.daily(fromRunningTotal: TrendChart.points(history, "downloads"))
+    }
+    /// All apps together, oldest first.
+    static func allApps(_ model: AppModel) -> [(Date, Double)] {
+        var byDay: [Date: Double] = [:]
+        for e in model.snapshots("history.series") { for (d, v) in points(e.payload) { byDay[d, default: 0] += v } }
+        return byDay.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+}
+
 private struct ReachStory: View {
     let model: AppModel
 
@@ -515,12 +528,7 @@ private struct ReachStory: View {
         let flow = model.snapshots("flow.snapshot").first?.payload
         let seen = (flow?[path: "sources"]?.array ?? []).compactMap { $0[path: "value"]?.number }.reduce(0, +)
         // First downloads, all apps, day by day.
-        var byDay: [Date: Double] = [:]
-        for e in model.snapshots("history.series") {
-            // The script feed's "downloads" is a running total: each day's bar is how much it rose that day.
-            for (d, v) in MetricExtractor.daily(fromRunningTotal: TrendChart.points(e.payload, "downloads")) { byDay[d, default: 0] += v }
-        }
-        let downloads = byDay.sorted { $0.key < $1.key }.suffix(28).map { ($0.key, $0.value) }
+        let downloads = StoryWords.last(28, of: DailyDownloads.allApps(model))
         // Nothing that measures how people find you is connected: say so instead of showing a 0 that reads as "nobody".
         let anyReach = flow != nil || ["growth.youtube", "growth.search", "growth.bing", "growth.x"].contains { !model.snapshots($0).isEmpty }
         let yt = model.snapshots("growth.youtube").first?.payload
@@ -565,7 +573,7 @@ private struct HealthStory: View {
                         : model.truth.dot == .good || (model.isDemo && problems.isEmpty) ? "Everything is running fine." : problems.isEmpty ? model.truth.sentence : problemLine(problems),
                     number: trend.last.map { RollingNumber(key: "health.crashfree", value: ($0.1 * 10).rounded() / 10,
                                                            format: { String(format: "%.1f%%", $0) }, tint: Brand.Category.users) },
-                    trend: trend, trendLabel: "Crash-free sessions (lowest app/day)",
+                    trend: trend, trendLabel: "Crash-free sessions a day (all apps)",
                     footer: footer(problems: trend.last != nil ? problems : [], releases: Array(releases))) {
             CardHeader(symbol: "heart.text.square.fill", title: "Health", tint: Brand.Category.users)
             HealthList(model: model).padding(20).contentCard(cornerRadius: 22)

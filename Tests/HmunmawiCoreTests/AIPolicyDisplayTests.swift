@@ -14,7 +14,7 @@ import Testing
             "until_epoch": teamPauseEpoch,
             "reasons": [
                 ["kind": "manual", "until_epoch": teamPauseEpoch, "source": "user", "confidence": "high",
-                 "detail": "User weekly Claude limit (P S 8 Nov)"],
+                 "detail": "User weekly Claude limit (set 8 Nov)"],
                 ["kind": "weekly", "until_epoch": 1_794_218_400, "source": "migrated_ai_state",
                  "confidence": "medium", "detail": "weekly"],
             ],
@@ -95,8 +95,8 @@ import Testing
     }
 
     @Test func emptyNoteKeepsSavedReason() {
-        let s = snap([["kind": "manual", "source": "user", "detail": "User weekly Claude limit (P S 8 Nov)"]])
-        #expect(AIPolicyDisplay.reasonToSave(typed: "  ", snap: s) == "User weekly Claude limit (P S 8 Nov)")
+        let s = snap([["kind": "manual", "source": "user", "detail": "User weekly Claude limit (set 8 Nov)"]])
+        #expect(AIPolicyDisplay.reasonToSave(typed: "  ", snap: s) == "User weekly Claude limit (set 8 Nov)")
         #expect(AIPolicyDisplay.reasonToSave(typed: "Travel", snap: s) == "Travel")
         #expect(AIPolicyDisplay.notePrompt(s).contains("User weekly Claude limit"))
     }

@@ -6,26 +6,26 @@ import HmunmawiCore
 @Suite struct PaymentEventParseTests {
     @Test func applePaymentTypesBecomeEvents() {
         let sub = LivePurchases.parseApplePayment([
-            "type": "SUBSCRIBED", "subtype": "INITIAL_BUY", "bundleId": "app.presence",
+            "type": "SUBSCRIBED", "subtype": "INITIAL_BUY", "bundleId": "app.posture",
             "product": "weekly", "price": 0.0, "currency": "USD", "offer": 1,
             "offerDiscountType": "FREE_TRIAL", "at": 1_795_000_000_000.0, "key": "k1"
-        ], appName: { _ in "Presence" })
+        ], appName: { _ in "Posture" })
         #expect(sub?.kind == "revenue.free")  // a $0 free trial is a gift, not a sale
-        #expect(sub?.app == "Presence")
+        #expect(sub?.app == "Posture")
         #expect(sub?.payload[path: "facts"]?[path: "offerType"]?.number == 1)
         #expect(PaymentMoment.style(StoredEvent(id: 1, source: "live", kind: sub!.kind, app: sub!.app,
                                                 payload: sub!.payload, occurredAt: sub!.occurredAt)) == .gift)
 
         let offer = LivePurchases.parseApplePayment([
-            "type": "OFFER_REDEEMED", "bundleId": "app.presence", "product": "weekly",
+            "type": "OFFER_REDEEMED", "bundleId": "app.posture", "product": "weekly",
             "price": 0.0, "currency": "USD", "offer": 1, "at": 1_795_000_000_000.0, "key": "k2"
-        ], appName: { _ in "Presence" })
+        ], appName: { _ in "Posture" })
         #expect(offer?.kind == "revenue.free")
 
         let paidOffer = LivePurchases.parseApplePayment([
-            "type": "OFFER_REDEEMED", "bundleId": "app.repsquad", "product": "yearly",
+            "type": "OFFER_REDEEMED", "bundleId": "app.repcounter", "product": "yearly",
             "price": 29.99, "currency": "USD", "offer": 3, "at": 1_795_000_000_000.0, "key": "k3"
-        ], appName: { _ in "Rep Squad" })
+        ], appName: { _ in "Rep Counter" })
         #expect(paidOffer?.kind == "revenue.purchase")
 
         let billing = LivePurchases.parseApplePayment([

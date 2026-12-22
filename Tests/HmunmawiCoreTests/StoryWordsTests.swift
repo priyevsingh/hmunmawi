@@ -49,4 +49,14 @@ import Testing
         #expect(StoryWords.reachInfo.contains("YouTube views"))
         #expect(StoryWords.reachInfo.contains("not a visit"))
     }
+
+    @Test func aChartNamesTheDaysItCovers() {
+        let start = Date(timeIntervalSince1970: 1_797_000_000)
+        let days = (0..<42).map { start.addingTimeInterval(Double($0) * 86_400) }
+        #expect(StoryWords.spanLabel("Paying subscribers", days) == "Paying subscribers, last 42 days")
+        #expect(StoryWords.spanLabel("Paying subscribers", []) == "Paying subscribers")
+        let month = StoryWords.last(28, of: days.map { ($0, 1) })
+        #expect(month.count == 28 && month.last?.0 == days.last)
+        #expect(!StoryWords.reachInfo.contains("Growth"))   // no page has that name
+    }
 }

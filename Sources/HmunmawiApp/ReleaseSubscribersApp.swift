@@ -241,6 +241,8 @@ final class ReleaseSubscribers {
         }
         let appStoreURL = appID.map { "https://apps.apple.com/app/id\($0)" } ?? "https://apps.apple.com"
 
+        guard !MailSender.ownSignOff.isEmpty else { return (false, ReleaseNotifyTemplate.signOffMissing, nil) }
+
         let recipients = ReleaseSubscribersStore.eligibleRecipients(in: book, app: app, version: ver)
         if recipients.isEmpty {
             return (false, "No active unsent subscribers for \(app) \(ver).", nil)
@@ -273,7 +275,8 @@ final class ReleaseSubscribers {
             whatsNew: resolvedWhatsNew,
             appStoreURL: appStoreURL,
             subscriberName: nil,
-            config: cfg
+            config: cfg,
+            signOff: MailSender.ownSignOff
         )
         if let explicitSubject { draft.subject = explicitSubject }
         if let explicitBody { draft.body = explicitBody }
@@ -290,7 +293,8 @@ final class ReleaseSubscribers {
                     whatsNew: resolvedWhatsNew,
                     appStoreURL: appStoreURL,
                     subscriberName: nil,
-                    config: nil
+                    config: nil,
+                    signOff: MailSender.ownSignOff
                 )
                 if let fallbackProblem = ReleaseNotifySpamLint.problem(fallback.body, subject: fallback.subject, wording: wording, versions: versions) {
                     return (false, fallbackProblem, nil)
@@ -364,11 +368,14 @@ final class ReleaseSubscribers {
 
             let cfg = config(forApp: app)
             let isPatch = ReleaseSubscribersStore.isPatchUpdate(from: previousVersion, to: liveVersion)
+            let eligible = ReleaseSubscribersStore.eligibleRecipients(in: book, app: app, version: liveVersion)
+            let drafts = cfg.autoDraftOnRelease && (!isPatch || cfg.allowPatchUpdates) && !eligible.isEmpty
+            // Without a sign-off nothing can be drafted: the release stays unhandled, so its note comes once you add one.
+            if drafts, MailSender.ownSignOff.isEmpty { continue }
             book.notifiedVersions[app] = liveVersion
             persist()
 
-            let eligible = ReleaseSubscribersStore.eligibleRecipients(in: book, app: app, version: liveVersion)
-            if cfg.autoDraftOnRelease, (!isPatch || cfg.allowPatchUpdates), !eligible.isEmpty {
+            if drafts {
                 let drafted = await draftNotification(app: app, version: liveVersion, model: model)
                 if drafted.ok, let jobID = drafted.jobID {
                     results.append((app: app, version: liveVersion, recipients: eligible.count, jobID: jobID))
@@ -423,6 +430,8 @@ final class ReleaseSubscribers {
         guard !app.isEmpty, !version.isEmpty, !subject.isEmpty, !body.isEmpty else {
             return (false, "Release notification job is missing app, version, subject, or body.", 0, 0, 0)
         }
+
+        guard !MailSender.ownSignOff.isEmpty else { return (false, ReleaseNotifyTemplate.signOffMissing, 0, 0, 0) }
 
         let wording = Wording.rules
         if let problem = wording.problem(subject)

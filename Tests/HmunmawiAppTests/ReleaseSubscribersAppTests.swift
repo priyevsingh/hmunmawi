@@ -71,6 +71,10 @@ import Testing
             AgentPolicy.shared.setFullTrust(for: 0)
         }
         ProjectStore.shared.selectedID = nil
+        // No update note is drafted before the owner's sign-off is filled in.
+        let prevSignOff = UserDefaults.standard.string(forKey: MailSender.signOffKey)
+        UserDefaults.standard.set("Sam, example.com", forKey: MailSender.signOffKey)
+        defer { UserDefaults.standard.set(prevSignOff, forKey: MailSender.signOffKey) }
 
         let ctx = try await makeContext()
         defer { try? FileManager.default.removeItem(at: ctx.dir) }
@@ -141,7 +145,9 @@ import Testing
 
     @Test func patchTransitionDraftsWhenAllowPatchUpdatesIsEnabled() async throws {
         let prevProject = ProjectStore.shared.selectedID
-        defer { ProjectStore.shared.selectedID = prevProject }
+        let prevSignOff = UserDefaults.standard.string(forKey: MailSender.signOffKey)
+        UserDefaults.standard.removeObject(forKey: MailSender.signOffKey)
+        defer { ProjectStore.shared.selectedID = prevProject; UserDefaults.standard.set(prevSignOff, forKey: MailSender.signOffKey) }
         ProjectStore.shared.selectedID = nil
 
         let ctx = try await makeContext()
@@ -159,6 +165,11 @@ import Testing
 
         try await ingestRelease(store: ctx.store, app: "Pulse Diary", version: "4.1.10", occurredAt: t0 + 10_000, tag: "p1")
         await ctx.model.refresh()
+
+        // No sign-off yet: nothing is drafted, and the release isn't written off, so its note comes once there is one.
+        #expect(await ctx.subscribers.checkNewReleases(model: ctx.model).isEmpty)
+        #expect(ctx.subscribers.book.notifiedVersions["Pulse Diary"] == "4.1.9")
+        UserDefaults.standard.set("Sam, example.com", forKey: MailSender.signOffKey)
 
         let patchDrafts = await ctx.subscribers.checkNewReleases(model: ctx.model)
         #expect(patchDrafts.count == 1)
@@ -240,6 +251,9 @@ import Testing
     }
 
     @Test func approveUsesSavedDraftEvenWhenPassedStaleJobValue() async throws {
+        let prevSignOff = UserDefaults.standard.string(forKey: MailSender.signOffKey)
+        UserDefaults.standard.set("Sam, example.com", forKey: MailSender.signOffKey)
+        defer { UserDefaults.standard.set(prevSignOff, forKey: MailSender.signOffKey) }
         let ctx = try await makeContext()
         defer { try? FileManager.default.removeItem(at: ctx.dir) }
 

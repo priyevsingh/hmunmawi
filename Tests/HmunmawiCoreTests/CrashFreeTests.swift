@@ -25,10 +25,10 @@ import Testing
     }
 
     @Test func oneTestFlightLoopIsNeverAProblemOnceProductionOnlyIsRead() {
-        // After the add-on change: 11 Dec for Body Vitals is production only (76 sessions, 1 crashed, 1 person).
-        var events = cleanWeek("Body Vitals", sessions: 80, firstID: 1)
-        events.append(crash(100, "Body Vitals", day: "2026-12-11", sessions: 76, crashed: 1, users: 31, crashedUsers: 1, arrivedAfter: 5))
-        events += cleanWeek("Presence", sessions: 15, firstID: 200) + cleanWeek("RepSquad", sessions: 10, firstID: 300)
+        // After the add-on change: 11 Dec for Body Notes is production only (76 sessions, 1 crashed, 1 person).
+        var events = cleanWeek("Body Notes", sessions: 80, firstID: 1)
+        events.append(crash(100, "Body Notes", day: "2026-12-11", sessions: 76, crashed: 1, users: 31, crashedUsers: 1, arrivedAfter: 5))
+        events += cleanWeek("Posture", sessions: 15, firstID: 200) + cleanWeek("RepCounter", sessions: 10, firstID: 300)
         let apps = CrashFree.apps(events, now: now)
         #expect(apps.allSatisfy { !$0.needsFixing })
         #expect((CrashFree.overall(events, now: now) ?? 0) > 99)
@@ -36,10 +36,10 @@ import Testing
 
     @Test func theOldMixedRowStillCannotTurnTheCardRedBecauseTheNewestRowOfADayWins() {
         // The early row (TestFlight mixed in: 149 sessions, 59 crashed) is replaced by the later production re-read.
-        var events = cleanWeek("Body Vitals", sessions: 80, firstID: 1).filter { $0.id != 7 }
-        events.append(crash(50, "Body Vitals", day: "2026-12-11", sessions: 149, crashed: 59, users: 2, crashedUsers: 1))
-        events.append(crash(51, "Body Vitals", day: "2026-12-11", sessions: 76, crashed: 1, users: 31, crashedUsers: 1, arrivedAfter: 1))
-        let body = CrashFree.apps(events, now: now).first { $0.app == "Body Vitals" }!
+        var events = cleanWeek("Body Notes", sessions: 80, firstID: 1).filter { $0.id != 7 }
+        events.append(crash(50, "Body Notes", day: "2026-12-11", sessions: 149, crashed: 59, users: 2, crashedUsers: 1))
+        events.append(crash(51, "Body Notes", day: "2026-12-11", sessions: 76, crashed: 1, users: 31, crashedUsers: 1, arrivedAfter: 1))
+        let body = CrashFree.apps(events, now: now).first { $0.app == "Body Notes" }!
         #expect(body.sessions == 80 * 6 + 76)
         #expect(body.crashed == 1)
         #expect(!body.needsFixing)
@@ -47,8 +47,8 @@ import Testing
 
     @Test func evenTheMixedRowAloneIsOnePersonNotAProblem() {
         // If TestFlight is switched on and one tester loops: 59 crashed sessions, but 1 person.
-        var events = cleanWeek("Body Vitals", sessions: 80, firstID: 1).filter { $0.id != 7 }
-        events.append(crash(50, "Body Vitals", day: "2026-12-11", sessions: 149, crashed: 59, users: 2, crashedUsers: 1))
+        var events = cleanWeek("Body Notes", sessions: 80, firstID: 1).filter { $0.id != 7 }
+        events.append(crash(50, "Body Notes", day: "2026-12-11", sessions: 149, crashed: 59, users: 2, crashedUsers: 1))
         let body = CrashFree.apps(events, now: now).first!
         #expect(body.percent < CrashFree.thresholdPercent)
         #expect(body.crashedPeople == 1)
@@ -57,21 +57,21 @@ import Testing
     }
 
     @Test func aRealDropAffectingSeveralPeopleNeedsFixing() {
-        var events = cleanWeek("Body Vitals", sessions: 80, firstID: 1).filter { $0.id != 7 }
-        events.append(crash(50, "Body Vitals", day: "2026-12-11", sessions: 90, crashed: 12, users: 40, crashedUsers: 6))
+        var events = cleanWeek("Body Notes", sessions: 80, firstID: 1).filter { $0.id != 7 }
+        events.append(crash(50, "Body Notes", day: "2026-12-11", sessions: 90, crashed: 12, users: 40, crashedUsers: 6))
         let body = CrashFree.apps(events, now: now).first!
         #expect(body.needsFixing)
     }
 
     @Test func oneCrashInAHugeNumberOfSessionsIsNotAProblem() {
-        var events = cleanWeek("Body Vitals", sessions: 500, firstID: 1).filter { $0.id != 7 }
-        events.append(crash(50, "Body Vitals", day: "2026-12-11", sessions: 500, crashed: 1))
+        var events = cleanWeek("Body Notes", sessions: 500, firstID: 1).filter { $0.id != 7 }
+        events.append(crash(50, "Body Notes", day: "2026-12-11", sessions: 500, crashed: 1))
         #expect(!CrashFree.apps(events, now: now).first!.needsFixing)
     }
 
     @Test func tooFewSessionsAreTooFewToCallARate() {
         // 15 sessions a week with 3 crashed is 80%, but 15 sessions is not enough to call it.
-        let events = [crash(1, "Presence", day: "2026-12-11", sessions: 15, crashed: 3, users: 5, crashedUsers: 3)]
+        let events = [crash(1, "Posture", day: "2026-12-11", sessions: 15, crashed: 3, users: 5, crashedUsers: 3)]
         let a = CrashFree.apps(events, now: now).first!
         #expect(!a.needsFixing)
         #expect(a.isNote)
@@ -104,7 +104,22 @@ import Testing
 
     @Test func todayCardShowsNoCrashWorryForALoneTesterButShowsARealOne() {
         // Today's worry line uses the same rule.
-        #expect(!CrashFree.apps([crash(1, "Body Vitals", day: "2026-12-11", sessions: 149, crashed: 59, users: 2, crashedUsers: 1)], now: now)[0].needsFixing)
-        #expect(CrashFree.apps([crash(1, "Body Vitals", day: "2026-12-11", sessions: 149, crashed: 59, users: 30, crashedUsers: 12)], now: now)[0].needsFixing)
+        #expect(!CrashFree.apps([crash(1, "Body Notes", day: "2026-12-11", sessions: 149, crashed: 59, users: 2, crashedUsers: 1)], now: now)[0].needsFixing)
+        #expect(CrashFree.apps([crash(1, "Body Notes", day: "2026-12-11", sessions: 149, crashed: 59, users: 30, crashedUsers: 12)], now: now)[0].needsFixing)
+    }
+
+    @Test func oneVersionHasItsOwnRate() {
+        func row(_ id: Int64, _ day: String, _ rel: [(String, Double, Double)]) -> StoredEvent {
+            let e = crash(id, "Pulse Diary", day: day, sessions: 100, crashed: 5)
+            guard case .object(var p) = e.payload else { return e }
+            p["releases"] = .array(rel.map { .object(["release": .string($0.0), "sessions": .number($0.1), "crashed": .number($0.2)]) })
+            return StoredEvent(id: id, source: e.source, kind: e.kind, app: e.app, payload: .object(p), occurredAt: e.occurredAt)
+        }
+        let events = [row(1, "2026-12-10", [("com.example.app@4.2.0+10", 40, 0), ("com.example.app@4.1.0+9", 60, 5)]),
+                      row(2, "2026-12-11", [("com.example.app@4.2.0+11", 60, 1), ("com.example.app@4.1.0+9", 40, 4)])]
+        let live = CrashFree.version("4.2.0", of: "Pulse Diary", events, now: now)
+        #expect(live?.sessions == 100 && live?.crashed == 1)
+        #expect(CrashFree.version("9.9", of: "Pulse Diary", events, now: now) == nil)
+        #expect(CrashFree.version("4.2.0", of: "Other", events, now: now) == nil)
     }
 }

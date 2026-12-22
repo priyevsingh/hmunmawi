@@ -54,7 +54,7 @@ import HmunmawiProtocol
 
     /// Discover answers {"issue.id": 7817959608, ...}: a dotted key, not a path.
     @Test func readsDiscoversDottedIssueIdColumn() {
-        let row = JSONValue.object(["project": .string("body-vitals"), "issue.id": .number(7817959608), "count()": .number(977)])
+        let row = JSONValue.object(["project": .string("body-notes"), "issue.id": .number(7817959608), "count()": .number(977)])
         #expect(FreezeClassifier.issueID(row) == "7817959608")
         #expect(FreezeClassifier.issueID(.object(["issue.id": .string("123")])) == "123")
         #expect(FreezeClassifier.issueID(.object(["issue": .object(["id": .number(1)])])) == nil)

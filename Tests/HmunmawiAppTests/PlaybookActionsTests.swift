@@ -5,12 +5,12 @@ import Testing
 
 @Suite struct PlaybookActionsTests {
     @MainActor @Test func indiaStoreActionStaysEnglish() {
-        let action = Playbook.storePageAction(countryCode: "IN", countryName: "India", app: "Presence")
+        let action = Playbook.storePageAction(countryCode: "IN", countryName: "India", app: "Posture")
         #expect(!action.localizedCaseInsensitiveContains("localise the first"))
         #expect(!action.localizedCaseInsensitiveContains("localize the first"))
         #expect(action.localizedCaseInsensitiveContains("do not add Hindi"))
         #expect(action.localizedCaseInsensitiveContains("english-only") || action.localizedCaseInsensitiveContains("English"))
-        let japan = Playbook.storePageAction(countryCode: "JP", countryName: "Japan", app: "Presence")
+        let japan = Playbook.storePageAction(countryCode: "JP", countryName: "Japan", app: "Posture")
         #expect(japan.localizedCaseInsensitiveContains("Japan"))
     }
 
@@ -102,7 +102,7 @@ import Testing
 
     @MainActor @Test func leftoverStoreDraftDowngradesToAdvice() throws {
         let leftover = PlaybookAction(
-            id: "store|Presence|IN", kind: Suggestion.Kind.storePage.rawValue, phase: "inProgress",
+            id: "store|Posture|IN", kind: Suggestion.Kind.storePage.rawValue, phase: "inProgress",
             plannedDate: nil, wait: PlaybookWait.ownerApple.rawValue, waitUntil: nil,
             timeline: "Waiting on your yes for Apple", note: "old draft", deferred: nil,
             needsOK: true, submitted: false, pr: nil, activity: [])
@@ -122,9 +122,9 @@ import Testing
         }
         #expect(AppModel.isCriticalWaiting(job("playbook.act")))
         #expect(!AppModel.isCriticalWaiting(job("playbook.asc-review")))
-        #expect(JobText.title(job("playbook.asc-review", payload: .object(["app": .string("Presence")])))
-                    == "A Presence App Store suggestion — Hmunmawi does not draft or submit this")
-        let reviewed = job("playbook.asc-review", payload: .object(["app": .string("Presence"), "suggestion_id": .string("store|Presence|IN")]))
+        #expect(JobText.title(job("playbook.asc-review", payload: .object(["app": .string("Posture")])))
+                    == "A Posture App Store suggestion — Hmunmawi does not draft or submit this")
+        let reviewed = job("playbook.asc-review", payload: .object(["app": .string("Posture"), "suggestion_id": .string("store|Posture|IN")]))
         #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("information only"))
         #expect(JobText.detail(reviewed, event: nil, ruleName: nil).contains("not written to App Store Connect"))
         #expect(!JobText.detail(reviewed, event: nil, ruleName: nil).contains("Approve"))
@@ -136,12 +136,12 @@ import Testing
                          payload: .object([
                             "command": .string("shield-fix"),
                             "agent": .string("Rejection Shield"),
-                            "reason": .string("Presence 1.5 is in Prepare for Submission"),
-                            "summary": .string("Rejection Shield: prepare build for Presence 1.5"),
-                            "args": .object(["app": .string("Presence"), "item": .string("build"),
+                            "reason": .string("Posture 1.5 is in Prepare for Submission"),
+                            "summary": .string("Rejection Shield: prepare build for Posture 1.5"),
+                            "args": .object(["app": .string("Posture"), "item": .string("build"),
                                              "version_id": .string("f2d38a3f-9502-47c7-8334-acb6c6177812")])
                          ]))
-        #expect(JobText.detail(shield, event: nil, ruleName: nil) == "Presence 1.5 is in Prepare for Submission")
+        #expect(JobText.detail(shield, event: nil, ruleName: nil) == "Posture 1.5 is in Prepare for Submission")
         #expect(!JobText.detail(shield, event: nil, ruleName: nil).contains("Started by hand"))
     }
 

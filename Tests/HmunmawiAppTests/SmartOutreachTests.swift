@@ -156,7 +156,7 @@ import Testing
             #expect(draft.body.contains(highlights.outcome))
             #expect(draft.body.contains("• Signal A vs Signal B - flags overnight drops early\n• Private on-device tracking with no account"))
             #expect(draft.body.contains("\n\n\(link)\n\n"))
-            #expect(draft.body.contains("\n\nThanks,\nPS, (escapethematrix.app)"))
+            #expect(draft.body.contains("\n\nThanks,\n\(MailSender.signOffLine)"))
             #expect(AppStorePitchExtract.couponLeakProblem(draft.body, allowCode: false) == nil)
             let lower = draft.body.lowercased()
             #expect(!lower.contains("promo"))
@@ -287,9 +287,9 @@ import Testing
     }
 
     @Test func storyBoardCalibratesDeclaredScoresBelowCriticalRevenueDrops() {
-        let urgent = AttentionItem(app: "Body Vitals", severity: "critical", title: "Crash spike", detail: "Crashes up")
-        let rating = AttentionItem(app: "Body Vitals", severity: "high", title: "Rated below 4 stars in US", detail: "3.7")
-        let drought = AttentionItem(app: "Body Vitals", severity: "high", title: "No new written reviews", detail: "46 days")
+        let urgent = AttentionItem(app: "Body Notes", severity: "critical", title: "Crash spike", detail: "Crashes up")
+        let rating = AttentionItem(app: "Body Notes", severity: "high", title: "Rated below 4 stars in US", detail: "3.7")
+        let drought = AttentionItem(app: "Body Notes", severity: "high", title: "No new written reviews", detail: "46 days")
 
         #expect(StoryBoard.declaredScore(for: urgent) > StoryBoard.declaredScore(for: rating))
         #expect(StoryBoard.declaredScore(for: rating) > StoryBoard.declaredScore(for: drought))
@@ -305,7 +305,7 @@ import Testing
                            type: "directory", status: "listed", date: "2026-12-01")
         let rejected = OItem(id: "MacPip|Hmunmawi|directory", outlet: "MacPip", app: "Hmunmawi",
                              type: "directory", status: "rejected", date: "2026-12-01")
-        let pitch = OItem(id: "Blog|Body Vitals|press pitch", outlet: "Blog", app: "Body Vitals",
+        let pitch = OItem(id: "Blog|Body Notes|press pitch", outlet: "Blog", app: "Body Notes",
                           type: "press pitch", status: "submitted", date: "2026-12-01", contact: "ed@blog.example")
         let items = [submitted, merged, listed, rejected, pitch]
         let listings = OutreachSheet.filterItems(items, side: Outreach.Side(), filter: .listings)

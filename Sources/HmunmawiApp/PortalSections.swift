@@ -228,12 +228,12 @@ struct AppExtras: View {
 
         VStack(alignment: .leading, spacing: 16) {
             let active = TrendChart.points(history, "active")
-            let downloads = TrendChart.points(history, "downloads")
+            let downloads = DailyDownloads.points(history)
             let ratings = TrendChart.points(rating, "rating")
             if !active.isEmpty || !downloads.isEmpty || !ratings.isEmpty {
                 HStack(spacing: 18) {
                     if !active.isEmpty { TrendChart(title: "Active subscribers", points: active, tint: Brand.Category.money) }
-                    if !downloads.isEmpty { TrendChart(title: "First downloads", points: downloads, tint: Brand.Category.users) }
+                    if !downloads.isEmpty { TrendChart(title: "First downloads a day", points: downloads, tint: Brand.Category.users) }
                     if !ratings.isEmpty {
                         TrendChart(title: "Rating", points: ratings, tint: Brand.caution, format: { String(format: "%.2f", $0) })
                     }

@@ -164,4 +164,12 @@ import Testing
         #expect(unknown.followers == -1)
         #expect(XUnfollow.classify(unknown, account: quiet, me: "me_here") == .following(.following))
     }
+
+    @Test func tweetDraftsHaveTheirOwnSwitch() throws {
+        let obj = try SwitchFile.parse(Data(#"{"x": true, "x_drafts": false}"#.utf8)).get()
+        let s = try #require(SwitchFile.switches(in: obj).first { $0.id == "x_drafts" })
+        #expect(!s.value && s.isSet && s.group == SwitchFile.xGroup && s.label == "Daily tweet drafts" && !s.help.isEmpty)
+        let none = SwitchFile.switches(in: try SwitchFile.parse(Data(#"{"x": true}"#.utf8)).get())
+        #expect(none.first { $0.id == "x_drafts" }?.value == true)   // a missing key means on
+    }
 }

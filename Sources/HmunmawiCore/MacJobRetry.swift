@@ -9,13 +9,6 @@ public enum MacJobRetry {
     public static let delays: [TimeInterval] = [60, 5 * 60, 15 * 60, 30 * 60]
     public static let freshAge: TimeInterval = 6 * 60 * 60
 
-    /// Labels of jobs that take the shared Safari lock (same helper as the hub scripts).
-    public static let safariLockLabels: Set<String> = [
-        "com.escapethematrix.x-native-read",
-        "com.escapethematrix.x-unfollow",
-        "com.escapethematrix.zoho-mail-watch",
-    ]
-
     public struct State: Codable, Equatable, Sendable {
         public var label: String
         public var failedAt: Date
@@ -71,8 +64,9 @@ public enum MacJobRetry {
         return false
     }
 
+    /// Jobs that take the shared Safari lock, known by the end of their name (whatever comes before it is yours).
     public static func usesSafariLock(_ label: String) -> Bool {
-        safariLockLabels.contains(label) || label.hasSuffix(".x-native-read") || label.hasSuffix(".x-unfollow")
+        label.hasSuffix(".x-native-read") || label.hasSuffix(".x-unfollow")
             || label.hasSuffix(".zoho-mail-watch")
     }
 

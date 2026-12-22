@@ -44,7 +44,7 @@ public struct AscWebhookSync: Sendable {
         public init(mode: Mode, at: Date, rows: [Row], problem: String? = nil) {
             self.mode = mode; self.at = at; self.rows = rows; self.problem = problem
         }
-        /// Short plain lines for the health check and alerts ("RepSquad: ping failed (HTTP 401)").
+        /// Short plain lines for the health check and alerts ("RepCounter: ping failed (HTTP 401)").
         public var problems: [String] {
             (problem.map { [$0] } ?? []) + rows.compactMap { r in r.problem.map { "\(r.app): \($0)" } }
         }

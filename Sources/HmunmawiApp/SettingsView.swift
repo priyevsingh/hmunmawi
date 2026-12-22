@@ -319,14 +319,17 @@ private struct AISection: View {
     @State private var testResult: String?
     @State private var testing = false
 
+    /// The budget can only stop a model whose price is known.
+    private var capApplies: Bool { ai.prices != nil || !ai.allowUnpricedModels }
+
     /// "This month: 4 rewrites · about $0.02 of $1.00" (or tokens when the price isn't known).
     private var usageLine: String {
         let u = ai.usage
         guard u.month == AISettings.monthKey(), u.calls > 0 else {
-            return "Stops calling the AI when reached. Nothing used this month."
+            return (capApplies ? "Stops calling the AI when reached." : "Doesn't stop this model: it has no price, and unpriced models are allowed above.") + " Nothing used this month."
         }
         let spend = ai.prices != nil ? "about $\(String(format: "%.2f", u.usd)) of $\(String(format: "%.2f", ai.monthlyBudget))"
-                                     : "\(u.input + u.output) tokens (add prices to track dollars)"
+                                     : "\(u.input + u.output) tokens (no price, so " + (capApplies ? "add prices to use it)" : "this budget can't stop it)")
         return "This month: \(u.calls) \(u.calls == 1 ? "call" : "calls") · \(spend)"
     }
 
@@ -454,7 +457,7 @@ private struct AISection: View {
         } footer: {
             HStack(spacing: 6) {
                 Text("Off by default. Next steps work without it.").font(.footnote).foregroundStyle(.secondary)
-                InfoTip("Your key stays in this Mac's Keychain and goes only to the provider you pick, over HTTPS (Ollama runs on this Mac). Each AI feature sends only what it works on (for example your weekly numbers, a review you answer, or a reply you paste), and nothing is sent without a key and within your budget. The provider's privacy terms apply to what it receives.")
+                InfoTip("Your key stays in this Mac's Keychain and goes only to the provider you pick, over HTTPS (Ollama runs on this Mac). Each AI feature sends only what it works on (for example your weekly numbers, a review you answer, or a reply you paste), and nothing is sent without a key or, for a model with a known price, once your budget is used up. The provider's privacy terms apply to what it receives.")
             }
         }
         .task { await ai.checkKey() }
@@ -588,7 +591,7 @@ private struct ConnectionsForm: View {
                 Section {} header: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("AI accounts").font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                        Text("Read-only API spend, monthly limits and 80% / 100% alerts.").font(.callout).foregroundStyle(.secondary)
+                        Text("Read-only API spend and monthly limits. Ready-made rules can alert you at 80% and 100%.").font(.callout).foregroundStyle(.secondary)
                     }
                     .padding(.top, 8)
                 }

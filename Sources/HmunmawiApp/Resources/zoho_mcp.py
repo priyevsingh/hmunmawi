@@ -93,7 +93,7 @@ def pause_reason() -> str | None:
         return None
     try:
         r = subprocess.run(["/usr/bin/python3", script, "should-defer", "--scope", "claude_cli"], capture_output=True,
-                           text=True, timeout=30, env={**os.environ, "ASC_INSIGHTS_HUB": "1"})
+                           text=True, timeout=30)
         d = json.loads(r.stdout or "{}")
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None

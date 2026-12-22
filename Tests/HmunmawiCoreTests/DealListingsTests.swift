@@ -81,7 +81,7 @@ import Testing
         let ig = DealDirectory.builtIn.first { $0.id == "indie-goodies" }!
         let subRBD = DealSubmission(
             directoryID: "rare-big-deal",
-            appName: "Body Vitals",
+            appName: "Body Notes",
             productURL: "https://example.com/bv",
             shortDescription: "Health widget",
             dealSummary: "60% off",
@@ -93,14 +93,14 @@ import Testing
         let fromComment = DealFormatters.resolveLiveListingURL(
             for: subRBD,
             directory: rbd,
-            mergeComment: "Merged! Live at https://rarebigdeal.com/products/body-vitals"
+            mergeComment: "Merged! Live at https://rarebigdeal.com/products/body-notes"
         )
-        #expect(fromComment == "https://rarebigdeal.com/products/body-vitals")
-        #expect(DealFormatters.resolveLiveListingURL(for: subRBD, directory: rbd) == "https://rarebigdeal.com/products/body-vitals")
+        #expect(fromComment == "https://rarebigdeal.com/products/body-notes")
+        #expect(DealFormatters.resolveLiveListingURL(for: subRBD, directory: rbd) == "https://rarebigdeal.com/products/body-notes")
 
         let subIG = DealSubmission(
             directoryID: "indie-goodies",
-            appName: "Body Vitals",
+            appName: "Body Notes",
             productURL: "https://example.com/bv",
             iconURL: "https://example.com/icon.png",
             shortDescription: "Health widget",

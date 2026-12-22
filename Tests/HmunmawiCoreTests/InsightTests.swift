@@ -143,4 +143,18 @@ import Testing
         var plain = m; plain.period = nil
         #expect(InsightEngine.unusual(plain)?.title.contains("since") == true)
     }
+
+    /// A running total that dips once (a refund, a corrected report) used to be read as a daily figure: "37 a day".
+    @Test func aRunningTotalThatDipsIsStillATotal() throws {
+        let days = (1...20).map { String(format: "2026-11-%02d", $0) }
+        let total = (1...20).map { $0 == 12 ? 9.0 : Double($0) }
+        let e = StoredEvent(id: 1, source: "scriptfeed", kind: "history.series", app: "App", payload: .object([
+            "days": .array(days.map(JSONValue.string)), "paying": .array(total.map(JSONValue.number)),
+            "weekly_mrr_usd": .array(total.map(JSONValue.number))]), occurredAt: 1_795_150_000_000)
+        let m = MetricExtractor.extract([e], now: Date(timeIntervalSince1970: 1_795_200_000))
+        let paying = try #require(m.first { $0.key.contains("paying") })
+        #expect(paying.points.map(\.1).max() ?? 99 <= 11)
+        #expect(paying.points.allSatisfy { $0.1 >= 0 })
+        #expect(m.filter { $0.key.contains("mrr") }.allSatisfy { !$0.perDay })
+    }
 }

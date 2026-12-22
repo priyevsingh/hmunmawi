@@ -10,9 +10,9 @@ import Testing
         #expect(MacJobRetry.isSoftSafariFailure("NoTab: the tab we opened is gone"))
         #expect(!MacJobRetry.isSoftSafariFailure("read failed: signed out"))
         #expect(!MacJobRetry.isSoftSafariFailure(""))
-        #expect(MacJobRetry.usesSafariLock("com.escapethematrix.x-native-read"))
-        #expect(MacJobRetry.usesSafariLock("com.escapethematrix.zoho-mail-watch"))
-        #expect(!MacJobRetry.usesSafariLock("com.escapethematrix.venv-guard"))
+        #expect(MacJobRetry.usesSafariLock("com.example.x-native-read"))
+        #expect(MacJobRetry.usesSafariLock("com.example.zoho-mail-watch"))
+        #expect(!MacJobRetry.usesSafariLock("com.example.folder-check"))
     }
 
     @Test func backoffIsOneFiveFifteenThirtyMinutesAndStopsAtNextSlot() {
@@ -41,13 +41,13 @@ import Testing
         let url = FileManager.default.temporaryDirectory.appending(path: "job-retries-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
 
-        let first = MacJobRetry.record(label: "com.escapethematrix.x-native-read", ok: false, soft: true,
+        let first = MacJobRetry.record(label: "com.example.x-native-read", ok: false, soft: true,
                                        reason: "another job is using Safari", now: now,
                                        nextSlot: now.addingTimeInterval(3600), previous: nil)!
         #expect(first.suppressFailureCard && first.attempts == 0 && first.nextRetryAt == now.addingTimeInterval(60))
-        MacJobRetry.save(["com.escapethematrix.x-native-read": first], to: url)
+        MacJobRetry.save(["com.example.x-native-read": first], to: url)
         let loaded = MacJobRetry.load(from: url)
-        #expect(loaded["com.escapethematrix.x-native-read"] == first)
+        #expect(loaded["com.example.x-native-read"] == first)
 
         let tooSoon = MacJobRetry.shouldStartRetry(first, now: now.addingTimeInterval(30))
         #expect(!tooSoon.go && tooSoon.state.attempts == 0)
@@ -62,7 +62,7 @@ import Testing
         }
         #expect(state.attempts == 4 && state.exhausted && state.nextRetryAt == nil)
         #expect(!state.suppressFailureCard)  // budget used: one notice may be shown
-        let done = MacJobRetry.record(label: "com.escapethematrix.x-native-read", ok: true, soft: false,
+        let done = MacJobRetry.record(label: "com.example.x-native-read", ok: true, soft: false,
                                       reason: nil, now: now.addingTimeInterval(2000), nextSlot: nil, previous: state)
         #expect(done == nil)
     }

@@ -72,8 +72,14 @@ public enum MetricExtractor {
         zip(pts, pts.dropFirst()).map { a, b in (b.0, max(0, b.1 - a.1)) }
     }
 
-    /// True when a series never goes down (what a running total looks like); used as a safety check.
-    static func neverFalls(_ pts: [(Date, Double)]) -> Bool { !zip(pts, pts.dropFirst()).contains { $1.1 < $0.1 } }
+    /// Whether a field's points are a day's amount (so a sentence may say "a day"), decided by what the field is, never by
+    /// how its numbers happen to look. MRR is a monthly level however it is named ("mrr_usd", "weekly_mrr_usd"); a
+    /// crash-free percentage, a rating and a subscriber count are levels too.
+    static func isPerDay(kind: String, field: String) -> Bool {
+        if kind == "history.series" { return runningTotalFields.contains(field) }
+        if field.split(separator: "_").contains("mrr") { return false }
+        return field == "units" || field == "crashed" || isMoney(field)
+    }
 
     public static func extract(_ events: [StoredEvent], now: Date = .now) -> [Metric] {
         var metrics: [String: Metric] = [:]
@@ -90,8 +96,9 @@ public enum MetricExtractor {
                 var pts = zip(days, values).compactMap { d, v -> (Date, Double)? in
                     guard let n = v.number, let date = day(d) else { return nil }; return (date, n)
                 }
-                var convertedToDaily = false
-                if e.kind == "history.series", runningTotalFields.contains(field), neverFalls(pts) { pts = daily(fromRunningTotal: pts); convertedToDaily = true }
+                // Always converted, also when the total dips once (a refund or a corrected report): a dip used to leave the raw
+                // running total in place, which then read as "averaging about 37 a day".
+                if e.kind == "history.series", runningTotalFields.contains(field) { pts = daily(fromRunningTotal: pts) }
                 guard pts.count >= 7 else { continue }
                 let key = "\(e.kind)|\(e.app ?? "")|\(field)"
                 // The script feed's "paying" series is new paying customers in its report window (new subscribers +
@@ -102,7 +109,7 @@ public enum MetricExtractor {
                 var m = Metric(key: key, name: label, app: e.app,
                                better: better(e.payload, field, kind: e.kind), isCount: false,
                                isMoney: isMoney(field), points: pts)
-                m.perDay = convertedToDaily
+                m.perDay = e.kind == "history.series" && isPerDay(kind: e.kind, field: field)
                 m.family = "\(e.kind)|\(field)"
                 m.additive = e.payload[path: "additive"]?.array?.contains(.string(field)) ?? false
                 m.period = e.payload[path: "periods.\(field)"]?.string
@@ -152,7 +159,7 @@ public enum MetricExtractor {
                                 better: protocolDirection["\(kind)|\(field)"], isCount: field == "units" || field == "crashed",
                                 isMoney: isMoney(field), points: values.sorted { $0.key < $1.key }.map { ($0.key, $0.value) })
                 // A day's units, crashes or proceeds; a crash-free percentage or MRR (a monthly level reported daily) is a level.
-                dm.perDay = dm.isCount || (dm.isMoney && !field.hasPrefix("mrr"))
+                dm.perDay = isPerDay(kind: kind, field: field)
                 metrics[key] = dm
             }
         }
@@ -200,7 +207,7 @@ public enum MetricExtractor {
             var m = Metric(key: "total|\(family)", name: parts[0].name, app: nil, better: parts[0].better,
                            isCount: parts[0].isCount, isMoney: parts[0].isMoney, points: total)
             m.family = family
-            m.perDay = parts[0].perDay
+            m.perDay = parts.allSatisfy(\.perDay)
             m.breakdowns["app"] = series
             // Purchases also split by country and plan, read from the events themselves.
             if family.hasPrefix("count|revenue.") {

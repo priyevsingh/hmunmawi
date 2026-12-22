@@ -29,7 +29,7 @@ Give this guide to your coding agent when you want it to help connect and inspec
 | **Setup & Health** | `hm doctor`, `hm status`, `hm services` | `hm set-key connection=<id> field=<key> value=-` |
 | **Apps & Reviews** | `hm review-list`, `hm data-read` | `hm_act` (`review-reply`, `shield-fix item=submit`) |
 | **Routines & Jobs** | `hm routine-list`, `hm usage`, `hm unfollow-status` | `hm_change` (`routine-add`, `routine-remove`, `set`) |
-| **Web & Outreach** | `hm deals-list`, `hm deals-links`, `hm subscribers-list` | `hm_act` (`deploy-redeploy`, `outreach-send`, `release-notify-draft`) |
+| **Web & Outreach** | `hm deals-list`, `hm deals-links`, `hm subscribers-list` (once you allow it) | `hm_act` (`deploy-redeploy`, `outreach-send`, `release-notify-draft`) |
 
 ## How the Human + Agent Handoff Works
 

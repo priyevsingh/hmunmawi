@@ -6,7 +6,7 @@ import Testing
     @Test func startupReclassifiesRefundDeclinedAndLeavesCorrectRowsAlone() async throws {
         let store = try Store(path: ":memory:")
         let declined = Event(
-            source: "live", kind: "revenue.refund", app: "Body Vitals",
+            source: "live", kind: "revenue.refund", app: "Body Notes",
             payload: .object([
                 "label": .string("refund declined"),
                 "detail": .string("Weekly · 69 THB"),
@@ -14,11 +14,11 @@ import Testing
             ]),
             occurredAt: 1_783_000_000_000, dedupeKey: "reclass-declined")
         let realRefund = Event(
-            source: "live", kind: "revenue.refund", app: "Body Vitals",
+            source: "live", kind: "revenue.refund", app: "Body Notes",
             payload: .object(["facts": .object(["notificationType": .string("REFUND"), "price": .number(2.99)])]),
             occurredAt: 1_783_000_000_001, dedupeKey: "reclass-refund")
         let freeTrial = Event(
-            source: "live", kind: "revenue.purchase", app: "Presence",
+            source: "live", kind: "revenue.purchase", app: "Posture",
             payload: .object([
                 "label": .string("free trial started"),
                 "facts": .object([
@@ -28,7 +28,7 @@ import Testing
             ]),
             occurredAt: 1_783_000_000_002, dedupeKey: "reclass-free")
         let paid = Event(
-            source: "live", kind: "revenue.purchase", app: "Presence",
+            source: "live", kind: "revenue.purchase", app: "Posture",
             payload: .object(["facts": .object(["notificationType": .string("SUBSCRIBED"), "price": .number(6.99)])]),
             occurredAt: 1_783_000_000_003, dedupeKey: "reclass-paid")
 

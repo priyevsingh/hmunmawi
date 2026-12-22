@@ -106,6 +106,7 @@ struct ReleaseSubscribersSheet: View {
     @State private var autoDraftOnRelease = true
     @State private var customSubject = ""
     @State private var customTemplate = ""
+    @AppStorage(MailSender.signOffKey) private var signOff = ""
     @State private var templateExpanded = false
 
     init(model: AppModel, initialApp: String? = nil) {
@@ -365,6 +366,15 @@ struct ReleaseSubscribersSheet: View {
                     .onChange(of: allowPatchUpdates) { _, _ in saveToggles(for: targetApp) }
             }
 
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Your sign-off", text: $signOff, prompt: Text("Sam, example.com"))
+                    .textFieldStyle(.roundedBorder)
+                    .input(.text(ReleaseNotifyTemplate.signOffLimit), $signOff)
+                Text("Ends every update note and outreach email. Nothing is sent until you fill it in.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             DisclosureGroup("Customize email template & anti-spam check", isExpanded: $templateExpanded) {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -410,12 +420,12 @@ struct ReleaseSubscribersSheet: View {
                             }
                         }
 
-                        Text("Tokens: {{app}}, {{version}}, {{whats_new_section}}, {{app_store_url}}, {{greeting_name}}")
+                        Text("Tokens: {{app}}, {{version}}, {{whats_new_section}}, {{app_store_url}}, {{greeting_name}}, {{sign_off}}")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
 
-                        Text("Anti-spam reminder: keep it plain text with 1 link, sign off with \(ReleaseNotifyTemplate.signOff), and keep the unsubscribe instruction.")
+                        Text("Anti-spam reminder: keep it plain text with 1 link, and keep your sign-off and the unsubscribe instruction.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -717,7 +727,8 @@ struct ReleaseSubscribersSheet: View {
             whatsNew: "Bug fixes and improvements.",
             appStoreURL: appStoreURL,
             subscriberName: "Alex",
-            config: previewConfig
+            config: previewConfig,
+            signOff: signOff
         )
         return ReleaseNotifySpamLint.problem(
             rendered.body,
