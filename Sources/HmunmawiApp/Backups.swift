@@ -25,6 +25,8 @@ final class Backups {
     }
 
     private(set) var entries: [Entry] = []
+    /// The folder has been read at least once (full copies are checked while it is read, which takes a few seconds).
+    private(set) var listed = false
     private(set) var lastResult: String?
     private(set) var iCloudStatus: String?
 
@@ -137,6 +139,7 @@ final class Backups {
             }.value
             checked = results
             entries = list
+            listed = true
         }
     }
 

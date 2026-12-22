@@ -31,6 +31,7 @@ import HmunmawiCore
 @Suite struct SentenceCapitalTests {
     @Test func appAndProductNamesKeepTheirCapital() {
         #expect(StoryCards.midSentence("RepCounter downloads are up", names: ["RepCounter"]) == "RepCounter downloads are up")
+        #expect(StoryCards.midSentence("Sample Tours seen on Google up", names: ["Sample Tours"]) == "Sample Tours seen on Google up")
         #expect(StoryCards.midSentence("Google clicks are up") == "Google clicks are up")
         #expect(StoryCards.midSentence("Sales are up", names: ["Sale"]) == "sales are up")
     }

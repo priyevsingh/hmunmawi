@@ -16,6 +16,12 @@ enum StoryCards {
         return named || startsWithName(text) ? text : text.prefix(1).lowercased() + text.dropFirst()
     }
 
+    /// Your apps, projects and websites, by name.
+    @MainActor static func ownNames(_ model: AppModel) -> [String] {
+        let projects = ProjectStore.shared.projects
+        return model.snapshots("app.snapshot").compactMap(\.app) + projects.map(\.name) + projects.flatMap(\.members)
+    }
+
     /// The five to tell: wins first, then worries, strongest first.
     static func pick(_ all: [Finding]) -> [Finding] {
         let wins = all.filter { $0.lane == .win }.sorted { $0.score > $1.score }
