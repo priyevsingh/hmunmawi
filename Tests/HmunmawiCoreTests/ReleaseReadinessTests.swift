@@ -243,12 +243,12 @@ import Testing
     }
 
     @Test func feedShowsFreeTrialsAheadOfOlderCancellations() {
-        let trial = Self.ev(1, "revenue.free", hoursAgo: 0.5, app: "Presence")
-        let intro = Self.ev(2, "revenue.free", hoursAgo: 18, app: "RepSquad")
-        let cancelled = Self.ev(3, "revenue.cancelled", hoursAgo: 20, app: "RepSquad")
-        let renewal = Self.ev(4, "revenue.renewal", hoursAgo: 30, app: "Body Vitals")
+        let trial = Self.ev(1, "revenue.free", hoursAgo: 0.5, app: "Posture")
+        let intro = Self.ev(2, "revenue.free", hoursAgo: 18, app: "RepCounter")
+        let cancelled = Self.ev(3, "revenue.cancelled", hoursAgo: 20, app: "RepCounter")
+        let renewal = Self.ev(4, "revenue.renewal", hoursAgo: 30, app: "Body Notes")
         #expect(MenuBarFacts.feed([cancelled, renewal, intro, trial], limit: 4).map(\.id) == [1, 2, 3, 4])
-        #expect(MenuBarFacts.feed([cancelled, renewal, intro, trial], limit: 2).map(\.app) == ["Presence", "RepSquad"])
+        #expect(MenuBarFacts.feed([cancelled, renewal, intro, trial], limit: 2).map(\.app) == ["Posture", "RepCounter"])
     }
 
     @Test func todayCountsOnlyRealRefundsNotCancellationsOrDeclined() {
@@ -270,7 +270,7 @@ import Testing
 
 }
 
-/// Owner extras (P S's hub paths, AI pause, Zoho, X file feed, watcher, fixed time zone) are off for everyone else.
+/// Owner extras (a hub's paths, AI pause, Zoho, X file feed, watcher, fixed time zone) are off for everyone else.
 @Suite struct OwnerConfigGatingTests {
     @Test func newUsersGetNoOwnerExtras() {
         let c = OwnerConfig()

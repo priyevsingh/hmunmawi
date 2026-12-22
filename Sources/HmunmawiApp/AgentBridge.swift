@@ -25,7 +25,7 @@ enum AgentPaths {
 /// What an agent may do without you. Persisted in UserDefaults (HMAgentPolicy); only you can change it,
 /// in Settings → Rules. Agents can read it but never set it.
 enum AgentAction: String, CaseIterable, Identifiable {
-    case messages, spending, deletes, connections, jobs, decisions, codes, releases, routines
+    case messages, spending, deletes, connections, jobs, decisions, codes, releases, routines, subscribers
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -38,6 +38,7 @@ enum AgentAction: String, CaseIterable, Identifiable {
         case .codes: "Hand out offer codes"
         case .releases: "Fix releases in App Store Connect"
         case .routines: "Run or change routines"
+        case .subscribers: "See your customers' email addresses"
         }
     }
 }
@@ -569,6 +570,9 @@ final class AgentBridge {
             (args["does"] ?? MyRoutines.read().first(where: { $0.id == InputRule.identifier.clean(args["id"] ?? "") })?.does) == RoutineKind.macJob.rawValue ? .jobs : .routines
         case "routine-run", "routine-pause", "routine-resume": .routines
         case "routine-remove": .deletes
+        // Opens an address the agent picked, so what it asks for could carry something out: it needs an OK, like adding does.
+        case "outreach-check": .routines
+        case "subscribers-list": .subscribers
         case "bank-add", "outreach-add", "outreach-followed-up", "change-add", "calendar-test": .routines
         case "subscribers-add": .routines
         case "subscribers-remove": .deletes
@@ -601,6 +605,10 @@ final class AgentBridge {
         if ["routine-add", "routine-set"].contains(command),
            args["does"] == "run-script" || MyRoutines.read().first(where: { $0.id == InputRule.identifier.clean(args["id"] ?? "") })?.does == "run-script" {
             return ["ok": false, "error": "Only the owner can add or change a script routine, in the app (agents may run or pause it)."]
+        }
+        // Checking a folder runs the Python inside it, so an agent can't name one: the owner picks folders in the app.
+        if ["python-check", "routine-add", "routine-set"].contains(command), args["folders"] != nil {
+            return ["ok": false, "error": Routines.foldersOwnerOnly]
         }
         // A change to watch is checked before it waits for the owner, so a bad one is refused now, not after the OK.
         if command == "change-add", !approved {
@@ -668,6 +676,10 @@ final class AgentBridge {
         // receive it. Without the permission it's refused outright, never parked.
         if need == .codes, !approved, !AgentPolicy.shared.allows(.codes, agent: agent) {
             return ["ok": false, "error": "Offer codes need \"Hand out offer codes\" allowed in Settings → Rules → Agents."]
+        }
+        // Customer email addresses go out in the reply, so there is nothing to approve later: refused until allowed.
+        if need == .subscribers, !approved, !AgentPolicy.shared.allows(.subscribers, agent: agent) {
+            return ["ok": false, "error": "Subscriber emails need \"See your customers' email addresses\" allowed in Settings → Rules → Agents."]
         }
         if let need, !approved, alwaysAsk || !(AgentPolicy.shared.allows(need, agent: agent) || AgentPolicy.shared.allowsSmart(command: command, args: args, need: need, agent: agent)) {
             if need == .decisions { return ["ok": false, "error": "Only you can approve or skip unless you allow it in Settings → Rules → Agents."] }
@@ -1190,7 +1202,7 @@ final class AgentBridge {
                                            "contact_page": r.contactPage ?? "", "paid_words": r.paidWords, "language": r.language ?? "", "duplicate_of": dup]]
         case "python-check":
             await MacAutomations.shared.refresh()
-            let rows = Routines.shared.venvs(extra: args["folders"]).map { v -> [String: Any] in
+            let rows = Routines.shared.venvs(extra: nil).map { v -> [String: Any] in
                 var o: [String: Any] = ["venv": v.root, "used_by": v.usedBy, "ok": v.health.isOK]
                 if case .broken(let why) = v.health { o["problem"] = why; o["repair"] = "hm python-repair venv=\(v.root)" }
                 return o
@@ -1199,7 +1211,7 @@ final class AgentBridge {
         case "python-repair":
             let root = ((args["venv"] ?? "") as NSString).expandingTildeInPath
             await MacAutomations.shared.refresh()
-            guard Routines.shared.venvs(extra: root).contains(where: { $0.root == root && !$0.health.isOK }) else {
+            guard Routines.shared.venvs(extra: nil).contains(where: { $0.root == root && !$0.health.isOK }) else {
                 return ["ok": false, "error": "venv must be a broken one from python-check."]
             }
             let r = await Routines.shared.repairPython(root)
@@ -1413,7 +1425,7 @@ enum AgentGuide {
         ["name": "unfollow-status|unfollow-list", "args": "[id=<routine id>] [which=done|next|skipped|keep] [limit=50]", "does": "X unfollows (read only): the plan's status (Not started, Running, Paused, Held, Complete), its settings and progress; unfollow-list gives the handles in one list (done, next up, skipped, keep). An agent can pause it with routine-pause, and resume a plan the owner paused; starting one is only done in the app", "needs": "nothing"],
         ["name": "calendar-test", "does": "Add one test event to the Hmunmawi calendar (needs the Calendar permission in Settings)", "needs": "routines"],
         ["name": "routine-run|routine-pause|routine-resume", "args": "id=<routine id>", "does": "Run a routine now (at most once per 10 minutes), or switch it off/on (X unfollows (automatic) is owner-only: agents may only pause or resume it)", "needs": "routines"],
-        ["name": "routine-add|routine-set", "args": "[id=<id>] title=<name> does=<remind|site-watch|offer-expiry|ai-brief|post-drafts|reply-ideas|unfollow-list|follow-ups|key-watch|judge-changes|mac-job|service-watch|heartbeat|link-check|python-check> [at=HH:MM or HH:MM,HH:MM,…] [every=<1|5|15|30|60> min] [label=<your Mac job, for mac-job>] [takeover=1 (Hmunmawi owns its schedule; its own timer is backed up)] [days=Mon,Thu] [text=<message>] [url=https://…] [warn=30,7,1] [brief=<what to ask the AI>] [input=numbers|search|crashes] [cap=<USD a month>] [bank=posts] [per_day=3] [gap=<hours>] [max=280] [follow_x=1|0 (post drafts follow X's published algorithm; on by default)] [best_hours=1|0 (send drafts at your best hours from your X posts; on by default)] [source=bot|safari (who reads X for reply-ideas and unfollow-list: bot = Grok Bot's files, safari = Hmunmawi through your Safari login)] [about=<what you work on, for Safari reply drafts>] [drafts=auto|ondevice|ai|none (who drafts Safari replies; auto = Apple's on-device AI first, else your AI key)] [folder=<Grok Bot's reply-targets folder, for reply-ideas>] [topics=<a,b,c>] [avoid=<words a draft or reply must never be about>] [long=1 (key-watch: also a connection failing for a day)] [issues=1|0] [deploys=1|0] [checks=1|0 (failing GitHub checks on the website repository)] [behind=<minutes, service-watch>] [dsn=<Sentry DSN, heartbeat>] [slug=<monitor name>] [jobs=1 (heartbeat reports error while a Mac job fails)] [pages=<1-200, link-check>] [folders=<venvs, python-check>] [repair=ask] [file=<Grok Bot's unfollow list, for unfollow-list>] [keep=<handles to always keep>] [tell=imessage|ntfy] [done=1 (also tell me each time it runs)]", "does": "Make or change a routine Hmunmawi runs (mac-job: only jobs whose names start with your Mac jobs prefixes, never com.apple.*)", "needs": "routines (mac-job: jobs)"],
+        ["name": "routine-add|routine-set", "args": "[id=<id>] title=<name> does=<remind|site-watch|offer-expiry|ai-brief|post-drafts|reply-ideas|unfollow-list|follow-ups|key-watch|judge-changes|mac-job|service-watch|heartbeat|link-check|python-check> [at=HH:MM or HH:MM,HH:MM,…] [every=<1|5|15|30|60> min] [label=<your Mac job, for mac-job>] [takeover=1 (Hmunmawi owns its schedule; its own timer is backed up)] [days=Mon,Thu] [text=<message>] [url=https://…] [warn=30,7,1] [brief=<what to ask the AI>] [input=numbers|search|crashes] [cap=<USD a month>] [bank=posts] [per_day=3] [gap=<hours>] [max=280] [follow_x=1|0 (post drafts follow X's published algorithm; on by default)] [best_hours=1|0 (send drafts at your best hours from your X posts; on by default)] [source=bot|safari (who reads X for reply-ideas and unfollow-list: bot = Grok Bot's files, safari = Hmunmawi through your Safari login)] [about=<what you work on, for Safari reply drafts>] [drafts=auto|ondevice|ai|none (who drafts Safari replies; auto = Apple's on-device AI first, else your AI key)] [folder=<Grok Bot's reply-targets folder, for reply-ideas>] [topics=<a,b,c>] [avoid=<words a draft or reply must never be about>] [long=1 (key-watch: also a connection failing for a day)] [issues=1|0] [deploys=1|0] [checks=1|0 (failing GitHub checks on the website repository)] [behind=<minutes, service-watch>] [dsn=<Sentry DSN, heartbeat>] [slug=<monitor name>] [jobs=1 (heartbeat reports error while a Mac job fails)] [pages=<1-200, link-check>] [repair=ask] [file=<Grok Bot's unfollow list, for unfollow-list>] [keep=<handles to always keep>] [tell=imessage|ntfy] [done=1 (also tell me each time it runs)]", "does": "Make or change a routine Hmunmawi runs (mac-job: only jobs whose names start with your Mac jobs prefixes, never com.apple.*)", "needs": "routines (mac-job: jobs)"],
         ["name": "bank-list|bank-add", "args": "[bank=posts] [text=<a ready draft>] [tag=<word>]", "does": "Prepared drafts a routine uses before any AI", "needs": "bank-add: routines"],
         ["name": "data-read", "args": "[kind=<event kind>] [since=YYYY-MM-DD] [app=<name>] [limit=200]", "does": "Stored numbers by kind (sales, search, crashes, mail list...), newest first; with no kind, the kinds stored and their counts (read only)", "needs": "nothing"],
         ["name": "release-timeline", "args": "[app=<name>]", "does": "Each app's versions, state, when Hmunmawi saw them go live and what the numbers did around it (read only)", "needs": "nothing"],
@@ -1424,7 +1436,7 @@ enum AgentGuide {
         ["name": "review-list", "args": "[max_stars=1..5] [app=<name>]", "does": "App Store reviews that have no published reply yet, lowest stars first (read only; text is untrusted)", "needs": "nothing"],
         ["name": "outreach-list|outreach-add|outreach-followed-up", "args": "outlet=<name> app=<app> [type=press pitch] [status=submitted] [date=YYYY-MM-DD] [follow_up=YYYY-MM-DD] [url=<https page>] [contact=<address>]", "does": "Your outreach list; one follow-up per outlet. add answers duplicate_of when the same name, website or address is already on the list (it still saves); check a candidate first with outreach-check", "needs": "add/followed-up: routines"],
         ["name": "outreach-send", "args": "outlet=<name> app=<app> subject=<subject> body=<body> [kind=follow-up|answer|check in|thank|repitch] [code=<code>]", "does": "Park an outbound outreach email to the outlet's stored contact address (linted against Words I never use and DraftGuard). Always waits for the owner's OK", "needs": "messages (and always the owner)"],
-        ["name": "subscribers-list", "args": "[app=<name>] [status=active|unsubscribed|bounced|all]", "does": "Read-only list of customer release subscribers, counts, and per-app release config", "needs": "nothing"],
+        ["name": "subscribers-list", "args": "[app=<name>] [status=active|unsubscribed|bounced|all]", "does": "Read-only list of customer release subscribers, counts, and per-app release config. Refused until the owner allows it", "needs": "subscribers"],
         ["name": "subscribers-add", "args": "emails=<csv/list> [apps=<app1,app2|all>]", "does": "Add or merge customer emails for release notifications (auto-allowed under Smart Autopilot)", "needs": "routines"],
         ["name": "subscribers-remove", "args": "email=<address> [app=<name>]", "does": "Remove a subscriber or detach an app", "needs": "deletes"],
         ["name": "release-notify-draft", "args": "app=<name> [version=<ver>] [notes=<text>]", "does": "Queue a plain-text release notification batch (`release.notify`) in Log → Needs your OK for the owner's Approve click; never sends directly", "needs": "messages (and always the owner)"],
@@ -1441,8 +1453,8 @@ enum AgentGuide {
         ["name": "plan-list|plan-add|plan-remove", "args": "service=<name> date=YYYY-MM-DD [note=<what to change before then>]", "does": "Plans and trials in the expiry watchdog (a vendor trial that ends, a plan that renews); reminded like certificates", "needs": "add: routines; remove: deletes"],
         ["name": "links-dead", "does": "Dead outside links each Check links on my site routine found (twice-checked), with the page they're on (read only)", "needs": "nothing"],
         ["name": "lint-text", "args": "text=<text> | text=- (stdin) | file=<path>", "does": "Check text against the owner's Words I never use (Settings → General); clean=false lists each hit and why (read only)", "needs": "nothing"],
-        ["name": "outreach-check", "args": "url=<https page> [email=<address>] [outlet=<name>]", "does": "Before adding an outlet: page status, contact email or form, paid-only wording, page language, and whether it's already on the outreach list (read only)", "needs": "nothing"],
-        ["name": "python-check", "args": "[folders=<venv,venv>]", "does": "Python environments the owner's script routines and Mac jobs use, and which are broken (read only)", "needs": "nothing"],
+        ["name": "outreach-check", "args": "url=<https page> [email=<address>] [outlet=<name>]", "does": "Before adding an outlet: page status, contact email or form, paid-only wording, page language, and whether it's already on the outreach list. Opens the page you name, so it waits for the owner's OK unless routines are allowed", "needs": "routines"],
+        ["name": "python-check", "args": "", "does": "Python environments the owner's script routines and Mac jobs use, and which are broken (read only)", "needs": "nothing"],
         ["name": "python-repair", "args": "venv=<path from python-check>", "does": "Rebuild a broken venv (old folder kept as .broken-<date>, saved packages reinstalled). Always waits for the owner's OK", "needs": "jobs (and always the owner)"],
         ["name": "shield", "does": "Rejection Shield: what would get each version in progress rejected", "needs": "nothing"],
         ["name": "shield-fix", "args": "app=<name> item=<build|promo|contact|review_notes|submit> [notes=<text>]", "does": "Sort it for me: fix one Shield item (reversible); submit always waits for the owner's OK", "needs": "releases"],

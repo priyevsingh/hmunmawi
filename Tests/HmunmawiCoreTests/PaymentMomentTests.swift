@@ -7,7 +7,7 @@ import Testing
 
     func ev(_ kind: String, minutesAgo: Double = 1, price: Double? = nil, offerType: Int? = nil,
             discount: String? = nil, subtype: String? = nil, label: String? = nil, detail: String? = nil,
-            app: String? = "Presence", id: Int64 = 1) -> StoredEvent {
+            app: String? = "Posture", id: Int64 = 1) -> StoredEvent {
         var facts: [String: JSONValue] = [:]
         if let price { facts["price"] = .number(price); facts["currency"] = .string("USD") }
         if let offerType { facts["offerType"] = .number(Double(offerType)) }
@@ -105,14 +105,14 @@ import Testing
     }
 
     @Test func headlinesNameTheKindAndApp() {
-        #expect(PaymentMoment.headline(ev("revenue.purchase", price: 4.99, app: "Body Vitals")) == "New sale · Body Vitals")
-        #expect(PaymentMoment.headline(ev("revenue.renewal", app: "Rep Squad")) == "Renewal · Rep Squad")
-        #expect(PaymentMoment.headline(ev("revenue.purchase", price: 0, offerType: 1, discount: "FREE_TRIAL", app: "Presence"))
-                == "Free trial · Presence")
-        #expect(PaymentMoment.headline(ev("revenue.purchase", price: 1.99, offerType: 1, app: "Presence")) == "Intro offer · Presence")
-        #expect(PaymentMoment.headline(ev("revenue.refund", app: "Presence")) == "Refund · Presence")
-        #expect(PaymentMoment.headline(ev("revenue.plan_change", subtype: "UPGRADE", app: "Rep Squad")) == "Upgrade · Rep Squad")
-        #expect(PaymentMoment.headline(ev("revenue.free", app: "Presence")) == "Free · Presence")
+        #expect(PaymentMoment.headline(ev("revenue.purchase", price: 4.99, app: "Body Notes")) == "New sale · Body Notes")
+        #expect(PaymentMoment.headline(ev("revenue.renewal", app: "Rep Counter")) == "Renewal · Rep Counter")
+        #expect(PaymentMoment.headline(ev("revenue.purchase", price: 0, offerType: 1, discount: "FREE_TRIAL", app: "Posture"))
+                == "Free trial · Posture")
+        #expect(PaymentMoment.headline(ev("revenue.purchase", price: 1.99, offerType: 1, app: "Posture")) == "Intro offer · Posture")
+        #expect(PaymentMoment.headline(ev("revenue.refund", app: "Posture")) == "Refund · Posture")
+        #expect(PaymentMoment.headline(ev("revenue.plan_change", subtype: "UPGRADE", app: "Rep Counter")) == "Upgrade · Rep Counter")
+        #expect(PaymentMoment.headline(ev("revenue.free", app: "Posture")) == "Free · Posture")
     }
 
     // MARK: Live gate vs replay
@@ -138,7 +138,7 @@ import Testing
 
     @Test func lastReplayableIsTheNewestPayment() {
         let old = ev("revenue.purchase", minutesAgo: 60, app: "A", id: 1)
-        let trial = ev("revenue.free", minutesAgo: 10, app: "Presence", id: 2)
+        let trial = ev("revenue.free", minutesAgo: 10, app: "Posture", id: 2)
         let review = StoredEvent(id: 3, source: "live", kind: "review.new", app: "A", payload: .object([:]),
                                  occurredAt: Millis(now.timeIntervalSince1970 * 1000))
         #expect(PaymentMoment.lastReplayable([old, trial, review])?.id == 2)

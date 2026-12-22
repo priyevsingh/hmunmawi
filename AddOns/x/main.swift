@@ -29,7 +29,7 @@ struct XFromFile: HmunmawiPlugin {
         func add(_ label: String, _ key: String, reasonKey: String) {
             let v = value(r[path: key])
             items.append(.object(["label": .string(label), "value": v,
-                                  "reason": v == .null ? (r[path: reasonKey] ?? .string("Not in the X file")) : .null]))
+                                  "reason": v == .null ? (r[path: "\(key)_reason"] ?? r[path: reasonKey] ?? .string("Not in the X file")) : .null]))
         }
         add("Posts", "posts_24h", reasonKey: "day_reason")
         add("Impressions", "impressions_24h", reasonKey: "day_reason")

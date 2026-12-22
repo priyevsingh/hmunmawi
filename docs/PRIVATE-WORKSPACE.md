@@ -156,7 +156,7 @@ read at the start of each run; Hmunmawi shows each value as a switch in **Settin
   **Choose…** in Settings → Jobs.
 - **What shows:** every top-level true/false, and every true/false one level down (`"warmed_up": {"reddit": true}`).
   Keys starting with `_` are notes. Well-known keys get a plain name and explanation: `reddit`, `discord`,
-  `instagram`, `youtube_shorts`, `x` (a channel; a missing key means on), `x_unfollows` (Hmunmawi's automatic unfollows; a missing key means on), `instagram_drafts`,
+  `instagram`, `youtube_shorts`, `x` (a channel; a missing key means on), `x_unfollows` (Hmunmawi's automatic unfollows; a missing key means on), `x_drafts` (daily tweet drafts and reply reminders; a missing key means on), `instagram_drafts`,
   `new_instagram_carousels`, `instagram_warmup`, and `warmed_up.reddit` / `.discord` / `.instagram` (on = the account
   is already warmed up, so no warm-up steps; a missing key means off). Any other key shows as it is named; give it
   your own words with `"_labels"` and `"_help"`.
@@ -254,7 +254,7 @@ Your scripts (or an AI job you run) do the thinking and hand over cards, to-dos 
 | **Crashes and health** | Nothing needed for Sentry. A script can print a card for anything else, such as your own server health | Crash-free sessions, Sentry's open problems in plain words, the Mac-alive heartbeat, failed Mac jobs, broken Python environments, keys, certificates, plans and trials nearing expiry |
 | **Money and offer codes** | A script can fill the Startup programs card; tools and plans are typed in the app | Payday, forecast, profit, AI credits, offer codes and their expiry |
 | **Alerts** | Nothing needed. Alerts go out through iMessage, ntfy and the calendar | One message, only if it is still true 7 minutes later, with quiet hours |
-| **Outreach and mail** | Nothing needed. Add outlets with `hm outreach-add` or in the app | Check before adding (`hm outreach-check`), a duplicate note on `outreach-add`, follow-ups due, replies matched from your mail, each change waiting for your tap |
+| **Outreach and mail** | Nothing needed. Add outlets with `hm outreach-add` or in the app | Check before adding (`hm outreach-check`, with your OK), a duplicate note on `outreach-add`, follow-ups due, replies matched from your mail, each change waiting for your tap |
 | **AI limits** | A wrapper that asks `hm ai-pause-check` before each AI job and keeps one job at a time ([below](#running-ai-jobs-on-your-own-mac)) | Plan limits, the AI job pause, the monthly AI budget |
 | **Autopilot with approval** | Scripts you trust become routines; agents call `hm` | Anything that changes something waits in Log → Waiting |
 

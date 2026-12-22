@@ -15,10 +15,7 @@ DB = HOME / "Library/Application Support/Hmunmawi/hmunmawi.sqlite"
 STATE = HOME / "Library/Application Support/Hmunmawi/agent/state.json"
 if not STATE.exists():
     STATE = HOME / "Library/Application Support/Hmunmawi/Agent/state.json"
-DEFAULT_HUB = HOME / "Documents/repos/hmunmawi-workspace"
-if not DEFAULT_HUB.exists():
-    DEFAULT_HUB = HOME / "hub"
-HUB = Path(os.environ.get("HM_HUB_DIR", str(DEFAULT_HUB))).expanduser()
+HUB = Path(os.environ.get("HM_HUB_DIR", str(HOME / "hub"))).expanduser()
 ROOT = Path(__file__).resolve().parent.parent
 AX = ROOT / "build/ax-menubar"
 if not AX.exists():

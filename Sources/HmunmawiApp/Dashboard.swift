@@ -17,7 +17,7 @@ enum StorySentence {
         let day = Date.now.formatted(.dateTime.weekday(.wide))
         var parts = ["\(pace) \(day)"]
         parts.append(today == 0 ? "no payments yet today" : "\(today) payment\(today == 1 ? "" : "s") today")
-        if let crash = facts.crashFree { parts.append(crash >= 99.5 ? "apps running smoothly" : "crashes worth a look") }
+        if facts.crashFree != nil { parts.append(facts.crashesNeedFixing ? "crashes worth a look" : "apps running smoothly") }
         let direction = Direction(facts.subscribers.map(\.1))
         if let change = direction.change, abs(change) >= 0.005 {
             parts.append("subscribers \(change > 0 ? "up" : "down") \(Int(abs(change * 100).rounded()))% on their recent average")

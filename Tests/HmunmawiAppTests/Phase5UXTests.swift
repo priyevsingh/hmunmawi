@@ -74,19 +74,19 @@ import Testing
     @MainActor @Test func shieldPrepIncludesValidBuildNumberAndFallsBackWhenMissing() {
         let vid = "ver-123"
         let validEvent = StoredEvent(
-            id: 1, source: "appstoreconnect", kind: "release.snapshot", app: "Dote",
+            id: 1, source: "appstoreconnect", kind: "release.snapshot", app: "Glow Diary",
             payload: .object(["version_id": .string(vid), "build": .string("66"), "build_processing": .string("VALID")]),
             occurredAt: 1_000)
         let invalidEvent = StoredEvent(
-            id: 2, source: "appstoreconnect", kind: "release.snapshot", app: "Dote",
+            id: 2, source: "appstoreconnect", kind: "release.snapshot", app: "Glow Diary",
             payload: .object(["version_id": .string("ver-old"), "build": .string("65"), "build_processing": .string("INVALID")]),
             occurredAt: 1_000)
 
         let b1 = ShieldPrep.validBuild(in: [invalidEvent, validEvent], versionID: vid)
         #expect(b1 == "66")
-        #expect(ShieldPrep.summary(app: "Dote", version: "1.0", item: "build", build: b1) == "Rejection Shield: attach build 66 to Dote 1.0")
-        #expect(ShieldPrep.summary(app: "Dote", version: "1.0", item: "build", build: nil) == "Rejection Shield: prepare build for Dote 1.0")
-        #expect(ShieldPrep.summary(app: "Dote", version: "1.0", item: "promo", build: "66") == "Rejection Shield: prepare promo for Dote 1.0")
+        #expect(ShieldPrep.summary(app: "Glow Diary", version: "1.0", item: "build", build: b1) == "Rejection Shield: attach build 66 to Glow Diary 1.0")
+        #expect(ShieldPrep.summary(app: "Glow Diary", version: "1.0", item: "build", build: nil) == "Rejection Shield: prepare build for Glow Diary 1.0")
+        #expect(ShieldPrep.summary(app: "Glow Diary", version: "1.0", item: "promo", build: "66") == "Rejection Shield: prepare promo for Glow Diary 1.0")
     }
 
     @MainActor @Test func supersededSetKeyPruningTargetsOnlySavedNonEmptyFields() {
@@ -96,7 +96,7 @@ import Testing
         let shield = WaitingAction(job: Job(
             id: 108, kind: "agent.request", resource: "agent", priority: 3, state: .waitingApproval,
             attempts: 0, maxAttempts: 1, runAfter: 0, owner: nil, ruleID: nil, eventID: nil,
-            payload: .object(["command": .string("shield-fix"), "args": .object(["app": .string("Dote"), "item": .string("build")])]),
+            payload: .object(["command": .string("shield-fix"), "args": .object(["app": .string("Glow Diary"), "item": .string("build")])]),
             lastError: nil, updatedAt: 0), title: "t", detail: "d")
 
         let pruned = AppModel.supersededSetKeyJobs(waiting: [w1, w2, w3, shield], connection: "vercel", savedFields: ["project"])

@@ -82,15 +82,16 @@ import Testing
         #expect(Routines.agentEdited(["url": "https://example.com"])["repair"] == nil)
     }
 
-    @MainActor @Test func foldersMustBeVenvs() {
+    @MainActor @Test func anAgentCanNeverNameAPythonFolder() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hm-venv-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir.appendingPathComponent("bin"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let r = Routines.shared
         let args = ["title": "Py", "does": "python-check", "folders": dir.path]
-        #expect(r.agentChange("routine-add", args, dryRun: true)["ok"] as? Bool == false)   // bin/ only: not a venv
+        #expect(r.agentChange("routine-add", args, dryRun: true)["ok"] as? Bool == false)
         FileManager.default.createFile(atPath: dir.appendingPathComponent("pyvenv.cfg").path, contents: Data("home = /x\n".utf8))
-        #expect(r.agentChange("routine-add", args, dryRun: true)["ok"] as? Bool == true)
+        // Even a real one: checking it would run the Python inside.
+        #expect(r.agentChange("routine-add", args, dryRun: true)["error"] as? String == Routines.foldersOwnerOnly)
     }
 }
 

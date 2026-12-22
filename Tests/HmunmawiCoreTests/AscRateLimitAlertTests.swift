@@ -48,7 +48,7 @@ import HmunmawiProtocol
         let stamp = ISO8601DateFormatter().string(from: now.addingTimeInterval(1800))
         let logs = ["refresh: PAUSED\nASC_PAUSED_UNTIL=\(stamp)\n", ""]
         let until = try #require(MacJobRetry.ascPausedUntil(logs, now: now))
-        let s = MacJobRetry.recordRateLimited(label: "com.escapethematrix.asc-insights.refresh", until: until, now: now,
+        let s = MacJobRetry.recordRateLimited(label: "com.example.store-refresh", until: until, now: now,
                                               nextSlot: now.addingTimeInterval(6 * 3600), previous: nil)
         #expect(s.nextRetryAt == until.addingTimeInterval(60))
         #expect(!s.exhausted)

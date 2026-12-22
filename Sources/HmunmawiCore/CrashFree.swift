@@ -47,8 +47,8 @@ public enum CrashFree {
         return (1...windowDays).reversed().map { now.addingTimeInterval(-Double($0) * 86_400).formatted(f) }
     }
 
-    /// One row per app and day, newest arrival winning (a later re-read of a day replaces the early one).
-    static func daily(_ events: [StoredEvent], now: Date) -> [(app: String, day: String, sessions: Int, crashed: Int, people: Int?)] {
+    /// The newest crash row of each app and day in the window (a later re-read of a day replaces the early one).
+    private static func newest(_ events: [StoredEvent], now: Date) -> [StoredEvent] {
         let days = Set(windowDayKeys(now: now))
         var best: [String: StoredEvent] = [:]
         for e in events where e.kind == "crash.daily" {
@@ -58,7 +58,24 @@ public enum CrashFree {
             if let old = best[k], (old.occurredAt, old.id) >= (e.occurredAt, e.id) { continue }
             best[k] = e
         }
-        return best.values.map { e in
+        return Array(best.values)
+    }
+
+    /// One version of an app over the window ("4.1.7", whatever its build number), nil when Sentry had no sessions of it.
+    public static func version(_ version: String, of app: String, _ events: [StoredEvent], now: Date = .now) -> AppRate? {
+        var sessions = 0, crashed = 0
+        for e in newest(events, now: now) where e.app == app {
+            for r in e.payload[path: "releases"]?.array ?? [] where r[path: "release"]?.string.map(FreezeClassifier.version) == version {
+                sessions += Int(safe: r[path: "sessions"]?.number ?? 0)
+                crashed += Int(safe: r[path: "crashed"]?.number ?? 0)
+            }
+        }
+        return sessions > 0 ? AppRate(app: app, sessions: sessions, crashed: min(crashed, sessions), crashedPeople: nil) : nil
+    }
+
+    /// One row per app and day.
+    static func daily(_ events: [StoredEvent], now: Date) -> [(app: String, day: String, sessions: Int, crashed: Int, people: Int?)] {
+        newest(events, now: now).map { e in
             let sessions = Int(safe: e.payload[path: "sessions"]?.number ?? 0)
             var crashed = Int(safe: e.payload[path: "crashed"]?.number ?? 0)
             if e.payload[path: "crashed"]?.number == nil, let r = e.payload[path: "crash_free_rate"]?.number {

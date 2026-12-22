@@ -58,7 +58,7 @@ import HmunmawiProtocol
                         actions: [RuleAction(action: "notify", resource: "ntfy")], approval: .auto, dryRun: false)
         let key = "appstoreconnect:cpp-analytics-6760609127"
 
-        let first = Event(source: "appstoreconnect", kind: "cpp_analytics.snapshot", app: "Body Vitals",
+        let first = Event(source: "appstoreconnect", kind: "cpp_analytics.snapshot", app: "Body Notes",
                           payload: .object(["app_id": .string("6760609127"), "state": .string("pending_first_report")]),
                           occurredAt: 1_000, dedupeKey: key)
         let res1 = try await store.ingest(first, rules: [rule])
@@ -71,7 +71,7 @@ import HmunmawiProtocol
         #expect(window.rows.first?.payload[path: "state"]?.string == "pending_first_report")
 
         clock.value = 2_000
-        let second = Event(source: "appstoreconnect", kind: "cpp_analytics.snapshot", app: "Body Vitals",
+        let second = Event(source: "appstoreconnect", kind: "cpp_analytics.snapshot", app: "Body Notes",
                            payload: .object(["app_id": .string("6760609127"), "state": .string("ready"), "synced_days": .number(7)]),
                            occurredAt: 2_000, dedupeKey: key)
         let res2 = try await store.ingest(second, rules: [rule])

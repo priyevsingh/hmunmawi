@@ -351,9 +351,10 @@ extension Chapter {
 /// The day in one line: the top win, but the top worry (with the app named), and the counts.
 @MainActor func storySummary(_ model: AppModel) -> (statement: String, number: String?, win: String?, worry: String?) {
         // A summary of the whole day (never a copy of one row): the top win, but the top worry.
+        let names = model.snapshots("app.snapshot").compactMap(\.app)
         func short(_ f: Finding) -> String {
             let s = f.app.map { f.title.hasPrefix($0 + ": ") ? String(f.title.dropFirst($0.count + 2)) + " (" + $0 + ")" : f.title } ?? f.title
-            return s.prefix(1).lowercased() + s.dropFirst()
+            return StoryCards.midSentence(s, names: [f.app].compactMap { $0 } + names)
         }
         let wins = model.findings.filter { $0.lane == .win }
         let worries = StoryBoard.rankedWorries(model)

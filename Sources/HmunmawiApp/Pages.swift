@@ -229,6 +229,7 @@ struct HealthPage: View {
         let crashing = rates.filter(\.needsFixing)
         let failed = HealthCheck.stillFailing(latest("job.failed", within: 1), successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
         let down = SiteStatus.stillDown(latest("site.down", within: 1), closers: model.events)
+        let web = WebsiteCheck.now(down: down)
         VStack(alignment: .leading, spacing: 14) {
             // Three equal status tiles: each says the outcome in a line, nothing stretched or empty.
             EqualRowsGrid(minWidth: 280) {
@@ -240,9 +241,9 @@ struct HealthPage: View {
                 HealthTile(title: "Mac jobs", ok: failed.isEmpty,
                            headline: failed.isEmpty ? "Every watched routine ran fine" : "\(failed.count) routine\(failed.count == 1 ? "" : "s") failed",
                            detail: failed.isEmpty ? "Checked through the day" : failed.map { EventText.describe($0) }.joined(separator: ", "), apps: [])
-                HealthTile(title: "Website", ok: down.isEmpty,
-                           headline: down.isEmpty ? "All pages loading" : "The website is down",
-                           detail: down.isEmpty ? "Checked every few minutes" : (down.first.map { EventText.describe($0) } ?? ""), apps: [])
+                HealthTile(title: "Website", ok: web.state != .down, unknown: web.state == .notChecked,
+                           headline: web.state == .up ? "Your website is up" : web.state == .down ? "Your website is down" : "Not checked",
+                           detail: web.detail, apps: [])
             }
             if let account = model.snapshots("account.snapshot").first?.payload {
                 GlassPanel(title: "Apple Developer account") {
@@ -257,7 +258,7 @@ struct HealthPage: View {
                 }
             }
             if crashTrend.count > 1 {
-                GlassPanel(title: "Crash-free sessions (Sentry), lowest of your apps each day") {
+                GlassPanel(title: "Crash-free sessions (Sentry), all apps together each day") {
                     TrendChart(title: "Crash-free", points: crashTrend, tint: Brand.Category.users, height: 150, showAxis: true, showHeader: false,
                                format: { String(format: "%.2f%%", $0) })
                 }
@@ -274,16 +275,18 @@ struct HealthPage: View {
 private struct HealthTile: View {
     let title: String
     let ok: Bool
+    /// Nothing measured it: grey, neither green nor red.
+    var unknown = false
     let headline: String
     let detail: String
     let apps: [String]
 
     var body: some View {
-        let tint = ok ? Brand.good : Brand.bad
+        let tint = unknown ? Color.secondary : ok ? Brand.good : Brand.bad
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 12) {
-                Image(systemName: ok ? "checkmark.seal.fill" : "exclamationmark.octagon.fill").font(.title)
+                Image(systemName: unknown ? "circle.dashed" : ok ? "checkmark.seal.fill" : "exclamationmark.octagon.fill").font(.title)
                     .foregroundStyle(tint.gradient).symbolEffect(.bounce, value: ok)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline).font(.headline).fixedSize(horizontal: false, vertical: true)

@@ -25,6 +25,10 @@ import Testing
         for c in Set(guide).subtracting(viaKeysOnly) {
             #expect(read.contains(c) || change.contains(c) || act.contains(c), "\(c) has no MCP tool")
         }
+        // Opens an address the agent picks: an action that asks, not a read.
+        #expect(act.contains("outreach-check") && !read.contains("outreach-check"))
+        #expect(AgentGuide.commands.first { $0["name"] == "subscribers-list" }?["needs"] == "subscribers")
+        #expect(!AgentGuide.commands.contains { ($0["args"] ?? "").contains("folders=") })
         #expect(change.contains("plan-remove") && read.contains("mail-status") && read.contains("wall-plan") && read.contains("doctor"))
     }
 }

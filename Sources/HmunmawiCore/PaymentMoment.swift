@@ -30,7 +30,7 @@ public enum PaymentMoment: Sendable {
         }
     }
 
-    /// "Free trial · Presence", "New sale · Body Vitals": the line on the moment card and the row badge.
+    /// "Free trial · Posture", "New sale · Body Notes": the line on the moment card and the row badge.
     public static func headline(_ event: StoredEvent) -> String {
         let app = event.app ?? ""
         let word: String
@@ -145,7 +145,7 @@ public enum PaymentMoment: Sendable {
         }
     }
 
-    /// Script-feed / hub outbox titles ("Presence Free trial started", tags "gift", …).
+    /// Script-feed / hub outbox titles ("Posture Free trial started", tags "gift", …).
     public static func kind(label: String, tags: String = "") -> String? {
         if tags == "test_tube" { return nil }
         if tags == "gift" { return "revenue.free" }

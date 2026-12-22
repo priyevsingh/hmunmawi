@@ -158,7 +158,7 @@ public enum XUnfollowPlan {
     /// A technical failure is not an answer about the account: it is tried again, not remembered as skipped.
     static func isTechnicalFailure(_ note: String) -> Bool {
         let n = note.lowercased()
-        return n.contains("failed") && ["etm-osa", "tab", "profile did not load", "timeout", "launch failed", "error"].contains { n.contains($0) }
+        return n.contains("failed") && ["osa failed", "tab", "profile did not load", "timeout", "launch failed", "error"].contains { n.contains($0) }
     }
 
     /// Takes the done and skipped accounts of an earlier run (the hub script's state file, a bot's file, or a plain list

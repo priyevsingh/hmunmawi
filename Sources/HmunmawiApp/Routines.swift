@@ -851,11 +851,7 @@ final class Routines {
                 guard v == "ask" else { return fail("repair can only be ask here; automatic repair is switched on by the owner, in the app.") }
                 p["repair"] = v
             }
-            if let v = args["folders"] {
-                let list = v.split(separator: ",").map { ($0.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath }
-                guard list.count <= 20, list.allSatisfy({ $0.hasPrefix("/") && PythonEnv.isVenv($0, exists: { FileManager.default.fileExists(atPath: $0) }) }) else { return fail("folders is a comma-separated list of existing venv folders (each with a pyvenv.cfg).") }
-                p["folders"] = list.joined(separator: ",")
-            }
+            if args["folders"] != nil { return fail(Self.foldersOwnerOnly) }
             if let src = args["source"] {
                 guard ["bot", "safari"].contains(src.lowercased()) else { return fail("source is bot (Grok Bot's files) or safari (Hmunmawi through your Safari login).") }
                 p["source"] = src.lowercased()
@@ -982,6 +978,8 @@ final class Routines {
         return (200..<400).contains(status) || [401, 403, 405, 429].contains(status)
     }
 
+    nonisolated static let foldersOwnerOnly = "Only the owner picks which Python folders are checked, in the app (Automations → the routine → Edit)."
+
     /// True when a well-known page answers, so "no answer from your site" can be told apart from "this Mac is offline".
     nonisolated static func internetIsUp() async -> Bool {
         for host in ["https://www.apple.com/library/test/success.html", "https://www.cloudflare.com/cdn-cgi/trace"] {
@@ -1006,6 +1004,8 @@ final class Routines {
         let failsKey = "HMRoutineFails-\(r.id)", alertedKey = "HMRoutineAlerted-\(r.id)"
         let d = UserDefaults.standard
         let host = url.host ?? url.absoluteString
+        // Health reads this answer. One slow answer isn't "down" yet: like the alert, it takes two checks in a row.
+        if up || d.integer(forKey: failsKey) >= 1 { WebsiteCheck.save(.init(at: .now, up: up, host: host), routine: r.id) }
         if up {
             d.set(0, forKey: failsKey)
             if d.bool(forKey: alertedKey) {

@@ -21,5 +21,17 @@ public enum StoryWords {
     public static let reachSentence = "How often search and YouTube showed your pages."
     public static let reachFooter = "Impressions and views, last 28 days"
     public static let reachInfo = "Times your pages appeared in Google and Bing results (impressions) plus YouTube views, over the last 28 days. "
-        + "An impression is a time your page was shown in results, not a visit: your website visitors are counted separately, under Growth."
+        + "An impression is a time your page was shown in results, not a visit: your website visitors are counted separately, in the journey further down (Visited)."
+
+    /// "Paying subscribers, last 42 days": the days a chart really covers, taken from its own points.
+    public static func spanLabel(_ what: String, _ days: [Date]) -> String {
+        guard let a = days.min(), let b = days.max(), b > a else { return what }
+        return "\(what), last \(Int((b.timeIntervalSince(a) / 86_400).rounded()) + 1) days"
+    }
+
+    /// The points of the last `days` days, counted back from the newest one (a 28-day step never shows 42 days).
+    public static func last(_ days: Int, of points: [(Date, Double)]) -> [(Date, Double)] {
+        guard let end = points.map(\.0).max() else { return [] }
+        return points.filter { $0.0 > end.addingTimeInterval(-Double(days) * 86_400 + 3_600) }
+    }
 }

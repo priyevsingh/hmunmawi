@@ -208,11 +208,16 @@ struct HealthCheck: View {
         var out: [Check] = []
 
         if !rates.isEmpty || approved.contains("sentry") {
+            // The add-on writes on each row which builds it counted, so the text follows its TestFlight switch.
+            let withTestFlight = model.events.first { $0.kind == "crash.daily" }?.payload[path: "environments"]?.string?.contains("testflight") == true
             var crash = InfoModel(icon: .symbol("checkmark.shield.fill"), tint: Brand.Category.users, title: "Crash-free sessions",
-                                  subtitle: "From Sentry sessions of production builds, the last 7 complete days, per app. TestFlight and debug builds are not counted. App Store Connect stays the official release-quality number.")
+                                  subtitle: "From Sentry sessions of \(withTestFlight ? "production and TestFlight builds" : "production builds"), the last 7 complete days, per app. \(withTestFlight ? "Debug builds are" : "TestFlight and debug builds are") not counted. App Store Connect stays the official release-quality number.")
             crash.facts = rates.compactMap { r in
                 crash.fact("app.fill", r.app, r.crashed == 0 ? "No crashes" : "\(r.crashed) of \(r.sessions) sessions crashed" + (r.isNote ? " (too few to call it a problem)" : ""))
             }
+            let live = rates.compactMap { Stability.liveLine(app: $0.app, events: model.events).map { l in "\(l)" } }
+            if live.count == 1 { crash.paragraphs.append(live[0] + ".") }
+            else if rates.count > 1 { crash.paragraphs += zip(rates, rates.map { Stability.liveLine(app: $0.app, events: model.events) }).compactMap { r, l in l.map { "\(r.app): \($0.prefix(1).lowercased() + $0.dropFirst())." } } }
             crash.points = trend
             out.append(Check(id: "crash", symbol: crashing.isEmpty ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill",
                              title: "Crash-free",
@@ -238,11 +243,12 @@ struct HealthCheck: View {
                              apps: look.compactMap(\.app), level: .caution, detail: info))
         }
 
-        if !down.isEmpty || !approved.isDisjoint(with: ["vercel", "cloudflare", "searchconsole", "bing"]) {
+        let web = WebsiteCheck.now(down: down)
+        if web.state != .notChecked || !approved.isDisjoint(with: ["vercel", "cloudflare", "searchconsole", "bing"]) {
             var site = InfoModel(icon: .symbol("globe"), tint: Brand.Category.users, title: "Website")
-            site.paragraphs = [down.isEmpty ? "All pages loading. Checked every few minutes." : (down.first.map { EventText.describe($0) } ?? "")]
-            out.append(Check(id: "site", symbol: "globe", title: "Website", value: down.isEmpty ? "Up" : "Down",
-                             level: down.isEmpty ? .good : .bad, detail: site))
+            site.paragraphs = [web.detail]
+            out.append(Check(id: "site", symbol: "globe", title: "Website", value: web.headline,
+                             level: web.state == .down ? .bad : .good, detail: site))
         }
 
         let account = model.snapshots("account.snapshot").first?.payload
@@ -282,5 +288,47 @@ struct HealthList: View {
                 .help(c.detail.paragraphs.first ?? "")
             }
         }
+    }
+}
+
+/// What is really known about the website: a "site is down" note from a script, or the last answer of the "Watch your
+/// website" routine. With neither, it says "Not checked" and how to switch the check on, never "all pages loading".
+struct WebsiteCheck: Equatable {
+    enum State { case up, down, notChecked }
+    var state: State
+    var headline: String
+    var detail: String
+
+    /// One answer of the watch routine, kept per routine.
+    struct Answer: Codable, Equatable { var at: Date; var up: Bool; var host: String }
+    static func key(_ routine: String) -> String { "HMSiteAnswer-\(routine)" }
+    static func save(_ a: Answer, routine: String) { UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: key(routine)) }
+
+    @MainActor static func now(down: [StoredEvent]) -> WebsiteCheck {
+        let watches = MyRoutines.read().filter { $0.does == RoutineKind.siteWatch.rawValue && $0.off != true && $0.elsewhere == nil }
+        let answers = watches.compactMap { r in
+            UserDefaults.standard.data(forKey: key(r.id)).flatMap { try? JSONDecoder().decode(Answer.self, from: $0) }
+        }
+        return make(downNote: down.first.map { EventText.describe($0) }, watching: !watches.isEmpty, answers: answers)
+    }
+
+    static func make(downNote: String?, watching: Bool, answers: [Answer], now: Date = .now) -> WebsiteCheck {
+        if let downNote { return WebsiteCheck(state: .down, headline: "Down", detail: downNote) }
+        // An answer older than a day says nothing about now (the Mac was off, or the routine is paused).
+        let fresh = answers.filter { now.timeIntervalSince($0.at) < 86_400 }.sorted { $0.at < $1.at }
+        if let bad = fresh.last(where: { !$0.up }) {
+            return WebsiteCheck(state: .down, headline: "Down", detail: "\(bad.host) didn't answer at \(time(bad.at)).")
+        }
+        if let oldest = fresh.first {
+            let hosts = Array(Set(fresh.map(\.host))).sorted().joined(separator: ", ")
+            return WebsiteCheck(state: .up, headline: "Up", detail: "\(hosts) answered at \(time(oldest.at)). One page is checked, not every page.")
+        }
+        return WebsiteCheck(state: .notChecked, headline: "Not checked",
+                            detail: watching ? "Your website watch hasn't had an answer in the last day. It runs while Hmunmawi is open."
+                                : "Nothing checks your website yet. Add \u{201C}Watch your website\u{201D} in Automations to be told when it goes down.")
+    }
+
+    private static func time(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : d.formatted(.dateTime.day().month(.abbreviated).hour().minute())
     }
 }

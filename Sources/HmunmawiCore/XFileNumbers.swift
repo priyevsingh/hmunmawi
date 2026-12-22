@@ -96,6 +96,17 @@ public enum XFileNumbers {
 
     static func num(_ v: Int?) -> JSONValue { v.map { .number(Double($0)) } ?? .null }
 
+    /// False when a post has no view count at all, or when the counts can't be true (the same check the X read uses:
+    /// liked or answered posts that report 0 views).
+    static func viewsReadable(_ posts: [[String: Any]]) -> Bool {
+        guard posts.allSatisfy({ int($0["impressions"]) != nil }) else { return false }
+        return XNative.viewsReliable(posts.map { p in
+            XNative.Post(type: "", text: "", url: "", created_at: "", impressions: int(p["impressions"]) ?? 0, likes: int(p["likes"]) ?? 0,
+                         replies: int(p["replies"]) ?? 0, reposts: int(p["reposts"]) ?? 0, quotes: int(p["quotes"]) ?? 0,
+                         bookmarks: int(p["bookmarks"]) ?? 0)
+        })
+    }
+
     static func fromNative(_ d: [String: Any], modified: Date, path: String, now: Date) -> JSONValue {
         let asOf = date(d["generated"]) ?? modified
         let (st, reason) = status(age: now.timeIntervalSince(asOf), window: freshFor, what: "Your Mac's X file")
@@ -115,14 +126,21 @@ public enum XFileNumbers {
             let day = posts.filter { (date($0["created_at"]) ?? .distantPast) > asOf.addingTimeInterval(-86_400) }
             func n(_ p: [String: Any], _ k: String) -> Int { int(p[k]) ?? 0 }
             out["posts_24h"] = .number(Double(day.count))
-            out["impressions_24h"] = .number(Double(day.reduce(0) { $0 + n($1, "impressions") }))
+            // X sometimes serves a post without its view count. Those posts must not add up to a "0 views" day.
+            if viewsReadable(day) {
+                out["impressions_24h"] = .number(Double(day.reduce(0) { $0 + n($1, "impressions") }))
+            } else {
+                out["impressions_24h"] = .null
+                out["impressions_24h_reason"] = .string("X didn't give the view counts of your newest posts")
+            }
             out["engagements_24h"] = .number(Double(day.reduce(0) { t, p in
                 t + ["likes", "replies", "reposts", "quotes", "bookmarks"].reduce(0) { $0 + n(p, $1) } }))
+            let readable = viewsReadable(day)
             let feed: [JSONValue] = day.sorted { (date($0["created_at"]) ?? .distantPast) > (date($1["created_at"]) ?? .distantPast) }
                 .prefix(6).map { p in
                     .object(["kind": .string((p["type"] as? String) == "reply" ? "reply" : "post"),
                              "text": .string(p["text"] as? String ?? ""), "url": .string(p["url"] as? String ?? ""),
-                             "views": num(int(p["impressions"])),
+                             "views": readable ? num(int(p["impressions"])) : .null,
                              "created_at": (p["created_at"] as? String).map(JSONValue.string) ?? .null])
                 }
             out["posts"] = .array(feed)

@@ -20,7 +20,7 @@ struct LifetimeSplit: View {
         let inr: (Double) -> String = { Money.shared.format($0, from: "INR", decimals: 0) }
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                CardHeader(symbol: "chart.bar.xaxis", title: "Where every rupee went", tint: Brand.Category.money, caption: rangeText)
+                CardHeader(symbol: "chart.bar.xaxis", title: "Where the money went", tint: Brand.Category.money, caption: rangeText)
             }
             GeometryReader { g in
                 HStack(spacing: 3) {

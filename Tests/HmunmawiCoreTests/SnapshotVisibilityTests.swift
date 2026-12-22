@@ -3,7 +3,7 @@ import Testing
 @testable import HmunmawiCore
 
 @Suite struct SnapshotVisibilityTests {
-    func ev(_ source: String, kind: String = "section.snapshot", app: String = "Lily Tours") -> StoredEvent {
+    func ev(_ source: String, kind: String = "section.snapshot", app: String = "Sample Tours") -> StoredEvent {
         StoredEvent(id: 1, source: source, kind: kind, app: app, payload: .object([:]), occurredAt: 1)
     }
 

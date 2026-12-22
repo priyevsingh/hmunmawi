@@ -28,7 +28,15 @@ enum MailSender {
     static let smtpPortKey = "HMSMTPPort"
     static let smtpUserKey = "HMSMTPUser"
     static let smtpFromKey = "HMSMTPFrom"
+    nonisolated static let signOffKey = "HMMailSignOff"
     private static let secrets = KeychainSecretStore()
+
+    /// Your own sign-off ("Sam, example.com"), empty until you fill it in.
+    nonisolated static var ownSignOff: String {
+        (UserDefaults.standard.string(forKey: signOffKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// What a draft ends with: your sign-off, or its placeholder (which no send lets through) while there is none.
+    nonisolated static var signOffLine: String { ownSignOff.isEmpty ? ReleaseNotifyTemplate.signOffToken : ownSignOff }
 
     static var transport: MailSendTransport {
         MailSendTransport(rawValue: UserDefaults.standard.string(forKey: transportKey) ?? "") ?? .auto
@@ -90,6 +98,9 @@ enum MailSender {
         let msg = SMTPMessage(to: cleanTo, subject: subject, body: body, inReplyTo: inReplyTo)
         if let problem = msg.problem {
             return (false, "none", problem)
+        }
+        guard !body.contains(ReleaseNotifyTemplate.signOffToken) else {
+            return (false, "none", ReleaseNotifyTemplate.signOffMissing)
         }
 
         let chosen = transport

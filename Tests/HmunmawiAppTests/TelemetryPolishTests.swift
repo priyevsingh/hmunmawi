@@ -14,8 +14,8 @@ import Testing
     }
 
     @Test func storyBoardRanksMonetizationDropsAboveCriticalRatingFloorNotice() {
-        let ratingCritical = AttentionItem(app: "Body Vitals", severity: "critical", title: "Rated below 4 stars in US", detail: "3.7")
-        let crashSpike = AttentionItem(app: "Body Vitals", severity: "critical", title: "Crash spike", detail: "Crashes up")
+        let ratingCritical = AttentionItem(app: "Body Notes", severity: "critical", title: "Rated below 4 stars in US", detail: "3.7")
+        let crashSpike = AttentionItem(app: "Body Notes", severity: "critical", title: "Crash spike", detail: "Crashes up")
         #expect(StoryBoard.declaredScore(for: ratingCritical) < 1.0)
         #expect(StoryBoard.declaredScore(for: crashSpike) > StoryBoard.declaredScore(for: ratingCritical))
     }
@@ -46,10 +46,10 @@ import Testing
     @Test func freezeSummaryAnnotatesSupersededReleaseAgainstLiveVersion() {
         let summary = FreezeSummary(
             checkedAt: .now,
-            releases: [FreezeReleaseCount(app: "Body Vitals", release: "com.etm.bv@4.1.7+176", events: 21, users: 7)],
-            issues: [FreezeIssueCount(app: "Body Vitals", issueID: "1", events: 21, verdict: .noAppCode)]
+            releases: [FreezeReleaseCount(app: "Body Notes", release: "com.etm.bv@4.1.7+176", events: 21, users: 7)],
+            issues: [FreezeIssueCount(app: "Body Notes", issueID: "1", events: 21, verdict: .noAppCode)]
         )
-        let lines = summary.lines(for: "Body Vitals", liveVersion: "4.1.9")
+        let lines = summary.lines(for: "Body Notes", liveVersion: "4.1.9")
         #expect(lines[0].contains("21 on 4.1.7 (older release)"))
         #expect(lines[0].contains("0 on live 4.1.9"))
     }
@@ -57,8 +57,8 @@ import Testing
     @Test func sentryTriageRanksRealCrashesAheadOfAggregateRollupsAndHangs() {
         let issues = [
             SentryIssues.Issue(id: "1", title: "Cron failure: mac-jobs-ok", project: "mac-jobs", category: "cron", count: 4010),
-            SentryIssues.Issue(id: "2", title: "App Hang Fully Blocked: 11.8s", project: "Body Vitals", category: "error", count: 11),
-            SentryIssues.Issue(id: "3", title: "EXC_BREAKPOINT", project: "Presence", category: "error", count: 3),
+            SentryIssues.Issue(id: "2", title: "App Hang Fully Blocked: 11.8s", project: "Body Notes", category: "error", count: 11),
+            SentryIssues.Issue(id: "3", title: "EXC_BREAKPOINT", project: "Posture", category: "error", count: 3),
         ]
         let sorted = SentryIssues.sortedForTriage(issues)
         #expect(sorted.map(\.id) == ["3", "2", "1"])

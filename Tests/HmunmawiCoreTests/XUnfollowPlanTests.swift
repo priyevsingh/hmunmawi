@@ -89,7 +89,7 @@ import Testing
             "skipped": [
                 ["handle": "gone", "note": "already not following"],
                 ["handle": "mutual", "note": "now follows you (mutual) - kept"],
-                ["handle": "flaky", "note": "failed 2 times, skipped: could not open tab: etm-osa failed: TimeoutExpired"],
+                ["handle": "flaky", "note": "failed 2 times, skipped: could not open tab: osa failed: TimeoutExpired"],
                 ["handle": "slow", "note": "failed 2 times, skipped: profile did not load (no name/button)"]]]]
         var s = XUnfollow.State()
         let r = XUnfollowPlan.importProgress(doc, into: &s)

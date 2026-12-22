@@ -557,6 +557,7 @@ struct OutreachSetup: View {
     @AppStorage(Outreach.fileKey) private var file = ""
     @AppStorage(Outreach.toolKey) private var tool = ""
     @AppStorage(Outreach.ownKey) private var own = ""
+    @AppStorage(MailSender.signOffKey) private var signOff = ""
     @AppStorage(Outreach.providerKey) private var provider = ""
     @AppStorage(Outreach.allowPatchRepitchKey) private var allowPatchRepitch = false
     @AppStorage(MailSender.transportKey) private var sendTransport = MailSendTransport.auto.rawValue
@@ -583,6 +584,9 @@ struct OutreachSetup: View {
             Text("Outreach setup").font(.title2.bold())
             Form {
                 TextField("Your sending address", text: $own, prompt: Text("you@yourdomain.com")).input(.text(200), $own)
+                TextField("Your sign-off", text: $signOff, prompt: Text("Sam, example.com"))
+                    .input(.text(ReleaseNotifyTemplate.signOffLimit), $signOff)
+                    .help("Ends every outreach email and update note. Drafts can't be sent until you fill it in.")
                 HStack {
                     if let check {
                         VStack(alignment: .leading, spacing: 4) {

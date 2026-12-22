@@ -32,6 +32,18 @@ import Testing
         #expect(r[path: "as_of"] == .string("2026-11-10T04:20:12Z"))
     }
 
+    @Test func unreadableViewsAreSaidNotCountedAsZero() throws {
+        let posts = (1...3).map { #"{"url":"https://x.com/a/status/\#($0)","created_at":"2026-11-10T02:27:26.000Z","text":"p","type":"post","impressions":0,"likes":2}"# }
+        let (_, file) = try write(#"{"generated":"2026-11-10T04:20:12Z","account":{"followers":129},"posts":[\#(posts.joined(separator: ","))],"totals_7d":{"posts":36,"impressions":2899}}"#)
+        let r = XFileNumbers.load(file: file, digest: nil, now: at)
+        #expect(r[path: "posts_24h"] == .number(3))
+        #expect(r[path: "impressions_24h"] == .null)
+        #expect(r[path: "impressions_24h_reason"]?.string?.isEmpty == false)
+        #expect(r[path: "engagements_24h"] == .number(6))
+        #expect(r[path: "posts"]?.array?.first?[path: "views"] == .null)
+        #expect(r[path: "impressions_7d"] == .number(2899))   // the 7-day figure is its own reading and stays
+    }
+
     @Test func oldFileIsStaleWithReason() throws {
         let (_, file) = try write(native)
         let r = XFileNumbers.load(file: file, digest: nil, now: at.addingTimeInterval(12 * 3600))

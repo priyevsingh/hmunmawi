@@ -38,6 +38,8 @@ struct OverviewFacts {
     let users: [(Date, Double)]
     let crashFree: Double?
     let crashRates: [(String, Double)]
+    /// The shared rule (`CrashFree`): some app is low on enough sessions with more than one person affected.
+    let crashesNeedFixing: Bool
     let card: TodayCard?
     let attention: Int
 
@@ -63,6 +65,7 @@ struct OverviewFacts {
         // Sessions of the last 7 complete days (the shared rule); the apps' own snapshots only while there are none.
         let sessionRates = CrashFree.apps(model.events)
         crashFree = CrashFree.overall(model.events) ?? rates.min()
+        crashesNeedFixing = CrashFree.apps(model.events).contains(where: \.needsFixing)
         crashRates = !sessionRates.isEmpty ? sessionRates.map { ($0.app, $0.percent) } : model.snapshots("app.snapshot").compactMap { s in
             s.payload[path: "crash_free"]?.number.map { (s.app ?? "App", $0 <= 1 ? $0 * 100 : $0) }
         }
@@ -175,7 +178,7 @@ struct HeroSection: View {
     }
 
     private var crashCard: InfoModel {
-        var c = InfoModel(icon: .symbol("checkmark.shield.fill"), tint: Brand.Category.users, title: "Crash-free sessions", subtitle: "Lowest of your apps each day")
+        var c = InfoModel(icon: .symbol("checkmark.shield.fill"), tint: Brand.Category.users, title: "Crash-free sessions", subtitle: "All apps together, each day")
         c.facts = ([c.fact("checkmark.shield", "Overall", facts.crashFree.map { String(format: "%.2f%%", $0) })]
                    + facts.crashRates.map { c.fact("app", $0.0, String(format: "%.2f%%", $0.1)) }).compactMap { $0 }
         c.points = crashTrend

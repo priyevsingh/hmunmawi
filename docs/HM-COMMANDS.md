@@ -36,7 +36,7 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-
 | `mail-status` |  | Where outreach replies are read from (Apple Mail, Zoho via Safari or IMAP): server, user, whether a password is saved, last read (read only; the password is never shown) | nothing |
 | `mail-source` | kind=<off|apple-mail|zoho-mcp|zoho-safari|imap> [host=<imap server, or the Zoho address for zoho-safari and zoho-mcp's Safari fallback>] [user=<address>] [port=993] | Choose the mailbox for outreach replies. Never takes a password (the owner types it in the app); changing server or address clears any saved password | connections |
 | `outreach-send` | outlet=<name> app=<app> subject=<subject> body=<body> [kind=follow-up\|answer\|check in\|thank\|repitch] [code=<code>] | Park an outbound outreach email to the outlet's stored contact address (linted against Words I never use and DraftGuard). Always waits for the owner's OK | messages (and always the owner) |
-| `subscribers-list` | [app=<name>] [status=active\|unsubscribed\|bounced\|all] | Read-only list of customer release subscribers, counts, and per-app release config | nothing |
+| `subscribers-list` | [app=<name>] [status=active\|unsubscribed\|bounced\|all] | Read-only list of customer release subscribers, counts, and per-app release config. Refused until the owner allows it | subscribers |
 | `subscribers-add` | emails=<csv/list> [apps=<app1,app2\|all>] | Add or merge customer emails for release notifications (auto-allowed under Smart Autopilot) | routines |
 | `subscribers-remove` | email=<address> [app=<name>] | Remove a subscriber or detach an app | deletes |
 | `release-notify-draft` | app=<name> [version=<ver>] [notes=<text>] | Queue a plain-text release notification batch (`release.notify`) in Log → Needs your OK for the owner's Approve click; never sends directly | messages (and always the owner) |
@@ -57,8 +57,8 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-
 | `plan-list|plan-add|plan-remove` | service=<name> date=YYYY-MM-DD [note=<what to change before then>] | Plans and trials in the expiry watchdog (a vendor trial that ends, a plan that renews); reminded like certificates | add: routines; remove: deletes |
 | `links-dead` |  | Dead outside links each Check links on my site routine found (twice-checked), with the page they're on (read only) | nothing |
 | `lint-text` | text=<text> \| text=- (stdin) \| file=<path> | Check text against the owner's Words I never use (Settings → General); clean=false lists each hit and why (read only) | nothing |
-| `outreach-check` | url=<https page> [email=<address>] [outlet=<name>] | Before adding an outlet: page status, contact email or form, paid-only wording, page language, and whether it's already on the outreach list (read only) | nothing |
-| `python-check` | [folders=<venv,venv>] | Python environments the owner's script routines and Mac jobs use, and which are broken (read only) | nothing |
+| `outreach-check` | url=<https page> [email=<address>] [outlet=<name>] | Before adding an outlet: page status, contact email or form, paid-only wording, page language, and whether it's already on the outreach list. Opens the page you name, so it waits for the owner's OK unless routines are allowed | routines |
+| `python-check` | | Python environments the owner's script routines and Mac jobs use, and which are broken (read only) | nothing |
 | `python-repair` | venv=<path from python-check> | Rebuild a broken venv (old folder kept as .broken-<date>, saved packages reinstalled). Always waits for the owner's OK | jobs (and always the owner) |
 | `shield` |  | Rejection Shield: what would get each version in progress rejected | nothing |
 | `shield-fix` | app=<name> item=<build\|promo\|contact\|review_notes\|submit> [notes=<text>] | Sort it for me: fix one Shield item (reversible); submit always waits for the owner's OK | releases |

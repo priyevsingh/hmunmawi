@@ -630,7 +630,11 @@ public enum ReleaseSubscribersStore {
 /// Renders and personalizes plain-text release notification emails.
 public enum ReleaseNotifyTemplate {
     public static let defaultSubjectPattern = "{{app}} {{version}} is now available"
-    public static let signOff = "PS, (escapethematrix.app)"
+    /// Stands for the owner's own sign-off (their name, their site). It stays in the text until the owner filled one
+    /// in, and nothing that still contains it is ever sent.
+    public static let signOffToken = "{{sign_off}}"
+    public static let signOffMissing = "Fill in your email sign-off first (Outreach → Setup)."
+    public static let signOffLimit = 200
     public static let optOutLine = "If you'd rather not receive update notes, just reply \"unsubscribe\" and I'll remove you right away."
 
     public static let defaultBodyPattern = """
@@ -641,7 +645,7 @@ public enum ReleaseNotifyTemplate {
     {{whats_new_section}}{{app_store_url}}
 
     Thank you for using {{app}}.
-    PS, (escapethematrix.app)
+    {{sign_off}}
 
     ---
     If you'd rather not receive update notes, just reply "unsubscribe" and I'll remove you right away.
@@ -674,11 +678,13 @@ public enum ReleaseNotifyTemplate {
         whatsNew: String?,
         appStoreURL: String,
         subscriberName: String? = nil,
-        config: ReleaseNotifyAppConfig? = nil
+        config: ReleaseNotifyAppConfig? = nil,
+        signOff: String = ""
     ) -> (subject: String, body: String) {
         let subjectTemplate = config?.customSubject?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? defaultSubjectPattern
         let bodyTemplate = config?.customTemplate?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? defaultBodyPattern
 
+        let ownSignOff = signOff.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         let cleanedNotes = cleanWhatsNew(whatsNew)
         let whatsNewSection = cleanedNotes.map { "What's new:\n\($0)\n\n" } ?? ""
         let whatsNewPlain = cleanedNotes ?? ""
@@ -693,7 +699,7 @@ public enum ReleaseNotifyTemplate {
             ("{{whats_new}}", whatsNewPlain),
             ("{{greeting_name}}", greetingName),
             ("{{name}}", firstName ?? ""),
-            ("{{sign_off}}", signOff),
+            (signOffToken, ownSignOff ?? signOffToken),
             ("{{opt_out}}", optOutLine),
         ]
 
@@ -770,9 +776,6 @@ public enum ReleaseNotifySpamLint {
         "act now", "limited time", "buy now", "click here", "100% free",
         "guaranteed", "urgent", "claim your", "winner",
     ]
-    private static let blockedLocationTokens = [
-        "bangalore", "bengaluru", "karnataka", "from india", "based in india",
-    ]
 
     /// Returns a human-readable refusal reason if the notification fails any check, or `nil` when clean.
     public static func problem(
@@ -805,12 +808,9 @@ public enum ReleaseNotifySpamLint {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Email body is empty."
         }
+        if text.contains(ReleaseNotifyTemplate.signOffToken) { return ReleaseNotifyTemplate.signOffMissing }
 
         let combined = [subject, text].compactMap { $0 }.joined(separator: "\n")
-
-        for loc in blockedLocationTokens where TopicFilter.contains(combined, phrase: loc) {
-            return "mentions a developer location (“\(loc)”)"
-        }
 
         for phrase in spamTriggers where TopicFilter.contains(combined, phrase: phrase) {
             return "uses spam-trigger phrase “\(phrase)”"

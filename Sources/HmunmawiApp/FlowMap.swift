@@ -165,10 +165,10 @@ struct FlowMap: View {
                 f?.steps.first { $0.label == l }.map { Double($0.value.filter { $0.isNumber || $0 == "." }) ?? 0 } ?? 0
             }
             let page = num("Product page"), dl = num("Downloads"), money = num("Earned")
-            // New subscribers in the 28-day window: the rise of the script feed's running total over it. The snapshot's own
-            // "new_subscribers" is the total since the feed started counting (about 72 days), not 28.
+            // New subscribers of the last 28 days: the daily rises of the script feed's running total. The snapshot's own
+            // "new_subscribers" is the total since the feed started counting, never 28 days, so it isn't used here.
             let series = model.snapshots("history.series").first { $0.app == name }.map { TrendChart.points($0.payload, "new_subs") } ?? []
-            let paid = series.count >= 2 ? max(0, (series.last?.1 ?? 0) - (series.first?.1 ?? 0)) : app.payload[path: "new_subscribers"]?.number ?? 0
+            let paid = StoryWords.last(28, of: MetricExtractor.daily(fromRunningTotal: series)).map(\.1).reduce(0, +)
             pages.append(Part(name: name, value: page, text: "\(Int(page))", icon: .app(name)))
             downloads.append(Part(name: name, value: dl, text: "\(Int(dl))", icon: .app(name)))
             paying.append(Part(name: name, value: paid, text: "\(Int(paid))", icon: .app(name)))
@@ -217,7 +217,7 @@ struct FlowMap: View {
         case 2: c.paragraphs = ["Website visitors who opened an app's product page."]
         case 3:
             c.paragraphs = ["All downloads, including people who found the app in App Store search, so this can be more than the step before."]
-            if let e = model.snapshots("history.series").first { c.points = TrendChart.points(e.payload, "downloads") }
+            c.points = StoryWords.last(28, of: DailyDownloads.allApps(model))
         case 4: c.paragraphs = ["People who started a subscription."]
         default: c.paragraphs = ["What Apple estimates you keep from these 28 days."]
         }

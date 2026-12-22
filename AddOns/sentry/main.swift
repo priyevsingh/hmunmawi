@@ -38,6 +38,9 @@ struct Sentry: HmunmawiPlugin {
             .replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
         let sessionsResponse = try await core.http(HTTPRequestSpec(url: "\(base)/sessions/?\(query)", headers: headers))
         let sessions = try Self.checked(sessionsResponse)
+        // The same days split by app version, so the live version's own rate can be shown. Skipped quietly when Sentry
+        // doesn't answer it: the app-wide numbers above are still right.
+        let byRelease = await Self.releases(core: core, base: base, headers: headers, environments: environments)
 
         let iso = ISO8601DateFormatter()
         let intervals = (sessions[path: "intervals"]?.array ?? []).map { $0.string.flatMap(iso.date(from:)) }
@@ -72,12 +75,14 @@ struct Sentry: HmunmawiPlugin {
                     payload["users"] = .number(users)
                     payload["crashed_users"] = .number((users * (1 - userRate)).rounded())
                 }
+                let versions = byRelease["\(id)|\(index)"] ?? []
+                if !versions.isEmpty { payload["releases"] = .array(versions) }
                 events.append(PluginEvent(
                     kind: "crash.daily", app: app,
                     payload: .object(payload),
                     occurredAt: endOfDay,
                     // Recent days are stored again on later checks (sessions arrive late); the app keeps the newest.
-                    dedupeKey: "crash-\(project.slug)-\(day)-\(withTestFlight ? "pt" : "p")" + (endOfDay > nowMs - 2 * 86_400_000 ? "-v\(Self.dayFormat.string(from: .now))" : "")))
+                    dedupeKey: "crash-\(project.slug)-\(day)-\(withTestFlight ? "pt" : "p")\(versions.isEmpty ? "" : "-r")" + (endOfDay > nowMs - 2 * 86_400_000 ? "-v\(Self.dayFormat.string(from: .now))" : "")))
             }
         }
         // Open problems (crashes, Sentry Uptime and Crons issues), for "Watch my services". Needs the token's
@@ -87,6 +92,31 @@ struct Sentry: HmunmawiPlugin {
             events.append(issues)
         }
         return events
+    }
+
+    /// Sessions per app version and day: "project id|day index" -> [{release, sessions, crashed}]. Empty when it can't be read.
+    static func releases(core: Core, base: String, headers: [String: String], environments: String) async -> [String: [JSONValue]] {
+        let query = ("field=sum(session)&field=crash_free_rate(session)&groupBy=project&groupBy=release&interval=1d&statsPeriod=8d&project=-1"
+                     + environments).replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
+        guard let r = try? await core.http(HTTPRequestSpec(url: "\(base)/sessions/?\(query)", headers: headers)), r.status == 200,
+              let groups = (try? JSONValue.parse(r.body ?? ""))?[path: "groups"]?.array else {
+            core.log("crash-free per version skipped")
+            return [:]
+        }
+        var out: [String: [JSONValue]] = [:]
+        for g in groups {
+            let by = g[path: "by"]
+            guard let release = by?[path: "release"]?.string, !release.isEmpty else { continue }
+            let id = by?[path: "project"]?.number.map { String(Int64($0)) } ?? by?[path: "project"]?.string ?? ""
+            let counts = g[path: "series"].flatMap { $0[path: "sum(session)"]?.array } ?? []
+            let rates = g[path: "series"].flatMap { $0[path: "crash_free_rate(session)"]?.array } ?? []
+            for (i, c) in counts.enumerated() where i < rates.count {
+                guard let total = c.number, total > 0, let rate = rates[i].number else { continue }
+                out["\(id)|\(i)", default: []].append(.object(["release": .string(String(release.prefix(120))), "sessions": .number(total),
+                                                              "crashed": .number((total * (1 - rate)).rounded())]))
+            }
+        }
+        return out
     }
 
     /// Unresolved issues seen in the last 14 days, newest first (at most 50). nil when the token can't read them.

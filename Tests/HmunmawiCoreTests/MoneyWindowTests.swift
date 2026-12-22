@@ -6,7 +6,7 @@ import Testing
     private func rows(days: Int, usd: Double = 2.5, from start: Int = 1) -> [StoredEvent] {
         (0..<days).map { i in
             let day = String(format: "2026-11-%02d", start + i)
-            return StoredEvent(id: Int64(i + 1), source: "appstoreconnect", kind: "revenue.daily", app: "Body Vitals",
+            return StoredEvent(id: Int64(i + 1), source: "appstoreconnect", kind: "revenue.daily", app: "Body Notes",
                                payload: .object(["day": .string(day), "proceeds_usd": .number(usd)]), occurredAt: Millis(1_000 * (i + 1)))
         }
     }

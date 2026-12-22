@@ -317,13 +317,13 @@ private struct AppHeader: View {
             }
             StatGrid(stats: Stat.known([
                 Stat(label: "Downloads, 14 days", value: Format.number(p[path: "downloads_14d"]), tint: Brand.Category.users),
-                Stat(label: "Active subscribers", value: Format.number(p[path: "active_subs"]), detail: "paying right now", tint: Brand.Category.money),
+                Stat(label: "Active subscribers", value: Format.number(p[path: "active_subs"]), detail: Self.asOf(p[path: "latest_sales_day"], "paying"), tint: Brand.Category.money),
                 Stat(label: "Crash-free (App Store)", value: Format.percent(p[path: "crash_free"], decimals: 2), detail: "sessions without a crash", tint: Brand.good),
-                Stat(label: "Download to paid", value: Format.percent(p[path: "conversion"]), detail: "new paying customers ÷ first-time downloads", tint: Brand.Category.money),
-                Stat(label: "New subscribers", value: Format.number(p[path: "new_subscribers"]), detail: "started a subscription (Apple's subscription report)", tint: Brand.Category.money),
+                Stat(label: "Download to paid", value: Format.percent(p[path: "conversion"]), detail: "new paying customers ÷ first-time downloads" + Self.countingSince(p), tint: Brand.Category.money),
+                Stat(label: "New subscribers", value: Format.number(p[path: "new_subscribers"]), detail: "started a subscription" + Self.countingSince(p), tint: Brand.Category.money),
                 // Monthly recurring revenue after Apple's cut, from App Store Connect's daily Subscription report.
-                Stat(label: "MRR", value: mrr?.latest.map { MRRSummary.amount($0.mrr) } ?? "",
-                     detail: MRRSummary.projectionLine(mrr), tint: Brand.Category.money),
+                Stat(label: "Monthly subscription income", value: mrr?.latest.map { MRRSummary.amount($0.mrr) } ?? "",
+                     detail: ["after Apple's cut", MRRSummary.projectionLine(mrr)].filter { !$0.isEmpty }.joined(separator: " · "), tint: Brand.Category.money),
                 Stat(label: "Installs", value: Format.number(p[path: "installations"]),
                      detail: p[path: "installations"]?.number == nil ? ""
                         : p[path: "analytics_days"]?.number.map { "last \(Int(safe: $0)) days (Apple's usage sample, not the 14-day downloads)" } ?? "", tint: Brand.Category.users),
@@ -333,6 +333,17 @@ private struct AppHeader: View {
                         : p[path: "analytics_days"]?.number.map { "times opened, last \(Int(safe: $0)) days" } ?? "", tint: Brand.Category.users),
             ]))
         }
+    }
+}
+
+extension AppHeader {
+    /// "paying, as of 20 Dec": the day of Apple's newest report, never "right now".
+    static func asOf(_ day: JSONValue?, _ word: String) -> String {
+        day?.string == nil ? word : "\(word), as of \(Format.day(day))"
+    }
+    /// A script feed counts these from the day it was set up, not over a fixed window.
+    static func countingSince(_ p: JSONValue) -> String {
+        p[path: "native"] == .bool(true) ? "" : ", since your feed began counting"
     }
 }
 
@@ -426,6 +437,9 @@ struct Stability: View {
                 Text((badDays > 0 ? "\(badDays) of the last 7 days had session crashes" : known >= 7 ? "Crash-free sessions all week" : "Crash-free sessions on every day with data")
                      + (known < 7 ? " · grey = no report that day" : ""))
                     .font(.callout).foregroundStyle(.secondary)
+                if let app, let line = Self.liveLine(app: app, events: events) {
+                    Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 // Session health doesn't count freezes the watchdog or the user ended: show them beside it, neutrally
                 // (tracked only, no colour change, no alerts).
                 if let app, let freezes = FreezeWatch.shared.summary {
@@ -450,6 +464,13 @@ struct Stability: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// "Version 4.1.7 (live): 99.2% crash-free, 1 of 120 sessions crashed in 7 days", nil until Sentry has sessions of it.
+    static func liveLine(app: String, events: [StoredEvent]) -> String? {
+        guard let v = ReleaseDates.shared.live[ComingSoon.shortName(app)]?.version,
+              let r = CrashFree.version(v, of: app, events) else { return nil }
+        return "Version \(v) (live): \(String(format: "%.1f%%", r.percent)) crash-free, \(r.crashed) of \(r.sessions) sessions crashed in \(CrashFree.windowDays) days"
     }
 
     static func triageBrief(app: String, liveVersion: String?, freezes: FreezeSummary, model: AppModel?) -> String? {

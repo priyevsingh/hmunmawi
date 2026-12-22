@@ -682,7 +682,7 @@ private struct CostsEditor: View {
                         set: { accounts.setMonthlyLimit(p, Money.number($0.trimmingCharacters(in: .whitespaces))) }
                     ))
                     .frame(width: 80)
-                    .help("Optional monthly USD spend limit (OpenAI/xAI APIs report spend only, not prepaid top-ups). Shows a progress bar under AI & subscriptions and enables 80% / 100% spend alerts.")
+                    .help("Optional monthly USD spend limit (OpenAI/xAI APIs report spend only, not prepaid top-ups). Shows a progress bar under AI & subscriptions and lets the ready-made 80% / 100% rules (Settings → Rules) alert you.")
                     Toggle("Free credits only", isOn: Binding(get: { !accounts.paying(p) }, set: { accounts.setPaying(p, !$0) }))
                         .help("On: this account's spend isn't your money, so it isn't counted as a cost")
                     Button("Remove", role: .destructive) { accounts.disconnect(p) }.buttonStyle(.borderless)
@@ -693,7 +693,7 @@ private struct CostsEditor: View {
                 SecureField(provider.placeholder, text: $providerKey).input(.secret, $providerKey)
                 if provider.needsTeamID { TextField("Team ID", text: $team).frame(width: 150).input(.identifier, $team) }
                 TextField("Limit $", text: $providerLimit).frame(width: 80).input(.short, $providerLimit)
-                    .help("Optional monthly USD spend limit (OpenAI/xAI APIs report spend only, not prepaid top-ups). Shows a progress bar under AI & subscriptions and enables 80% / 100% spend alerts.")
+                    .help("Optional monthly USD spend limit (OpenAI/xAI APIs report spend only, not prepaid top-ups). Shows a progress bar under AI & subscriptions and lets the ready-made 80% / 100% rules (Settings → Rules) alert you.")
                 Button(connecting ? "Checking…" : "Connect") {
                     connecting = true
                     Task {

@@ -76,7 +76,7 @@ struct ReleaseStageTests {
         #expect(afterPrepare?.previousState == "WAITING_FOR_REVIEW")
         #expect(afterPrepare?.version == "4.2.0")
         #expect(ReleaseStage.PhoneGroup.group(for: afterPrepare!.state) == .inReview)
-        #expect(ReleaseStage.macTitle(app: "Body Vitals", state: afterPrepare!.state, version: "4.2.0")
+        #expect(ReleaseStage.macTitle(app: "Body Notes", state: afterPrepare!.state, version: "4.2.0")
             .contains("reviewing"))
 
         for approved in ["PENDING_DEVELOPER_RELEASE", "ACCEPTED"] {
@@ -105,8 +105,8 @@ struct ReleaseStageTests {
         #expect(afterApproved?.previousState == "PENDING_DEVELOPER_RELEASE")
         #expect(afterApproved?.version == "4.2.0")
         #expect(ReleaseStage.PhoneGroup.group(for: afterApproved!.state) == .live)
-        #expect(ReleaseStage.macTitle(app: "Body Vitals: Health Widgets", state: afterApproved!.state, version: "4.2.0")
-            == "Body Vitals: Health Widgets 4.2.0 is live on the App Store")
+        #expect(ReleaseStage.macTitle(app: "Body Notes: Health Widgets", state: afterApproved!.state, version: "4.2.0")
+            == "Body Notes: Health Widgets 4.2.0 is live on the App Store")
         let afterReviewViaWebhook = ReleaseStage.stageEventFields(
             release: wentLive, previousHash: ReleaseStage.stateHash(inReview))
         #expect(afterReviewViaWebhook?.state == "READY_FOR_DISTRIBUTION")

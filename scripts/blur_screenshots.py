@@ -6,7 +6,7 @@ the raw captures whenever a screenshot is replaced.
 
 Method
 ------
-The blur primitive is the one used by escapethematrix.app's
+The blur primitive is the one used by the maker's website's
 ``scripts/showcase-assets.py`` (promo radius, not the radius-14 static path)::
 
     region = im.crop(box).filter(ImageFilter.GaussianBlur(28))
@@ -149,10 +149,10 @@ SPECS: dict[str, dict] = {
         "src": "guide-raw/auto-top.png",
         "dest": "docs/images/real-automations.png",
         "boxes": [
-            (1160, 1136, 1372, 1184),  # Lily Tours row 1
-            (1160, 1220, 1372, 1268),  # Lily Tours row 2
-            (1160, 1306, 1372, 1354),  # Lily Tours row 3
-            (318, 1730, 528, 1774),    # Lily Tours site
+            (1160, 1136, 1372, 1184),  # Sample Tours row 1
+            (1160, 1220, 1372, 1268),  # Sample Tours row 2
+            (1160, 1306, 1372, 1354),  # Sample Tours row 3
+            (318, 1730, 528, 1774),    # Sample Tours site
         ],
     },
     "auto-day": {
@@ -166,9 +166,9 @@ SPECS: dict[str, dict] = {
         "boxes": [
             (595, 505, 845, 555),      # Tue Kayla Short
             (1575, 505, 1845, 555),    # Fri Kayla Short
-            (1260, 635, 1515, 685),    # Thu Lily Tours
-            (225, 932, 500, 978),      # Mon Lily Tours weekly
-            (250, 1286, 440, 1336),    # Priye Singh
+            (1260, 635, 1515, 685),    # Thu Sample Tours
+            (225, 932, 500, 978),      # Mon Sample Tours weekly
+            (250, 1286, 440, 1336),    # a name
         ],
     },
     "today-money": {
@@ -216,14 +216,14 @@ SPECS: dict[str, dict] = {
         "boxes": [
             (560, 318, 860, 365),      # $40
             (280, 358, 420, 400),      # next $40
-            (600, 395, 1340, 432),     # $0 / $36 / $40 plan / Lily drafts
+            (600, 395, 1340, 432),     # $0 / $36 / $40 plan / Sample Tours
             (480, 425, 800, 468),      # Hmunmawi AI $0 / $2
             (500, 470, 700, 512),      # $1,000 used
             (580, 1655, 760, 1695),    # ₹3,359
             (1040, 1748, 1520, 1788),  # 3,947 / 4,809 / 2,402
             (850, 1770, 1250, 1815),   # 155, 162, 130
             (1040, 1810, 1400, 1850),  # 34, 41, 13
-            (280, 1845, 480, 1880),    # Lily Tours
+            (280, 1845, 480, 1880),    # Sample Tours
             (1000, 1845, 1680, 1885),  # 2,936 / 2,393 / 2,382
         ],
     },

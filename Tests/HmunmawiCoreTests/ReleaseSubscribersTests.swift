@@ -162,12 +162,13 @@ import Testing
             version: "4.2.0",
             whatsNew: "  Faster search  \n\n\n  Cleaner widgets  ",
             appStoreURL: "https://apps.apple.com/app/id123456",
-            subscriberName: "Alex Rivera"
+            subscriberName: "Alex Rivera",
+            signOff: " Sam, example.com "
         )
         #expect(withNotes.subject == "Pulse Diary 4.2.0 is now available")
         #expect(withNotes.body.hasPrefix("Hi Alex,"))
         #expect(withNotes.body.contains("What's new:\nFaster search\n\n  Cleaner widgets"))
-        #expect(withNotes.body.contains("PS, (escapethematrix.app)"))
+        #expect(withNotes.body.contains("Sam, example.com"))
         #expect(withNotes.body.lowercased().contains("unsubscribe"))
 
         let withoutNotesNil = ReleaseNotifyTemplate.render(
@@ -201,7 +202,8 @@ import Testing
             app: "Pulse Diary",
             version: "4.2.0",
             whatsNew: "Smoother sync.",
-            appStoreURL: "https://apps.apple.com/app/id123456"
+            appStoreURL: "https://apps.apple.com/app/id123456",
+            signOff: "Sam, example.com"
         )
         #expect(ReleaseNotifySpamLint.problem(clean.body, subject: clean.subject) == nil)
 
@@ -222,8 +224,16 @@ import Testing
             versions: ["Pulse Diary": "4.2.0"]
         ) != nil)
 
-        // Developer location leak per AGENTS.md.
-        #expect(ReleaseNotifySpamLint.problem(clean.body + "\nBuilt based in India.", subject: clean.subject) != nil)
+        // No sign-off filled in yet: the placeholder stays in the text and the note is refused.
+        let unsigned = ReleaseNotifyTemplate.render(app: "Pulse Diary", version: "4.2.0", whatsNew: nil,
+                                                    appStoreURL: "https://apps.apple.com/app/id123456")
+        #expect(unsigned.body.contains(ReleaseNotifyTemplate.signOffToken))
+        #expect(ReleaseNotifySpamLint.problem(unsigned.body, subject: unsigned.subject) == ReleaseNotifyTemplate.signOffMissing)
+
+        // A place name is refused by the owner's own word list, never by a list in the code.
+        let places = WordingRules(rules: [WordingRules.Rule(text: "based in atlantis")])
+        #expect(ReleaseNotifySpamLint.problem(clean.body + "\nBuilt based in Atlantis.", subject: clean.subject, wording: places) != nil)
+        #expect(ReleaseNotifySpamLint.problem(clean.body + "\nBuilt based in Atlantis.", subject: clean.subject) == nil)
     }
 
     @Test func mailMatchDetectsUnsubscribesBouncesIgnoresUnknownAndPreventsDoubleApply() {
@@ -304,14 +314,14 @@ import Testing
         // 28 Nov 2026: a subscriber replied just "unsubscribe" from a Romanian mail client; the quote header
         // ("a scris:") is not English, so the quoted opt-out line used to count as the reply (or hide it).
         let book = ReleaseSubscribersBook(subscribers: [
-            ReleaseSubscriber(email: "ion@example.com", name: "Ion", apps: ["RepSquad"], addedAt: "2026-11-01"),
-            ReleaseSubscriber(email: "mia@example.com", name: "Mia", apps: ["RepSquad"], addedAt: "2026-11-01"),
+            ReleaseSubscriber(email: "ion@example.com", name: "Ion", apps: ["RepCounter"], addedAt: "2026-11-01"),
+            ReleaseSubscriber(email: "mia@example.com", name: "Mia", apps: ["RepCounter"], addedAt: "2026-11-01"),
         ])
-        let quoted = "În vin., 27 nov. 2026 la 13:33, escapethematrix.app <hello@example.org> a scris:\nHi, RepSquad 3.9.2 is out.\nIf you'd rather not receive update notes, just reply \"unsubscribe\" and I'll remove you right away."
+        let quoted = "În vin., 27 nov. 2026 la 13:33, example.com <hello@example.org> a scris:\nHi, RepCounter 3.9.2 is out.\nIf you'd rather not receive update notes, just reply \"unsubscribe\" and I'll remove you right away."
         let mail = [
-            ReplyMatch.Mail(id: "m-ro-unsub", from: "Ion <ion@example.com>", subject: "RepSquad 3.9.2 is now available",
+            ReplyMatch.Mail(id: "m-ro-unsub", from: "Ion <ion@example.com>", subject: "RepCounter 3.9.2 is now available",
                             folder: "INBOX", day: "2026-11-29", text: "unsubscribe\n\n" + quoted),
-            ReplyMatch.Mail(id: "m-ro-thanks", from: "Mia <mia@example.com>", subject: "RepSquad 3.9.2 is now available",
+            ReplyMatch.Mail(id: "m-ro-thanks", from: "Mia <mia@example.com>", subject: "RepCounter 3.9.2 is now available",
                             folder: "INBOX", day: "2026-11-29", text: "Mulțumesc!\n\n" + quoted),
         ]
         let found = ReleaseSubscriberMailMatch.detect(mail: mail, book: book)
