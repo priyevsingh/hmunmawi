@@ -100,7 +100,10 @@ struct OutreachEditor: View {
                                         change { l in if let i = l.firstIndex(where: { $0.outlet == e.outlet && $0.app == e.app }) { l[i].followed_up = true; l[i].follow_up = nil } }
                                     }
                                 }
-                                Button(role: .destructive) { change { $0.removeAll { $0.outlet == e.outlet && $0.app == e.app } } } label: { Image(systemName: "trash") }
+                                ConfirmButton(title: "Remove", question: "Remove \(e.outlet) · \(e.app)?",
+                                              detail: "The pitch and its follow-up date are forgotten. An email already sent isn't affected.", symbol: "trash") {
+                                    change { $0.removeAll { $0.outlet == e.outlet && $0.app == e.app } }
+                                }
                                     .buttonStyle(.borderless).help("Remove \(e.outlet)")
                             }
                             .padding(.vertical, 8)

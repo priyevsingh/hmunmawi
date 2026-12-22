@@ -153,6 +153,8 @@ private struct ProjectSection: View {
     @State var project: Project
     @State private var store = ProjectStore.shared
 
+    private var saved: Bool { store.projects.first { $0.id == project.id } == project }
+
     var body: some View {
         Section {
             TextField("Name", text: $project.name).accessibilityLabel("Project name").input(.name, $project.name)
@@ -167,9 +169,10 @@ private struct ProjectSection: View {
                            label: "Mac job label prefixes for this project", items: $project.jobPrefixes)
             Toggle("Include shared items", isOn: $project.includeShared)
             HStack {
-                Button("Remove project", role: .destructive) { store.remove(project) }
+                ConfirmButton(title: "Remove project", question: "Remove “\(project.name)”?",
+                              detail: "Its apps, sites and jobs stay in Hmunmawi and show under All projects. Only the grouping goes.") { store.remove(project) }
                 Spacer()
-                Button("Save") { store.update(project) }.buttonStyle(.pillProminent)
+                Button(saved ? "Saved" : "Save") { store.update(project) }.buttonStyle(.pillProminent).disabled(saved)
             }
         } header: {
             Label(project.name, systemImage: project.symbol)

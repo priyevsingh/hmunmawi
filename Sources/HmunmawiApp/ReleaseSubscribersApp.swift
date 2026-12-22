@@ -78,7 +78,16 @@ final class ReleaseSubscribers {
 
     @discardableResult
     func remove(email: String, app: String? = nil) -> Bool {
-        let changed = ReleaseSubscribersStore.remove(book: &book, email: email, app: app)
+        let changed = ReleaseSubscribersStore.remove(book: &book, email: email, app: app, today: Date.now.localDay)
+        if changed { persist() }
+        return changed
+    }
+
+    func restore(_ person: ReleaseSubscriber) { ReleaseSubscribersStore.restore(book: &book, person); persist() }
+
+    @discardableResult
+    func forgetRemoved(email: String) -> Bool {
+        let changed = ReleaseSubscribersStore.forgetRemoved(book: &book, email: email)
         if changed { persist() }
         return changed
     }

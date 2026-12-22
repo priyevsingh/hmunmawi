@@ -500,7 +500,7 @@ private struct MoneyStory: View {
                     trend: facts.subscribers, trendLabel: StoryWords.spanLabel("Paying subscribers", facts.subscribers.map(\.0)),
                     footer: coreFooter,
                     info: proceeds > 0 || portal?[path: "proceeds_usd"] != nil ? extraDetails.joined(separator: " ") : nil) {
-            CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money)
+            CardHeader(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money, info: extraDetails.joined(separator: " "))
             MoneySummary(model: model)
             PurchasesCard(model: model)
             CustomSections(model: model, page: "revenue")
@@ -538,6 +538,7 @@ private struct ReachStory: View {
         let ytShare = yt.flatMap { p in p[path: "views_7d"]?.number.flatMap { r in p[path: "views_28d"]?.number.flatMap { $0 >= 50 ? r / $0 : nil } } }
         let gShare = google.flatMap { p in p[path: "impressions_7d"]?.number.flatMap { r in p[path: "impressions_28d"]?.number.flatMap { $0 >= 50 ? r / $0 : nil } } }
         let fastest = [("YouTube", ytShare), ("Google", gShare)].compactMap { n, s in s.map { (n, $0) } }.filter { $0.1 > 0.35 }.max { $0.1 < $1.1 }
+        let reachInfo = CardInfo.facts(model, StoryWords.reachInfo, ["growth.youtube", "growth.search", "growth.bing"], period: StoryWords.reachFooter)
         let hasAppDownloads = downloads.contains { $0.1 > 0 }
         return StoryColumn(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web,
                            sentence: !anyReach
@@ -549,8 +550,8 @@ private struct ReachStory: View {
                            number: anyReach ? RollingNumber(key: "reach.seen", value: seen, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) : nil,
                            trend: downloads, trendLabel: "First-time downloads a day (all apps)",
                            footer: anyReach ? StoryWords.reachFooter : nil,
-                           info: anyReach ? StoryWords.reachInfo : nil) {
-            CardHeader(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web)
+                           info: anyReach ? reachInfo : nil) {
+            CardHeader(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web, info: reachInfo)
             GrowthPage(model: model)
             CustomSections(model: model, page: "overview")
             CustomSections(model: model, page: "growth")
@@ -574,8 +575,9 @@ private struct HealthStory: View {
                     number: trend.last.map { RollingNumber(key: "health.crashfree", value: ($0.1 * 10).rounded() / 10,
                                                            format: { String(format: "%.1f%%", $0) }, tint: Brand.Category.users) },
                     trend: trend, trendLabel: "Crash-free sessions a day (all apps)",
-                    footer: footer(problems: trend.last != nil ? problems : [], releases: Array(releases))) {
-            CardHeader(symbol: "heart.text.square.fill", title: "Health", tint: Brand.Category.users)
+                    footer: footer(problems: trend.last != nil ? problems : [], releases: Array(releases)),
+                    info: CardInfo.health(model)) {
+            CardHeader(symbol: "heart.text.square.fill", title: "Health", tint: Brand.Category.users, info: CardInfo.health(model))
             HealthList(model: model).padding(20).contentCard(cornerRadius: 22)
             ComingSoon(model: model)
             CustomSections(model: model, page: "health")
@@ -645,13 +647,16 @@ private struct WebsiteStories: View {
                 StoryColumn(symbol: "magnifyingglass", title: "Search", tint: Brand.Category.web,
                             sentence: (Int(safe: clicks) == 1 ? "1 person clicked" : "\(Int(safe: clicks)) people clicked") + " through from Google" + (position.map { ", average position \(String(format: "%.1f", $0))." } ?? "."),
                             number: RollingNumber(key: "web.seen", value: seen, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web),
-                            trend: [], trendLabel: "", footer: SiteFeed.seenFooter(search)) {
+                            trend: [], trendLabel: "", footer: SiteFeed.seenFooter(search),
+                            info: CardInfo.facts(model, "Times your pages were shown in search results (impressions), the clicks through to the site, and the average position.",
+                                                 model.snapshots("growth.search").isEmpty ? ["growth.site"] : ["growth.search"], period: SiteFeed.seenFooter(search))) {
                     GrowthPage(model: model)
                 }
                 StoryColumn(symbol: "person.2.fill", title: "Visitors", tint: Brand.Category.users,
                             sentence: visitors > 0 ? "\(Int(safe: visitors)) \(Int(safe: visitors) == 1 ? "person" : "people") visited the site this week\(upDown(figureChange("Visitors")))." : "People who came to the site.",
                             number: RollingNumber(key: "web.visitors", value: visitors, format: { Int(safe: $0).formatted() }, tint: Brand.Category.users),
-                            trend: [], trendLabel: "", footer: "Visitors in the last 7 days.") {
+                            trend: [], trendLabel: "", footer: "Visitors in the last 7 days.",
+                            info: CardInfo.facts(model, "People who came to the site, as your site's analytics counts them.", ["section.snapshot"], period: "last 7 days")) {
                     FigureDetail(model: model, symbol: "person.2.fill", title: "Visitors", tint: Brand.Category.users,
                                  caption: "People who came to the site, last 7 days", value: visitors > 0 ? visitors : nil,
                                  change: figureChange("Visitors"), prefixes: ["Visitors", "Visits", "Users", "Sessions"],
@@ -661,7 +666,8 @@ private struct WebsiteStories: View {
                             sentence: taps.map { "\(Int(safe: $0)) \(Int(safe: $0) == 1 ? "person" : "people") tapped WhatsApp or contact this week\(upDown(figureChange("WhatsApp")))." } ?? "What people did on the site.",
                             number: taps.map { RollingNumber(key: "web.taps", value: $0, format: { Int(safe: $0).formatted() }, tint: Brand.Category.money) },
                             trend: [], trendLabel: "", footer: taps == nil ? "Connect a source that counts contact taps."
-                                : "WhatsApp or contact taps in 7 days.") {
+                                : "WhatsApp or contact taps in 7 days.",
+                            info: CardInfo.facts(model, "Taps on WhatsApp, call, email or contact buttons. A tap is not yet a message.", ["section.snapshot"], period: "last 7 days")) {
                     FigureDetail(model: model, symbol: "hand.tap.fill", title: "Enquiries", tint: Brand.Category.money,
                                  caption: "WhatsApp or contact taps, last 7 days", value: taps, change: figureChange("WhatsApp"),
                                  prefixes: ["WhatsApp", "Contact", "Enquir", "Call", "Email tap", "Form"],
@@ -688,7 +694,8 @@ private struct FigureDetail: View {
         let sections = model.snapshots("section.snapshot").compactMap(CustomSection.init)
             .filter { s in s.figures.contains { f in prefixes.contains { f.label.hasPrefix($0) } } }
             .sorted { ($0.order, $0.title) < ($1.order, $1.title) }
-        CardHeader(symbol: symbol, title: title, tint: tint, caption: value == nil ? nil : caption)
+        CardHeader(symbol: symbol, title: title, tint: tint, caption: value == nil ? nil : caption,
+                   info: CardInfo.facts(model, caption + ".", ["section.snapshot"]))
         if let value {
             VStack(alignment: .leading, spacing: 6) {
                 RollingNumber(key: "detail." + title, value: value, format: { Int(safe: $0).formatted() }, tint: tint)

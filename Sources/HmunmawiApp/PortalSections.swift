@@ -45,6 +45,7 @@ struct TrendChart: View {
     var hoverOnly = false
     /// Percentages that sit near 100% (crash-free): start the scale just under the lowest day so small dips show.
     var zoomFlat = false
+    var info: String? = nil
     var format: (Double) -> String = { $0.formatted(.number.precision(.fractionLength(0...1))) }
     @State private var picked: Date?
     @State private var grow = 1.0
@@ -70,7 +71,10 @@ struct TrendChart: View {
         VStack(alignment: .leading, spacing: 4) {
             if showHeader { VStack(alignment: .leading, spacing: 2) {
                 if !title.isEmpty {
-                    Text(title).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 5) {
+                        Text(title).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let info { InfoTip(info).font(.callout) }
+                    }
                 }
                 if let last = points.last {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -232,10 +236,13 @@ struct AppExtras: View {
             let ratings = TrendChart.points(rating, "rating")
             if !active.isEmpty || !downloads.isEmpty || !ratings.isEmpty {
                 HStack(spacing: 18) {
-                    if !active.isEmpty { TrendChart(title: "Active subscribers", points: active, tint: Brand.Category.money) }
-                    if !downloads.isEmpty { TrendChart(title: "First downloads a day", points: downloads, tint: Brand.Category.users) }
+                    if !active.isEmpty { TrendChart(title: "Active subscribers", points: active, tint: Brand.Category.money,
+                                                      info: CardInfo.facts(model, "Customers with a paid subscription at the end of each day.", ["history.series"], app: app, days: active.map(\.0))) }
+                    if !downloads.isEmpty { TrendChart(title: "First downloads a day", points: downloads, tint: Brand.Category.users,
+                                                         info: CardInfo.facts(model, "People who got the app for the first time, per day. Updates and re-downloads aren't counted.", ["history.series"], app: app, days: downloads.map(\.0))) }
                     if !ratings.isEmpty {
-                        TrendChart(title: "Rating", points: ratings, tint: Brand.caution, format: { String(format: "%.2f", $0) })
+                        TrendChart(title: "Rating", points: ratings, tint: Brand.caution,
+                                   info: CardInfo.facts(model, "The average star rating over all ratings so far, as it stood on each day.", ["rating.series"], app: app, days: ratings.map(\.0)), format: { String(format: "%.2f", $0) })
                     }
                 }
             }

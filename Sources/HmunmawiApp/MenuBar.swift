@@ -153,6 +153,8 @@ struct MenuBarPanel: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("TODAY").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "info.circle").font(.caption2).foregroundStyle(.secondary)
+                            .help(CardInfo.menuBar(model))
                         Spacer()
                         if !model.waiting.isEmpty {
                             Text("\(model.waiting.count) waiting")

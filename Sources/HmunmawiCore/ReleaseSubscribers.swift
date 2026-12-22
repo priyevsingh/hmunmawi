@@ -12,13 +12,17 @@ public struct ReleaseSubscriber: Codable, Identifiable, Hashable, Sendable {
     public var unsubscribedAt: String?
     public var bouncedAt: String?
     public var notes: String?
+    /// Apps this person no longer hears about although they're subscribed to all of them.
+    public var exceptApps: [String]?
+    /// Set when you removed them: only the address and these dates stay, so an import can't put them back.
+    public var removedAt: String?
 
-    public var isActive: Bool { unsubscribedAt == nil && bouncedAt == nil }
+    public var isActive: Bool { unsubscribedAt == nil && bouncedAt == nil && removedAt == nil }
 
     /// True when the subscriber is subscribed to `"all"` (case-insensitive) or to `app`.
     public func subscribed(toApp app: String) -> Bool {
         let target = app.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !target.isEmpty else { return false }
+        guard !target.isEmpty, exceptApps?.contains(where: { $0.caseInsensitiveCompare(target) == .orderedSame }) != true else { return false }
         return apps.contains {
             $0.caseInsensitiveCompare("all") == .orderedSame ||
             $0.caseInsensitiveCompare(target) == .orderedSame
@@ -492,7 +496,7 @@ public enum ReleaseSubscribersStore {
 
         for entry in parsed.entries {
             if let idx = book.subscribers.firstIndex(where: { $0.email.caseInsensitiveCompare(entry.email) == .orderedSame }) {
-                if book.subscribers[idx].unsubscribedAt != nil {
+                if book.subscribers[idx].unsubscribedAt != nil || book.subscribers[idx].removedAt != nil {
                     summary.unsubscribedSkipped += 1
                     continue
                 }
@@ -524,22 +528,29 @@ public enum ReleaseSubscribersStore {
         return summary
     }
 
-    /// Removes `email` (or only `app` from its subscriptions if multiple apps remain). Returns true if modified.
+    /// Removes `email` completely, or only from `app` (someone subscribed to all apps stays subscribed to the others).
+    /// A full removal keeps a do-not-mail record: the address and the dates, nothing else. Returns true if modified.
     @discardableResult
-    public static func remove(book: inout ReleaseSubscribersBook, email: String, app: String? = nil) -> Bool {
+    public static func remove(book: inout ReleaseSubscribersBook, email: String, app: String? = nil, today: String) -> Bool {
         let targetEmail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let idx = book.subscribers.firstIndex(where: { $0.email.lowercased() == targetEmail }) else {
             return false
         }
-        guard let rawApp = app else {
-            book.subscribers.remove(at: idx)
+        func removeCompletely() -> Bool {
+            let s = book.subscribers[idx]
+            guard s.removedAt == nil else { return false }
+            var record = ReleaseSubscriber(id: s.id, email: s.email, apps: [], addedAt: s.addedAt, unsubscribedAt: s.unsubscribedAt, bouncedAt: s.bouncedAt)
+            record.removedAt = today
+            book.subscribers[idx] = record
             return true
         }
+        guard let rawApp = app else { return removeCompletely() }
         let targetApp = rawApp.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !targetApp.isEmpty else { return false }
 
         if book.subscribers[idx].apps.contains(where: { $0.caseInsensitiveCompare("all") == .orderedSame }) {
-            book.subscribers.remove(at: idx)
+            guard book.subscribers[idx].subscribed(toApp: targetApp) else { return false }
+            book.subscribers[idx].exceptApps = (book.subscribers[idx].exceptApps ?? []) + [targetApp]
             return true
         }
         let beforeCount = book.subscribers[idx].apps.count
@@ -547,10 +558,21 @@ public enum ReleaseSubscribersStore {
         guard book.subscribers[idx].apps.count != beforeCount else {
             return false
         }
-        if book.subscribers[idx].apps.isEmpty {
-            book.subscribers.remove(at: idx)
-        }
-        return true
+        return book.subscribers[idx].apps.isEmpty ? removeCompletely() : true
+    }
+
+    /// Undo: puts one person back exactly as they were.
+    public static func restore(book: inout ReleaseSubscribersBook, _ person: ReleaseSubscriber) {
+        if let idx = book.subscribers.firstIndex(where: { $0.email == person.email }) { book.subscribers[idx] = person }
+        else { book.subscribers.append(person) }
+    }
+
+    /// Forgets the do-not-mail record of someone you removed, so you can add them again.
+    @discardableResult
+    public static func forgetRemoved(book: inout ReleaseSubscribersBook, email: String) -> Bool {
+        let before = book.subscribers.count
+        book.subscribers.removeAll { $0.removedAt != nil && $0.email.caseInsensitiveCompare(email) == .orderedSame }
+        return book.subscribers.count != before
     }
 
     /// Clears `unsubscribedAt` and `bouncedAt` for `email`. Returns true if the subscriber changed.
@@ -560,7 +582,7 @@ public enum ReleaseSubscribersStore {
         guard let idx = book.subscribers.firstIndex(where: { $0.email.lowercased() == targetEmail }) else {
             return false
         }
-        guard book.subscribers[idx].unsubscribedAt != nil || book.subscribers[idx].bouncedAt != nil else {
+        guard book.subscribers[idx].removedAt == nil, book.subscribers[idx].unsubscribedAt != nil || book.subscribers[idx].bouncedAt != nil else {
             return false
         }
         book.subscribers[idx].unsubscribedAt = nil

@@ -216,7 +216,8 @@ private struct AlwaysOn: View {
         let bad = items.filter { $0.state == "failed" || $0.state == "missing" }
         KitCard {
             CardHeader(symbol: "waveform.path.ecg", title: "Always on", tint: bad.isEmpty ? Brand.good : Brand.bad,
-                       caption: bad.isEmpty ? "\(live.count) helpers checked · all fine" : "\(bad.count) need a look")
+                       caption: bad.isEmpty ? "\(live.count) helpers checked · all fine" : "\(bad.count) need a look",
+                       info: CardInfo.alwaysOn())
             FlowLayoutRow(spacing: 8) {
                 ForEach(items) { i in
                     Button { open = i } label: {

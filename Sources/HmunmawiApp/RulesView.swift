@@ -58,6 +58,7 @@ private struct RuleRow: View {
     let stat: RuleStat?
     let onChange: (Rule) -> Void
     let onDelete: () -> Void
+    @State private var asking = false
 
     var body: some View {
         LabeledContent {
@@ -92,7 +93,11 @@ private struct RuleRow: View {
                 Text(stat.map { "Fired \($0.count)× · last \(Ago.text(millis: $0.last))" } ?? "Hasn\u{2019}t fired yet")
             } icon: { Image(systemName: RuleText.symbol(rule.when)) }
         }
-        .contextMenu { Button("Remove Rule", role: .destructive, action: onDelete) }
+        .contextMenu { Button("Remove Rule…", role: .destructive) { asking = true } }
+        .confirmationDialog("Remove this rule?", isPresented: $asking) {
+            Button("Remove Rule", role: .destructive, action: onDelete)
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("\(RuleText.sentence(rule))\nTo pause it instead, switch it off.") }
     }
 }
 

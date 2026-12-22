@@ -126,7 +126,8 @@ struct WeeklyStoryCard: View {
         KitCard {
             HStack {
                 CardHeader(symbol: "newspaper.fill", title: "Your week, in a story", tint: Brand.Category.web,
-                           caption: Calendar.current.component(.weekday, from: .now) == 1 ? "It's Sunday: story time" : "Ready any day; best on Sundays")
+                           caption: Calendar.current.component(.weekday, from: .now) == 1 ? "It's Sunday: story time" : "Ready any day; best on Sundays",
+                           info: CardInfo.week(model))
                 Button { Task { await polish() } } label: { Label(busy ? "Sort it for me: Writing" : "Sort it for me: Polish", systemImage: "sparkles") }
                     .buttonStyle(.pill).disabled(busy)
                 Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); note = "Copied. Paste it wherever you like." } label: {

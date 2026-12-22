@@ -10,6 +10,7 @@ struct Stat: Identifiable {
     var detail: String = ""
     /// The number's colour by meaning (people/downloads, money, health); nil = the card's colour.
     var tint: Color? = nil
+    var info: String? = nil
     var id: String { label }
 
     /// Drops stats with no value, so a card never shows an empty "–".
@@ -36,7 +37,10 @@ struct StatGrid: View {
                   alignment: .leading, spacing: 14) {
             ForEach(stats) { stat in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(stat.label).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 5) {
+                        Text(stat.label).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let info = stat.info { InfoTip(info).font(.callout) }
+                    }
                     CountUpText(text: stat.value)
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Kit.vibrant(stat.tint ?? tint))
@@ -316,7 +320,9 @@ private struct AppHeader: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             StatGrid(stats: Stat.known([
-                Stat(label: "Downloads, 14 days", value: Format.number(p[path: "downloads_14d"]), tint: Brand.Category.users),
+                Stat(label: "Downloads, 14 days", value: Format.number(p[path: "downloads_14d"]), tint: Brand.Category.users,
+                     info: model.map { m in CardInfo.facts(m, "People who got the app for the first time. Updates and re-downloads aren't counted.", ["app.snapshot"], app: snapshot.app,
+                                          period: "the 14 days " + (p[path: "latest_sales_day"]?.string == nil ? "before this reading" : "up to \(Format.day(p[path: "latest_sales_day"]))")) }),
                 Stat(label: "Active subscribers", value: Format.number(p[path: "active_subs"]), detail: Self.asOf(p[path: "latest_sales_day"], "paying"), tint: Brand.Category.money),
                 Stat(label: "Crash-free (App Store)", value: Format.percent(p[path: "crash_free"], decimals: 2), detail: "sessions without a crash", tint: Brand.good),
                 Stat(label: "Download to paid", value: Format.percent(p[path: "conversion"]), detail: "new paying customers ÷ first-time downloads" + Self.countingSince(p), tint: Brand.Category.money),

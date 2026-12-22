@@ -10,12 +10,13 @@ struct GlassPanel<Content: View>: View {
     /// With a symbol the header is the Kit card header (gel icon, title in the section colour).
     var symbol: String? = nil
     var tint: Color = .primary
+    var info: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let symbol {
-                CardHeader(symbol: symbol, title: title, tint: tint, caption: count.flatMap { $0 > 0 ? "\($0)" : nil })
+                CardHeader(symbol: symbol, title: title, tint: tint, caption: count.flatMap { $0 > 0 ? "\($0)" : nil }, info: info)
             } else {
                 HStack {
                     Text(title).font(.headline)
@@ -344,6 +345,14 @@ struct InboxPage: View {
 
     struct FollowUp: Identifiable { let id: String; let outlet: String; let app: String; let due: String; let late: Bool }
 
+    static func followUpInfo(_ model: AppModel) -> String {
+        let counts = "Pitches whose follow-up date is near or has passed. Answered and closed pitches drop off."
+        if let changed = Outreach.listChanged() {
+            return CardFacts(counts, period: "due within 7 days, or late", sources: ["your outreach list"], asOf: changed).text()
+        }
+        return CardInfo.facts(model, counts, ["outreach.due"], period: "due within 7 days, or late")
+    }
+
     /// Follow-ups due within a week. From your outreach list itself when one is connected (so a pitch you just closed
     /// drops off at once); otherwise from the "outreach.due" events another tool sends.
     static func followUps(_ model: AppModel) -> [FollowUp] {
@@ -547,7 +556,8 @@ struct InboxPage: View {
                 }
                 TwoColumns {
                     VStack(alignment: .leading, spacing: 16) {
-                    GlassPanel(title: "Outreach follow-ups", count: outreach.count, symbol: "megaphone.fill", tint: Brand.Category.users) {
+                    GlassPanel(title: "Outreach follow-ups", count: outreach.count, symbol: "megaphone.fill", tint: Brand.Category.users,
+                               info: Self.followUpInfo(model)) {
                         if outreach.isEmpty { LogRow(title: "No follow-ups due") }
                         if expandFollowUps {
                             ScrollView {

@@ -34,7 +34,9 @@ struct ComingSoon: View {
         let list = Self.releases(model).filter(only)
         if !list.isEmpty {
             KitCard {
-                CardHeader(symbol: "shippingbox.fill", title: "Coming soon", tint: Brand.Category.users)
+                CardHeader(symbol: "shippingbox.fill", title: "Coming soon", tint: Brand.Category.users,
+                           info: CardInfo.facts(model, "The newest version of each app that isn't live yet, and how far it is: built, in TestFlight, submitted, in review.",
+                                                ["release.snapshot"], period: "right now"))
                 ForEach(list) { r in
                     LaunchTrack(release: r)
                     if r.id != list.last?.id { Divider() }

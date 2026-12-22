@@ -98,13 +98,30 @@ import Testing
         #expect(!ReleaseSubscribersStore.reactivate(book: &book, email: "alex@example.com"))
 
         // Remove per-app vs global.
-        #expect(ReleaseSubscribersStore.remove(book: &book, email: "alex@example.com", app: "Pulse Diary"))
+        #expect(ReleaseSubscribersStore.remove(book: &book, email: "alex@example.com", app: "Pulse Diary", today: "2026-11-25"))
         #expect(book.subscribers.first(where: { $0.email == "alex@example.com" })?.apps == ["Lift Crew"])
-        #expect(!ReleaseSubscribersStore.remove(book: &book, email: "alex@example.com", app: "UnknownApp"))
-        #expect(ReleaseSubscribersStore.remove(book: &book, email: "alex@example.com", app: "Lift Crew"))
-        #expect(!book.subscribers.contains(where: { $0.email == "alex@example.com" }))
-        #expect(ReleaseSubscribersStore.remove(book: &book, email: "bob@example.org", app: nil))
-        #expect(book.subscribers.isEmpty)
+        #expect(!ReleaseSubscribersStore.remove(book: &book, email: "alex@example.com", app: "UnknownApp", today: "2026-11-25"))
+        #expect(ReleaseSubscribersStore.remove(book: &book, email: "alex@example.com", app: "Lift Crew", today: "2026-11-25"))
+        // Removed completely: only a do-not-mail record stays, and an import can't add them again.
+        let record = book.subscribers.first { $0.email == "alex@example.com" }
+        #expect(record?.removedAt == "2026-11-25" && record?.isActive == false && record?.name == nil && record?.apps == [])
+        #expect(ReleaseSubscribersStore.upsert(book: &book, raw: "Alex <alex@example.com>", defaultApps: ["Lift Crew"], today: "2026-11-26").unsubscribedSkipped == 1)
+        #expect(ReleaseSubscribersStore.eligibleRecipients(in: book, app: "Lift Crew", version: "9.9.0").allSatisfy { $0.email != "alex@example.com" })
+        #expect(!ReleaseSubscribersStore.reactivate(book: &book, email: "alex@example.com"))
+        #expect(ReleaseSubscribersStore.forgetRemoved(book: &book, email: "alex@example.com"))
+        #expect(ReleaseSubscribersStore.remove(book: &book, email: "bob@example.org", app: nil, today: "2026-11-25"))
+        #expect(book.subscribers.map(\.removedAt) == ["2026-11-25"])
+        #expect(ReleaseSubscribersStore.forgetRemoved(book: &book, email: "bob@example.org") && book.subscribers.isEmpty)
+
+        // Someone on all apps, taken off one: stays on the others, and Undo puts them back as they were.
+        ReleaseSubscribersStore.upsert(book: &book, raw: "cara@example.com", defaultApps: ["all"], today: "2026-11-26")
+        let before = book.subscribers[0]
+        #expect(ReleaseSubscribersStore.remove(book: &book, email: "cara@example.com", app: "Pulse Diary", today: "2026-11-27"))
+        #expect(book.subscribers[0].isActive && !book.subscribers[0].subscribed(toApp: "pulse diary") && book.subscribers[0].subscribed(toApp: "Lift Crew"))
+        #expect(!ReleaseSubscribersStore.remove(book: &book, email: "cara@example.com", app: "Pulse Diary", today: "2026-11-27"))
+        ReleaseSubscribersStore.restore(book: &book, before)
+        #expect(book.subscribers == [before])
+        book.subscribers = []
 
         // Save/load round-trip with 0o600 permissions.
         ReleaseSubscribersStore.upsert(book: &book, raw: "Test <test@example.com>", defaultApps: ["Pulse Diary"], today: "2026-11-26")
