@@ -231,7 +231,7 @@ struct MomentBanner: View {
         let week = Calendar.current.component(.weekOfYear, from: .now), year = Calendar.current.component(.yearForWeekOfYear, from: .now)
         let checks = model.healthChecks
         if pick == nil, Calendar.current.component(.hour, from: .now) >= 10, !checks.isEmpty, model.truth.dot == .good,
-           checks.allSatisfy({ $0.level == .good }), !model.findings.contains(where: { $0.lane == .worry }),
+           checks.allSatisfy({ $0.level == .good && !$0.unknown }), !model.findings.contains(where: { $0.lane == .worry }),
            !seen.contains("allclear-\(year)-\(week)") {
             pick = ("allclear-\(year)-\(week)", "checkmark.circle.fill", Brand.good, Quips.pick(["All clear", "Nothing on fire"]),
                     Quips.pick(["Every check is green and nothing needs you. Go build something fun.",

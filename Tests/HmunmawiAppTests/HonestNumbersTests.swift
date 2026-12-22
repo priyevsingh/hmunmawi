@@ -9,6 +9,9 @@ import HmunmawiCore
 
     @Test func nothingWatchingIsNotCheckedNeverUp() {
         let w = WebsiteCheck.make(downNote: nil, watching: false, answers: [], now: now)
+        let info = InfoModel(icon: .symbol("globe"), tint: Brand.good, title: "Website")
+        #expect(HealthCheck.Check(id: "s", symbol: "globe", title: "Website", value: w.headline, unknown: true, detail: info).mark == "minus.circle")
+        #expect(HealthCheck.Check(id: "s", symbol: "globe", title: "Website", value: "Up", detail: info).mark == "checkmark.circle.fill")
         #expect(w.state == .notChecked && w.headline == "Not checked")
         #expect(w.detail.contains("Watch your website"))
     }
