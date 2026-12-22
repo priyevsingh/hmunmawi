@@ -2,6 +2,31 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.14 (build 229), 22 Dec 2026
+
+**In plain English**
+
+- **Numbers you can check.** Running totals are read per day, churn is a real percentage, the crash-free rate is for the live version, and X views that couldn't be read are named as missing instead of counted as 0. The main cards have an ⓘ that says what is counted, for which days, from which source and when it was read.
+- **Your iCloud backups open again, and tell you how they're doing.** Settings → Backups shows the last copy, warns when it is more than 3 days old, and has one button to unlock the old backup key. You can also start with a new key; older copies are kept.
+- **The approval key lives only in the Keychain.** It is replaced once by itself, and what you approved stays approved. If this copy can't read the key, one screen lists everything to approve again.
+- **Customer list you can trust.** Remove asks first and can be undone, and a removed person can't come back through an import. Taking someone off one app leaves their other apps alone.
+- **Your own email sign-off.** Set it under Outreach → Setup. Update notes and outreach emails wait until it is filled in.
+- **It asks before it removes** a project, a rule, an agent badge, an AI account key or a saved outreach entry.
+
+**Added**
+
+- `CardFacts` / `CardInfo`: ⓘ texts whose period, source and date come from the records behind the number; `CardInfoTests` fails when a main card has none.
+- Do-not-mail records in `release-subscribers.json` (`removedAt`, `exceptApps`), with **Forget** to lift one.
+- `TrustKeeper`, `BackupKeyVault` and the **Approve again** sheet; **Unlock old key** and **Start with a new key** in Settings → Backups.
+- `x_drafts` switch, and a permission of its own for agents to read customer email addresses (`subscribers-list`), off until you allow it.
+
+**Fixed**
+
+- The approval key is no longer kept in the app's preferences or in new backups.
+- Subscriber sheet: full-width search, title no longer wraps, the draft button names its app, unsaved template text is asked about before it is replaced.
+- `outreach-check` asks before it runs, and agents can't name Python folders.
+- PRIVACY.md lists every address the app contacts, checked by a test.
+
 ## 1.9.13 (build 228), 21 Dec 2026
 
 **In plain English**
