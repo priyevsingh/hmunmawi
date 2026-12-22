@@ -285,6 +285,9 @@ struct MainView: View {
             }
         }
         .task { ScrollGate.install(); await model.load() }
+        .sheet(isPresented: Binding(get: { setupDone && model.showApproveAgain }, set: { model.showApproveAgain = $0 })) {
+            ApproveAgainSheet(model: model).buttonStyle(.pill)
+        }
         .sheet(isPresented: Binding(get: { !setupDone }, set: { setupDone = !$0 })) {
             SetupFlow(model: model, permissions: permissions, start: setupStep) { setupDone = true; setupStep = 0 }
         }

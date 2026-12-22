@@ -33,6 +33,8 @@ final class Backups {
     /// Health of full copies, remembered per file and date so the tab never re-checks an unchanged file.
     private var checked: [String: (Date, Bool)] = [:]
     nonisolated static let iCloudFolder = URL.homeDirectory.appending(path: "Library/Mobile Documents/com~apple~CloudDocs/Hmunmawi Backups")
+    /// Preferences that are never backed up, and never come back from an older backup.
+    nonisolated static let neverInBackups = ["HMTrustKeyB64"]
     /// Your own files (no caches such as exchange rates or icons).
     nonisolated static let ownFiles = Resilience.ownFiles
 
@@ -41,15 +43,24 @@ final class Backups {
     /// Once a day (after the full copy): writes, checks, prunes, and copies the state backup to iCloud Drive.
     func runIfDue(store: Store, force: Bool = false) async {
         let target = folder.appending(path: "state-\(Resilience.today()).zip")
-        guard force || !FileManager.default.fileExists(atPath: target.path) else { return }
+        self.store = store
+        guard force || !FileManager.default.fileExists(atPath: target.path) else {
+            // Today's backup is there but its iCloud copy isn't (offline or locked earlier): copied as soon as it can be.
+            await readCloud()
+            if keyState == .ready, TestProfile.name == nil, !iCloudCopies().contains(where: { $0.lastPathComponent == target.deletingPathExtension().lastPathComponent + ".hmbackup" }),
+               FileManager.default.fileExists(atPath: Self.iCloudFolder.deletingLastPathComponent().path) { await copyToICloud(target) }
+            await sayIfLate(store)
+            return
+        }
         do {
             try await Task.detached(priority: .utility) { [self] in try await make(store: store, to: target) }.value
             let folder = folder
             await Task.detached(priority: .utility) { Self.prune(folder) }.value
             lastResult = "Saved and checked today's backup"
             await copyToICloud(target)
+            await sayIfLate(store)
         } catch {
-            lastResult = "Couldn't save today's backup: \(error.localizedDescription)"
+            lastResult = "Couldn't save today's backup: \(plainError(error))"
             AppModel.logStartup("backup: \(lastResult ?? "")")
             try? await store.appendAudit(actor: "app", action: "backup.failed", subject: lastResult)
         }
@@ -74,7 +85,8 @@ final class Backups {
         for name in Self.ownFiles where fm.fileExists(atPath: support.appending(path: name).path) {
             try fm.copyItem(at: support.appending(path: name), to: work.appending(path: "files").appending(path: name))
         }
-        if let id = Bundle.main.bundleIdentifier, let prefs = UserDefaults.standard.persistentDomain(forName: id) {
+        if let id = Bundle.main.bundleIdentifier, var prefs = UserDefaults.standard.persistentDomain(forName: id) {
+            for k in Self.neverInBackups { prefs[k] = nil }
             let data = try PropertyListSerialization.data(fromPropertyList: prefs, format: .binary, options: 0)
             try data.write(to: work.appending(path: "preferences.plist"))
         }
@@ -145,81 +157,153 @@ final class Backups {
 
     // MARK: Encrypted copy in iCloud Drive
 
-    /// The key that encrypts the iCloud copy: kept in the Keychain (kept on this Mac; the recovery code is what restores it elsewhere. iCloud Keychain sync needs a signed build with a keychain group, when the
-    /// system allows it). The recovery code (the same key, as text) restores it on another Mac.
-    nonisolated private static var keyService: String { "io.github.priyevsingh.Hmunmawi.backup" + TestProfile.suffix }
+    /// The key that encrypts the iCloud copies. It stays on this Mac, saved with the other keys; the recovery code (the
+    /// same key, as text) opens the copies on another Mac.
+    nonisolated static var vault: BackupKeyVault { BackupKeyVault(store: KeychainSecretStore(), old: OldBackupKeyItem()) }
 
-    /// A new key is made only when none exists. Any other Keychain trouble (locked, not allowed) throws, so a copy is
-    /// never sealed with a key that wasn't saved.
+    /// Whether this copy of the app can read the key. `locked`: an earlier, differently signed copy saved it.
+    private(set) var keyState: BackupKeyVault.State = .ready
+    private(set) var newestCopy: Date?
+
+    /// A new key is made only when none exists. Any other trouble throws, so a copy is never sealed with a key that
+    /// wasn't saved. Never shows a password box.
     nonisolated static func key() throws -> SymmetricKey {
         if TestProfile.name != nil { throw WireError("test_profile", "Backups are off in a test profile.") }
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.keyService,
-                                   kSecAttrAccount as String: "backup-key"]
-        var q = base; q[kSecReturnData as String] = true; q[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
-        var out: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &out)
-        if status == errSecSuccess, let d = out as? Data, d.count == 32 { return SymmetricKey(data: d) }
-        guard status == errSecItemNotFound else { throw WireError("keychain", "The Keychain didn't answer (\(status)); try again once the Mac is unlocked") }
+        if let k = vault.key() { return k }
+        guard vault.state() == .missing else {
+            throw WireError("backup_locked", "The backup key was saved by an earlier copy of Hmunmawi and is locked. Press “Unlock old key” in Settings → Backups")
+        }
         // A Mac without the key while iCloud already holds copies (a new Mac, or after a disk loss): a new key would
         // seal new copies differently from the old ones. Ask for the recovery code instead.
-        let existing = ((try? FileManager.default.contentsOfDirectory(at: iCloudFolder, includingPropertiesForKeys: nil)) ?? [])
-            .contains { $0.pathExtension == "hmbackup" }
-        if existing {
+        guard cloudCopies().isEmpty else {
             throw WireError("need_code", "Your iCloud copies were made with your backup key: enter your recovery code under Settings → Backups → iCloud Drive (Bring back) to use it on this Mac")
         }
         let new = SymmetricKey(size: .bits256)
-        try save(new)
+        try vault.save(new)
         return new
     }
 
-    /// Saves the backup key in the Keychain (this Mac; keep the recovery code to restore it elsewhere).
-    nonisolated static func save(_ key: SymmetricKey) throws {
+    /// The recovery code to keep in a password manager (read off the main thread), or why there is none.
+    func recoveryCode() async -> Result<String, WireError> {
+        await Task.detached(priority: .userInitiated) {
+            do { return .success(BackupSeal.code(try Self.key())) } catch { return .failure(WireError("keychain", plainError(error))) }
+        }.value
+    }
+
+    /// "Unlock old key": macOS asks once for the login password in its own box. The key counts only when it opens the
+    /// newest copy; then it is saved so this copy of the app reads it from now on. The old item stays as it is.
+    func unlockOldKey() async throws {
         if TestProfile.name != nil { throw WireError("test_profile", "Backups are off in a test profile.") }
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.keyService,
-                                   kSecAttrAccount as String: "backup-key"]
-        let data = key.withUnsafeBytes { Data($0) }
-        var add = base; add[kSecValueData as String] = data; add[kSecAttrSynchronizable as String] = true
-        var added = SecItemAdd(add as CFDictionary, nil)
-        if added != errSecSuccess {
-            add[kSecAttrSynchronizable as String] = false   // syncing not allowed here: keep it on this Mac
-            added = SecItemAdd(add as CFDictionary, nil)
+        try await Task.detached(priority: .userInitiated) {
+            guard let k = Self.vault.unlock() else {
+                throw WireError("refused", "macOS didn't hand over the old key. Try again, or start with a new key: your old copies are kept.")
+            }
+            if let newest = Self.cloudCopies().first {
+                do { _ = try BackupSeal.open(try Data(contentsOf: newest), with: k) }
+                catch let e as WireError where e.code == "bad_code" {
+                    throw WireError("other_key", "That key doesn't open your newest copy (\(newest.deletingPathExtension().lastPathComponent)), so it wasn't used.")
+                }
+            }
+            try Self.vault.save(k)
+        }.value
+        await afterKeyChange("backup.key_unlocked")
+    }
+
+    /// "Start with a new key": the copies made so far move to their own folder (never deleted; they open with the old
+    /// recovery code only), then new copies use the new key.
+    func startWithNewKey() async throws {
+        if TestProfile.name != nil { throw WireError("test_profile", "Backups are off in a test profile.") }
+        try await Task.detached(priority: .userInitiated) {
+            let moved = try Self.setAside(Self.cloudCopies(), in: Self.iCloudFolder)
+            do { try Self.vault.save(SymmetricKey(size: .bits256)) }
+            catch {
+                for (from, to) in moved { try? FileManager.default.moveItem(at: to, to: from) }
+                throw error
+            }
+        }.value
+        await afterKeyChange("backup.key_new")
+    }
+
+    /// Moves copies into "Older copies (old key)". Nothing is ever replaced or deleted there.
+    nonisolated static func setAside(_ files: [URL], in folder: URL) throws -> [(from: URL, to: URL)] {
+        guard !files.isEmpty else { return [] }
+        let fm = FileManager.default
+        let aside = folder.appending(path: "Older copies (old key)", directoryHint: .isDirectory)
+        try fm.createDirectory(at: aside, withIntermediateDirectories: true)
+        var moved: [(from: URL, to: URL)] = []
+        do {
+            for f in files {
+                let base = f.deletingPathExtension().lastPathComponent
+                var to = aside.appending(path: f.lastPathComponent), n = 2
+                while fm.fileExists(atPath: to.path) { to = aside.appending(path: "\(base) (\(n)).hmbackup"); n += 1 }
+                try fm.moveItem(at: f, to: to)
+                moved.append((f, to))
+            }
+        } catch {
+            for (from, to) in moved { try? fm.moveItem(at: to, to: from) }
+            throw error
         }
-        guard added == errSecSuccess else { throw WireError("keychain", "Couldn't save the backup key (\(added))") }
+        return moved
     }
 
-    /// This Mac's backup key if it has one (never makes one).
-    nonisolated static func existingKey() throws -> SymmetricKey? {
-        if TestProfile.name != nil { return nil }
-        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.keyService,
-                                kSecAttrAccount as String: "backup-key", kSecReturnData as String: true,
-                                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny]
-        var out: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &out)
-        q.removeAll()
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let d = out as? Data, d.count == 32 else { throw WireError("keychain", "The Keychain didn't answer (\(status))") }
-        return SymmetricKey(data: d)
-    }
-
-    /// The recovery code to keep in a password manager (read off the main thread).
-    func recoveryCode() async -> String? {
-        await Task.detached(priority: .userInitiated) { (try? Self.key())?.withUnsafeBytes { Data($0) }.base64EncodedString() }.value
+    /// A key is in place again: note it, ask for the (new) recovery code to be saved, and copy the newest backup at once.
+    private func afterKeyChange(_ action: String) async {
+        UserDefaults.standard.set(false, forKey: "HMRecoveryCodeSaved")
+        try? await store?.appendAudit(actor: "owner", action: action, subject: "iCloud backups")
+        if let newest = Self.scan(folder).first(where: { $0.kind == .state && !$0.url.lastPathComponent.contains("-before-restore") && !$0.url.lastPathComponent.contains("-icloud") }) {
+            await copyToICloud(newest.url)
+        }
     }
 
     func copyToICloud(_ file: URL) async {
         let folder = folder
-        iCloudStatus = await Task.detached(priority: .utility) { Self.sealToICloud(file, folder: folder) }.value
+        let problem = await Task.detached(priority: .utility) { Self.sealToICloud(file, folder: folder) }.value
+        iCloudStatus = problem ?? "Encrypted copy in iCloud Drive ✓"
+        if let problem {
+            AppModel.logStartup("backup: \(problem)")
+            try? await store?.appendAudit(actor: "app", action: "backup.icloud_failed", subject: problem)
+        }
+        await readCloud()
     }
 
-    nonisolated static func sealToICloud(_ file: URL, folder: URL) -> String {
+    /// The database, for the activity log (set when a backup runs).
+    @ObservationIgnored private var store: Store?
+
+    /// How the iCloud side stands: the key, and when the newest copy was made.
+    func readCloud() async {
+        let (state, newest) = await Task.detached(priority: .utility) { () -> (BackupKeyVault.State, Date?) in
+            // A test profile never has a real key; `HMUNMAWI_BACKUP_KEY=locked` shows the locked screen there.
+            (TestProfile.name != nil ? (TestProfile.testOnlyEnv("HMUNMAWI_BACKUP_KEY") == "locked" ? .locked : .ready) : Self.vault.state(), Self.cloudCopies().compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max())
+        }.value
+        keyState = state; newestCopy = newest
+    }
+
+    /// The newest copy is 3 days old or more: in the log once a day, and among Today's worries once a week.
+    private func sayIfLate(_ store: Store) async {
+        guard TestProfile.name == nil, let days = BackupSeal.daysLate(newest: newestCopy) else { return }
+        let since = newestCopy!.formatted(.dateTime.day().month(.abbreviated))
+        let title = "No backup has reached iCloud Drive since \(since)"
+        if UserDefaults.standard.string(forKey: "HMBackupLateLogged") != Resilience.today() {
+            UserDefaults.standard.set(Resilience.today(), forKey: "HMBackupLateLogged")
+            try? await store.appendAudit(actor: "app", action: "backup.icloud_late", subject: "\(days) days", detail: .object(["note": .string(title)]))
+        }
+        let c = Calendar(identifier: .iso8601).dateComponents([.yearForWeekOfYear, .weekOfYear], from: .now)
+        _ = try? await store.ingest(Event(source: "story", kind: "story.worry", app: nil,
+                                          payload: .object(["title": .string(title), "evidence": .string("Settings → Backups shows why and how to fix it"),
+                                                            "family": .string("backup"), "detector": .string("backup")]),
+                                          occurredAt: Millis(Date.now.timeIntervalSince1970 * 1000),
+                                          dedupeKey: "story-backup-late-\(c.yearForWeekOfYear ?? 0)-\(c.weekOfYear ?? 0)"), rules: [])
+    }
+
+    /// Nil: copied. Otherwise what stopped it, in plain words.
+    nonisolated static func sealToICloud(_ file: URL, folder: URL) -> String? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: Self.iCloudFolder.deletingLastPathComponent().path) else {
             return "iCloud Drive is off on this Mac, so backups stay on this Mac only."
         }
         do {
             try fm.createDirectory(at: Self.iCloudFolder, withIntermediateDirectories: true)
-            let sealed = try AES.GCM.seal(try Data(contentsOf: file), using: try key())
-            guard let combined = sealed.combined else { throw WireError("encrypt", "Couldn't encrypt") }
+            let combined = try BackupSeal.seal(try Data(contentsOf: file), with: try key())
             let target = Self.iCloudFolder.appending(path: file.deletingPathExtension().lastPathComponent + ".hmbackup")
             try combined.write(to: target, options: .atomic)
             // Same 30 + 12 rule in iCloud, on iCloud's own names (never on what this Mac has: a new or wiped Mac
@@ -228,9 +312,9 @@ final class Backups {
                 .filter { $0.pathExtension == "hmbackup" && $0.lastPathComponent.hasPrefix("state-") }
             let keep = Resilience.keepStateNames(copies.map { $0.deletingPathExtension().lastPathComponent })
             for u in copies where !keep.contains(u.deletingPathExtension().lastPathComponent) { try? fm.removeItem(at: u) }
-            return "Encrypted copy in iCloud Drive ✓"
+            return nil
         } catch {
-            return "Couldn't copy to iCloud Drive: \(error.localizedDescription)"
+            return "Couldn't copy to iCloud Drive: \(plainError(error))"
         }
     }
 
@@ -248,7 +332,7 @@ final class Backups {
             try? await store.appendAudit(actor: "owner", action: "backup.restore_requested", subject: entry.url.lastPathComponent)
             Self.relaunch()
         } catch {
-            lastResult = "Couldn't restore: \(error.localizedDescription). Nothing was changed."
+            lastResult = "Couldn't restore: \(plainError(error)). Nothing was changed."
         }
     }
 
@@ -257,7 +341,10 @@ final class Backups {
     /// Runs at launch, before the database opens (the work is in Resilience.applyPendingRestore, tested there).
     nonisolated static func applyPending(support: URL) -> (file: String, state: Bool, madeAt: Date, kept: Int)? {
         guard let r = Resilience.applyPendingRestore(support: support) else { return nil }
-        if let prefs = r.preferences, let id = Bundle.main.bundleIdentifier { UserDefaults.standard.setPersistentDomain(prefs, forName: id) }
+        if var prefs = r.preferences, let id = Bundle.main.bundleIdentifier {
+            for k in neverInBackups { prefs[k] = nil }
+            UserDefaults.standard.setPersistentDomain(prefs, forName: id)
+        }
         return (r.file, r.state, r.madeAt, r.kept)
     }
 
@@ -266,7 +353,10 @@ final class Backups {
         lastResult = "Restored \(file)" + (kept > 0 ? "; kept \(kept) newer sale\(kept == 1 ? "" : "s"), review\(kept == 1 ? "" : "s") or daily figure\(kept == 1 ? "" : "s") recorded after it" : "")
     }
 
+    /// Set while the app restarts itself, so it doesn't ask "Quit Hmunmawi?" first.
+    private(set) static var restarting = false
     static func relaunch() {
+        restarting = true
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         // Starts again only once this copy has fully quit, so the restore never swaps a database still open here.
@@ -278,8 +368,9 @@ final class Backups {
 
     // MARK: iCloud copies (another Mac, or this one after a disk loss)
 
-    func iCloudCopies() -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: Self.iCloudFolder, includingPropertiesForKeys: nil)) ?? [])
+    func iCloudCopies() -> [URL] { Self.cloudCopies() }
+    nonisolated static func cloudCopies() -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: iCloudFolder, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "hmbackup" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
@@ -287,19 +378,10 @@ final class Backups {
     func bringBack(_ file: URL, recoveryCode code: String?) async throws {
         let folder = folder
         try await Task.detached(priority: .userInitiated) {
-            let k: SymmetricKey
-            if let code, !code.isEmpty {
-                guard let d = Data(base64Encoded: code.trimmingCharacters(in: .whitespacesAndNewlines)), d.count == 32 else {
-                    throw WireError("bad_code", "That recovery code isn't valid")
-                }
-                k = SymmetricKey(data: d)
-            } else { k = try Self.key() }
-            let codeKey = code.map { !$0.isEmpty } ?? false
-            let plain: Data
-            do { plain = try AES.GCM.open(try AES.GCM.SealedBox(combined: try Data(contentsOf: file)), using: k) }
-            catch { throw WireError("bad_code", "This copy was made with a different key: enter its recovery code") }
-            // The code worked and this Mac has no key yet: keep it, so this Mac's new copies use the same key.
-            if codeKey, (try? Self.existingKey()) == nil { try? Self.save(k) }
+            let k = if let code, !code.isEmpty { try BackupSeal.key(code: code) } else { try Self.key() }
+            let plain = try BackupSeal.open(try Data(contentsOf: file), with: k)
+            // The code opened it and this copy of the app has no key it can read: keep it, so new copies use the same key.
+            if code?.isEmpty == false, TestProfile.name == nil, Self.vault.key() == nil { try Self.vault.save(k) }
             try Self.privateFolder(folder)
             // Never over this Mac's own backup of the same day.
             var target = folder.appending(path: file.deletingPathExtension().lastPathComponent + ".zip")
@@ -308,6 +390,7 @@ final class Backups {
             }
             try Self.writePrivately(plain, to: target)
         }.value
+        await readCloud()
         reload()
     }
 

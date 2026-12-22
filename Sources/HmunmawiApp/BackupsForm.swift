@@ -9,6 +9,9 @@ struct BackupsForm: View {
     @State private var confirm: Backups.Entry?
     @State private var working = false
     @State private var code: String?
+    @State private var codeProblem: String?
+    @State private var keyNote: String?
+    @State private var unlockFailed = false
     @State private var cloudCode = ""
     @State private var cloudNote: String?
     @State private var refetched = false
@@ -43,7 +46,8 @@ struct BackupsForm: View {
             }
 
             Section {
-                if !codeSaved, !backups.iCloudCopies().isEmpty {
+                if backups.keyState == .locked { lockedKey }
+                else if !codeSaved, !backups.iCloudCopies().isEmpty {
                     LabeledContent {
                         Button("I've saved it") { codeSaved = true }
                     } label: {
@@ -51,15 +55,26 @@ struct BackupsForm: View {
                         Text("The key stays on this Mac, so after a disk loss or on a new Mac the iCloud copies open only with this code. Show it below, copy it into your password manager.")
                     }
                 }
-                LabeledContent("Encrypted copy") { Text(backups.iCloudStatus ?? (backups.iCloudCopies().isEmpty ? "None yet" : "\(backups.iCloudCopies().count) in iCloud Drive")).foregroundStyle(.secondary) }
-                LabeledContent("Recovery code") {
-                    if let code {
-                        HStack {
-                            Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                            Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string); codeSaved = true }
+                LabeledContent {
+                    Text(lastCopy).foregroundStyle(late == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.caution))
+                } label: {
+                    Text("Last copy")
+                    if let s = backups.iCloudStatus, !s.hasSuffix("✓") { Text(s) }
+                    else if let keyNote { Text(keyNote) }
+                }
+                if backups.keyState != .locked {
+                    LabeledContent {
+                        if let code {
+                            HStack {
+                                Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                                Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string); codeSaved = true }
+                            }
+                        } else {
+                            Button("Show") { showCode() }
                         }
-                    } else {
-                        Button("Show") { Task { code = await backups.recoveryCode() ?? "The Keychain didn't answer; try again" } }
+                    } label: {
+                        Text("Recovery code")
+                        if let codeProblem { Text(codeProblem) }
                     }
                 }
                 if let newest = backups.iCloudCopies().first {
@@ -96,7 +111,7 @@ struct BackupsForm: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { backups.reload() }
+        .onAppear { backups.reload(); Task { await backups.readCloud() } }
         .confirmationDialog("Restore this backup?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { e in
             Button("Save current state and restore") { run { if let s = model.liveStore { await backups.restore(e, store: s) } } }
             Button("Cancel", role: .cancel) {}
@@ -104,6 +119,49 @@ struct BackupsForm: View {
             Text(e.kind == .state
                  ? "Your data from \(e.date.formatted(.dateTime.day().month().hour().minute())) comes back, then everything else is fetched again from your sources. Your current state is saved first, so this can be undone."
                  : "The whole database from \(e.date.formatted(.dateTime.day().month().hour().minute())) comes back. Your current state is saved first, so this can be undone.")
+        }
+    }
+
+    private var late: Int? { BackupSeal.daysLate(newest: backups.newestCopy) }
+    private var lastCopy: String {
+        guard let d = backups.newestCopy else { return "None yet" }
+        let n = backups.iCloudCopies().count
+        return d.formatted(.dateTime.day().month(.abbreviated).hour().minute()) + (late.map { ", \($0) days ago" } ?? "") + " · \(n) kept"
+    }
+
+    /// The key was saved by an earlier, differently signed copy: one button, one macOS password box.
+    @ViewBuilder private var lockedKey: some View {
+        LabeledContent {
+            Button("Unlock old key") {
+                run {
+                    do { try await backups.unlockOldKey(); unlockFailed = false; keyChanged("Unlocked. Your earlier copies keep working.") }
+                    catch { unlockFailed = true; keyNote = plainError(error) }
+                }
+            }.disabled(working)
+        } label: {
+            Label("Your backup key is locked", systemImage: "lock.fill").foregroundStyle(Brand.caution)
+            Text("An earlier copy of Hmunmawi saved it, so new backups can't be encrypted for iCloud Drive. macOS will ask once for this Mac's login password, in its own box. Hmunmawi never sees it.")
+        }
+        if unlockFailed {
+            LabeledContent {
+                ConfirmButton(title: "Start with a new key", question: "Start with a new backup key?",
+                              detail: "New copies get a new recovery code. Your \(backups.iCloudCopies().count) earlier copies move to a folder of their own in iCloud Drive and are never deleted, but they open only with the old code.") {
+                    run {
+                        do { try await backups.startWithNewKey(); unlockFailed = false; keyChanged("New key in use. Save the new recovery code.") }
+                        catch { keyNote = plainError(error) }
+                    }
+                }.disabled(working)
+            } label: { Text("Can't unlock it?") }
+        }
+    }
+
+    private func keyChanged(_ note: String) { keyNote = note; code = nil; showCode() }
+    private func showCode() {
+        Task {
+            switch await backups.recoveryCode() {
+            case .success(let c): code = c; codeProblem = nil
+            case .failure(let e): code = nil; codeProblem = e.message
+            }
         }
     }
 

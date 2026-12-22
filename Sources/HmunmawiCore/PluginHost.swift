@@ -487,19 +487,39 @@ extension Store {
         return rows.count
     }
 
-    /// Re-signs every stored approval with the current trust key (same manifest and approval time). Used when the
-    /// Keychain trust key changes but add-on code did not, for example after rebuilding with a new Developer certificate.
+    /// Every stored approval, and whether the key in use signed it exactly as it is stored.
+    public func approvalSignatures() throws -> [(id: String, ours: Bool)] {
+        try db.query("SELECT plugin_id, manifest_sha, permissions_sha, approved_at, signature FROM plugin_approvals ORDER BY plugin_id").compactMap { r in
+            guard let id = r.string("plugin_id") else { return nil }
+            return (id, trustKey.map { Self.signed(r, by: $0) } ?? false)
+        }
+    }
+
+    private static func subject(_ r: Row) -> String? {
+        r.string("permissions_sha").flatMap { $0.isEmpty ? nil : $0 } ?? r.string("manifest_sha")
+    }
+    private static func signed(_ r: Row, by key: SymmetricKey) -> Bool {
+        guard let id = r.string("plugin_id"), let at = r.int("approved_at"), let sig = r.string("signature"), let subject = subject(r) else { return false }
+        return sig == sign(id: id, sha: subject, at: at, key: key)
+    }
+
+    /// The approval key was replaced: approvals the earlier key really signed are signed again. Any other stays invalid.
     @discardableResult
-    public func resignAllApprovals() throws -> Int {
+    public func resignApprovals(from earlier: SymmetricKey) throws -> Int { try resign { Self.signed($0, by: earlier) } }
+
+    /// You looked at these and approved them once more.
+    @discardableResult
+    public func resignApprovals(ids: Set<String>) throws -> Int { try resign { $0.string("plugin_id").map(ids.contains) ?? false } }
+
+    private func resign(where counts: (Row) -> Bool) throws -> Int {
         guard let key = trustKey else { return 0 }
-        let rows = try db.query("SELECT plugin_id, manifest_sha, permissions_sha, approved_at FROM plugin_approvals WHERE signature IS NOT NULL")
+        let rows = try db.query("SELECT plugin_id, manifest_sha, permissions_sha, approved_at, signature FROM plugin_approvals").filter(counts)
         try db.transaction {
             for r in rows {
-                guard let id = r.string("plugin_id"), let at = r.int("approved_at") else { continue }
-                let subject = r.string("permissions_sha").flatMap { $0.isEmpty ? nil : $0 } ?? r.string("manifest_sha")
-                guard let subject else { continue }
+                guard let id = r.string("plugin_id"), let at = r.int("approved_at"), let subject = Self.subject(r) else { continue }
                 try db.execute("UPDATE plugin_approvals SET signature = ? WHERE plugin_id = ?",
                                [.text(Self.sign(id: id, sha: subject, at: at, key: key)), .text(id)])
+                reportedForged.remove(id)
             }
         }
         return rows.count

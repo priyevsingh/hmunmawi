@@ -55,6 +55,13 @@ struct SystemStatus {
         case "heal.fresh_start": "A damaged database was set aside; started fresh"
         case "heal.caught_up": "Caught up after the Mac woke from sleep"
         case "backup.saved": "Daily backup saved"
+        case "backup.failed": "Today's backup couldn't be saved"
+        case "backup.icloud_failed": "Today's backup didn't reach iCloud Drive"
+        case "backup.icloud_late": "No backup has reached iCloud Drive for days"
+        case "backup.key_unlocked": "Backup key unlocked"
+        case "backup.key_new": "New backup key in use"
+        case "trust.key_replaced": "Approval key replaced; your approvals were kept"
+        case "trust.approved_again": "Approvals given again"
         case "heal.disk.low": "Checked disk space on this Mac"
         case "heal.upgrade_backup": "Database upgraded (a copy was saved first)"
         default: nil

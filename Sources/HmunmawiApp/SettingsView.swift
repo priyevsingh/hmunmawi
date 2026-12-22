@@ -1249,8 +1249,19 @@ private struct PermissionsForm: View {
 
     var body: some View {
         ScrollView {
-            PermissionsList(permissions: permissions)
-                .padding(20)
+            VStack(alignment: .leading, spacing: 14) {
+                if let model = AppDelegate.model, !model.heldApprovals.isEmpty {
+                    HStack {
+                        Text("\(model.heldApprovals.count) approval\(model.heldApprovals.count == 1 ? "" : "s") wait for you, because the approval key changed.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button("Approve again…") { WindowOpener.show(page: nil); model.showApproveAgain = true }.buttonStyle(.pill)
+                    }
+                    .padding(10).background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                }
+                PermissionsList(permissions: permissions)
+            }
+            .padding(20)
         }
     }
 }

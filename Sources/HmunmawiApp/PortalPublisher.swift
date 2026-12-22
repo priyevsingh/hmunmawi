@@ -27,10 +27,16 @@ enum PortalPublisher {
     static var command: String { (UserDefaults.standard.string(forKey: commandKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     /// The approval is a signature of the exact text with the app's own key (Keychain), like every other approval:
     /// a preference changed from outside the app can't approve a command.
-    static func signature(_ cmd: String) -> String? {
-        guard let key = AppModel.trustKey(KeychainSecretStore()) else { return nil }
-        return HMAC<SHA256>.authenticationCode(for: Data(("portal-upload|" + cmd).utf8), using: key).map { String(format: "%02x", $0) }.joined()
+    static func signature(_ cmd: String) -> String? { AppModel.trustKey(KeychainSecretStore()).map { signature(cmd, key: $0) } }
+    /// The approval key was replaced: a command the earlier key really approved stays approved.
+    static func resign(from earlier: SymmetricKey, to key: SymmetricKey) {
+        guard !command.isEmpty, UserDefaults.standard.string(forKey: approvedKey) == signature(command, key: earlier) else { return }
+        UserDefaults.standard.set(signature(command, key: key), forKey: approvedKey)
     }
+    static func signature(_ cmd: String, key: SymmetricKey) -> String {
+        HMAC<SHA256>.authenticationCode(for: Data(("portal-upload|" + cmd).utf8), using: key).map { String(format: "%02x", $0) }.joined()
+    }
+    static var wasApproved: Bool { UserDefaults.standard.string(forKey: approvedKey) != nil }
     static var commandApproved: Bool {
         guard !command.isEmpty, let sig = signature(command) else { return false }
         return UserDefaults.standard.string(forKey: approvedKey) == sig

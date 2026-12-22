@@ -138,7 +138,10 @@ final class AppModel {
     }
 
     /// Heal scripts and the sandbox switch match what the app signed (see configSignature).
-    private var configTrusted = false
+    private(set) var configTrusted = false
+    /// Approvals waiting for you after the approval key changed (see ApproveAgain.swift).
+    var heldApprovals: [HeldApproval] = []
+    var showApproveAgain = false
     static func configSignature(_ c: AppConfig, _ key: SymmetricKey) -> String {
         let fields: [Any] = ["config", c.sandboxAddOns ?? true, (c.healScripts ?? [:]).sorted { $0.key < $1.key }.map { [$0.key, $0.value] }]
         let data = (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
@@ -162,7 +165,7 @@ final class AppModel {
 
     let supportDirectory: URL
     private let runsEngine: Bool
-    private let secrets = KeychainSecretStore()
+    let secrets = KeychainSecretStore()
     private var secretCatalog: SecretSourceCatalog { SecretSourceCatalog(url: supportDirectory.appending(path: SecretSourceCatalog.fileName)) }
     private var demoStore: Store?
     private(set) var liveStore: Store?
@@ -178,7 +181,7 @@ final class AppModel {
     private var loadStarted = false
     private var vercelAutoConfigured = false
 
-    private var configURL: URL { supportDirectory.appending(path: "config.json") }
+    var configURL: URL { supportDirectory.appending(path: "config.json") }
     private var currentStore: Store? { isDemo ? demoStore : liveStore }
 
     init(supportDirectory: URL = AppModel.defaultSupportDirectory(), runsEngine: Bool = true) {
@@ -286,7 +289,7 @@ final class AppModel {
             busyNote = nil
             try await DemoData.seedIfEmpty(demo)
             // The key first, so even these early entries are signed (an unsigned one after signed ones reads as tampering).
-            await live.setTrustKey(Self.trustKey(secrets))
+            let trustStart = await startTrust(live, restored: restored != nil)
             await live.setRequireSignedApprovals(true)   // no key (Keychain silent): approvals are not trusted, never waved through
             if let upgradeBackup { try? await live.appendAudit(actor: "app", action: "heal.upgrade_backup", subject: upgradeBackup) }
             if let restored {
@@ -381,28 +384,15 @@ final class AppModel {
             }
             // Keys saved by an older Hmunmawi (older Keychain name) come across first, then file-backed ones.
             LegacySecretMigrator.migrateKeychain(into: secrets)
+            if TestProfile.name == nil { _ = Backups.vault.key() }   // the backup key moves in with the other keys, when it may be read
             // File-backed ones are imported in the background once the window is up (see `startSecretRebind`): a key
             // file in a protected folder can make macOS show a permission prompt, and that must never freeze launch.
             // Trust settings are signed with a key only Hmunmawi keeps (Keychain): agent permissions and add-on
             // approvals changed outside the app don't count. Today's are trusted once, when this is first on.
-            let trust = Self.trustKey(secrets)
-            await live.setTrustKey(trust)
+            let trust = trustStart.key
             if let trust {
-                let keyB64 = trust.withUnsafeBytes { Data($0) }.base64EncodedString()
-                let prevKeyB64 = UserDefaults.standard.string(forKey: "HMTrustKeyB64")
-                if let prevKeyB64, prevKeyB64 != keyB64 {
-                    let n = (try? await live.resignAllApprovals()) ?? 0
-                    if n > 0 {
-                        try? await live.appendAudit(actor: "app", action: "trust.approvals_rebound",
-                                                    subject: "\(n) add-ons",
-                                                    detail: .object(["note": .string("Approvals were re-signed after the app's trust key changed (for example a new Developer certificate).")]))
-                    }
-                }
-                UserDefaults.standard.set(keyB64, forKey: "HMTrustKeyB64")
-            }
-            if let trust {
-                _ = try? await live.signUnsignedApprovals()
                 if !TrustFlags.isSet("trust-signed", legacyDefaultsKey: "HMTrustSigned") {
+                    _ = try? await live.signUnsignedApprovals()
                     AgentPolicy.shared.signCurrent(trust)
                     TrustFlags.set("trust-signed")
                 }
@@ -502,6 +492,8 @@ final class AppModel {
                 })
             }
             await refreshAddOns()
+            await findHeldApprovals()
+            showApproveAgain = !heldApprovals.isEmpty
             startSecretRebind()
             startLivePurchases()
             ProjectStore.shared.onChange = { [weak self] in Task { await self?.refresh() } }
@@ -1022,9 +1014,10 @@ final class AppModel {
         // Re-approve when only the helper fingerprint changed and saved settings are still complete (a rebuild).
         var rebound = false
         if pass < 3 {
-            for r in rows where !r.approved && ever.contains(r.id) && r.missing.isEmpty && !keptOff.contains(r.id) {
+            // Only an approval this app really signed carries over: a made-up or unreadable one waits for you.
+            let ours = Set(((try? await liveStore?.approvalSignatures()) ?? []).filter(\.ours).map(\.id))
+            for r in rows where !r.approved && ours.contains(r.id) && r.missing.isEmpty && !keptOff.contains(r.id) {
                 try? await host.approve(r.id, by: "you (re-approved after update)")
-                _ = try? await liveStore?.signUnsignedApprovals()
                 if (try? await host.isApproved(r.id)) == true { rebound = true }
             }
         }
@@ -1314,28 +1307,9 @@ final class AppModel {
         if (try? await liveStore.ingest(event, rules: await rules(for: event))) != nil { UserDefaults.standard.set(day, forKey: "HMMorningStorySent") }
     }
 
-    /// The signing key for trust settings: made once, kept in the Keychain (only this app reads it without asking).
+    /// The signing key for trust settings, kept in the Keychain only (made at launch, see `startTrust`).
     /// nil when the Keychain doesn't answer: no approval is trusted that session (add-ons stay off until it answers), agents get nothing.
-    nonisolated static func trustKey(_ secrets: KeychainSecretStore) -> SymmetricKey? {
-        do {
-            if let s = try secrets.secret(plugin: "hmunmawi", name: "trust-key"), let d = Data(base64Encoded: s), d.count == 32 {
-                return SymmetricKey(data: d)
-            }
-            let k = SymmetricKey(size: .bits256)
-            try secrets.setSecret(k.withUnsafeBytes { Data($0) }.base64EncodedString(), plugin: "hmunmawi", name: "trust-key")
-            return k
-        } catch {
-            // A differently signed copy can't read the trust key without a prompt; keep the last known key in
-            // preferences so a new Developer certificate can re-bind approvals without redoing every connection.
-            if let b64 = UserDefaults.standard.string(forKey: "HMTrustKeyB64"),
-               let d = Data(base64Encoded: b64), d.count == 32 {
-                UserDefaults.standard.set(b64, forKey: "HMTrustKeyB64")
-                try? secrets.setSecret(b64, plugin: "hmunmawi", name: "trust-key")
-                return SymmetricKey(data: d)
-            }
-            return nil
-        }
-    }
+    nonisolated static func trustKey(_ secrets: KeychainSecretStore) -> SymmetricKey? { TrustKeeper.key(secrets) }
 
     // MARK: Weekly digest
 

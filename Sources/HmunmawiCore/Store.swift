@@ -27,6 +27,14 @@ public actor Store {
     public static let alertsPerChannelPerHour = 6
     /// The app's signing key for add-on approvals (nil: approvals aren't signed or checked, e.g. tests and tools).
     var trustKey: SymmetricKey?
+    /// The key before it was replaced: only reads log entries written then. Once one entry is signed with the key in
+    /// use, every later one must be too.
+    var earlierTrustKey: SymmetricKey?
+    public func setEarlierTrustKey(_ key: SymmetricKey?) { earlierTrustKey = key }
+    /// The newest entry signed by a key this copy of the app doesn't have (a new certificate, a log from another Mac).
+    /// Up to it only the chain is checked, and it must still be there unchanged.
+    var unreadableThrough: (id: Int64, hash: String)?
+    public func setUnreadableAudit(through id: Int64, hash: String) { unreadableThrough = (id, hash) }
     /// Set by the app: with no signing key (the Keychain didn't answer), no approval counts, instead of every approval
     /// counting unchecked. Off for tools and tests that open a store without a key.
     var requireSignedApprovals = false
@@ -516,6 +524,7 @@ public actor Store {
     public func firstBrokenAuditEntry(requireSigned: Bool = false) throws -> Int64? {
         // After old entries are pruned, the chain continues from the hash of the last pruned entry.
         var expectedPrev = try db.query("SELECT prev_hash FROM audit_anchor WHERE id = 1").first?.string("prev_hash") ?? Self.genesisHash
+        var sawCurrent = false
         var sawSigned = false, lastID: Int64?, lastSigned = false
         for row in try db.query("SELECT * FROM audit ORDER BY id") {
             let id = row.int("id") ?? 0
@@ -525,16 +534,33 @@ public actor Store {
             let fields = (prev: row.string("prev_hash") ?? "", at: row.int("at") ?? 0, actor: row.string("actor") ?? "",
                           action: row.string("action") ?? "", subject: row.string("subject"), detail: row.string("detail") ?? "")
             if row.string("prev_hash") != expectedPrev { return id }
-            if !signed || trustKey != nil {
-                let recomputed = try Self.auditHash(prev: fields.prev, at: fields.at, actor: fields.actor, action: fields.action,
-                                                    subject: fields.subject, detail: fields.detail, key: signed ? trustKey : nil)
-                if recomputed != stored { return id }
+            if let u = unreadableThrough, id == u.id, stored != u.hash { return id }
+            if !signed || (trustKey != nil && id > (unreadableThrough?.id ?? 0)) {
+                func matches(_ key: SymmetricKey?) throws -> Bool {
+                    try Self.auditHash(prev: fields.prev, at: fields.at, actor: fields.actor, action: fields.action,
+                                       subject: fields.subject, detail: fields.detail, key: key) == stored
+                }
+                if try matches(signed ? trustKey : nil) { sawCurrent = sawCurrent || signed }
+                else if signed, !sawCurrent, let earlierTrustKey, try matches(earlierTrustKey) {}
+                else { return id }
             }
             sawSigned = sawSigned || signed
             expectedPrev = stored; lastID = id; lastSigned = signed
         }
         if requireSigned, let lastID, !lastSigned { return lastID }
         return nil
+    }
+
+    /// The newest entry when it is signed by none of these keys, so the app can say the older log can't be checked.
+    public func unreadableAuditHead(trying keys: [SymmetricKey]) throws -> (id: Int64, hash: String)? {
+        guard let r = try db.query("SELECT * FROM audit ORDER BY id DESC LIMIT 1").first,
+              let id = r.int("id"), let hash = r.string("hash"), hash.hasPrefix("h:") else { return nil }
+        for key in keys {
+            let mine = try Self.auditHash(prev: r.string("prev_hash") ?? "", at: r.int("at") ?? 0, actor: r.string("actor") ?? "",
+                                          action: r.string("action") ?? "", subject: r.string("subject"), detail: r.string("detail") ?? "", key: key)
+            if mine == hash { return nil }
+        }
+        return (id, hash)
     }
 
     public func auditHead() throws -> (id: Int64, hash: String)? {

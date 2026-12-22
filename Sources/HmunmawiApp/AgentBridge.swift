@@ -138,6 +138,12 @@ final class AgentPolicy {
         return true
     }
 
+    /// The approval key was replaced: permissions the earlier key really signed are signed with the new one.
+    func resign(from earlier: SymmetricKey, to key: SymmetricKey) {
+        guard defaults.string(forKey: "HMAgentPolicySig") == Self.sign(allowed, fullTrustUntil, perAgent, smartAutopilot, earlier) else { return }
+        signCurrent(key)
+    }
+
     /// Signs the permissions as they are now (first run of signing, and every change you make).
     func signCurrent(_ key: SymmetricKey?) {
         guard let key = key ?? self.key else { return }

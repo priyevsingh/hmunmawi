@@ -639,7 +639,7 @@ See [Your own portal](#your-own-portal-) below.
 
 <details><summary>How it works</summary>
 
-Daily copies on your Mac with Restore, *Back up now*, an encrypted iCloud Drive copy with its **recovery code** (save it in your password manager; without it the copy can't be opened on another Mac), *Bring back*, and *Fetch everything again* (re-reads up to 70 days from your sources; duplicates are skipped).
+Daily copies on your Mac with Restore, *Back up now*, an encrypted iCloud Drive copy with its **recovery code** (save it in your password manager; without it the copy can't be opened on another Mac), *Bring back*, and *Fetch everything again* (re-reads up to 70 days from your sources; duplicates are skipped). *Last copy* shows when iCloud Drive last got one; after 3 days without one Hmunmawi says so on Today and in the log. If the app's signature changed and the key is locked, **Unlock old key** asks macOS once; if that isn't possible, **Start with a new key** keeps the earlier copies in a folder of their own.
 
 </details>
 
