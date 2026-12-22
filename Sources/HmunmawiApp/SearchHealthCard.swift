@@ -200,7 +200,8 @@ struct SearchHealthCard: View {
             if !sites.isEmpty {
                 KitCard {
                     CardHeader(symbol: "magnifyingglass", title: "Search health", tint: Brand.Category.web,
-                               caption: "Google, Bing, AI" + (store.report?.generated.flatMap(Self.when).map { " · \($0)" } ?? ""))
+                               caption: "Google, Bing, AI" + (store.report?.generated.flatMap(Self.when).map { " · \($0)" } ?? ""),
+                               info: CardInfo.searchHealth(store.report))
                     ForEach(sites) { s in siteRow(s) }
                     HStack {
                         Button { open = true } label: { Label("Problems and fixes", systemImage: "wrench.and.screwdriver") }
@@ -212,7 +213,7 @@ struct SearchHealthCard: View {
                 .sheet(isPresented: $open) { SearchHealthDetail(project: project).buttonStyle(.pill).frame(minWidth: 640, minHeight: 560) }
             } else if store.report == nil, project?.kind == .website, store.reportURL == nil {
                 KitCard {
-                    CardHeader(symbol: "magnifyingglass", title: "Search health", tint: Brand.Category.web)
+                    CardHeader(symbol: "magnifyingglass", title: "Search health", tint: Brand.Category.web, info: CardInfo.searchHealth(nil))
                     Text("Point Hmunmawi at a search health file (search_health.json) your monitor writes to see Google, Bing and AI-search problems here.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Choose file…") { SearchHealthDetail.choose() }.buttonStyle(.pill)

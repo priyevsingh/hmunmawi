@@ -208,7 +208,8 @@ struct AutomationDay: View {
             let focus = near ?? runs.first(where: { $0.id == picked }) ?? next ?? runs[runs.count - 1]   // runs is non-empty here
             KitCard {
                 CardHeader(symbol: "sun.horizon.fill", title: "Your Mac's day", tint: failed > 0 ? Brand.caution : Brand.Category.web,
-                           caption: "\(done) of \(runs.count) due so far" + (failed > 0 ? " · \(failed) didn't run right" : "") + " · " + LocalTime.zoneLabel())
+                           caption: "\(done) of \(runs.count) due so far" + (failed > 0 ? " · \(failed) didn't run right" : "") + " · " + LocalTime.zoneLabel(),
+                           info: CardInfo.macDay(runs))
                 if let next {
                     Statement(label: "Next", key: "\(next.title) at \(Self.hm(next.minute))", rest: Self.until(next.minute - now))
                 } else {

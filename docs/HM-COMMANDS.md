@@ -38,7 +38,7 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-
 | `outreach-send` | outlet=<name> app=<app> subject=<subject> body=<body> [kind=follow-up\|answer\|check in\|thank\|repitch] [code=<code>] | Park an outbound outreach email to the outlet's stored contact address (linted against Words I never use and DraftGuard). Always waits for the owner's OK | messages (and always the owner) |
 | `subscribers-list` | [app=<name>] [status=active\|unsubscribed\|bounced\|all] | Read-only list of customer release subscribers, counts, and per-app release config. Refused until the owner allows it | subscribers |
 | `subscribers-add` | emails=<csv/list> [apps=<app1,app2\|all>] | Add or merge customer emails for release notifications (auto-allowed under Smart Autopilot) | routines |
-| `subscribers-remove` | email=<address> [app=<name>] | Remove a subscriber or detach an app | deletes |
+| `subscribers-remove` | email=<address> [app=<name>] | Remove a subscriber (a do-not-mail record stays) or take them off one app | deletes |
 | `release-notify-draft` | app=<name> [version=<ver>] [notes=<text>] | Queue a plain-text release notification batch (`release.notify`) in Log → Needs your OK for the owner's Approve click; never sends directly | messages (and always the owner) |
 | `deals-list` | [app=<name>] | List built-in/custom free deal directories and tracked submissions (read only) | nothing |
 | `deals-links` | [app=<name>] | List copy-ready live listed URLs for approved/merged deals (read only) | nothing |

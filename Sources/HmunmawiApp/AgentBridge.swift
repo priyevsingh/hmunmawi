@@ -989,7 +989,7 @@ final class AgentBridge {
                 }
             }
             let rows: [[String: Any]] = subs.map { sub in
-                let status = sub.unsubscribedAt != nil ? "unsubscribed" : sub.bouncedAt != nil ? "bounced" : "active"
+                let status = sub.removedAt != nil ? "removed" : sub.unsubscribedAt != nil ? "unsubscribed" : sub.bouncedAt != nil ? "bounced" : "active"
                 var row: [String: Any] = [
                     "id": sub.id,
                     "email": sub.email,
@@ -1043,8 +1043,8 @@ final class AgentBridge {
                 let scope = parsed.app.map { " for \($0)" } ?? ""
                 return ["ok": false, "error": "No subscriber \(parsed.email)\(scope) found."]
             }
-            let note = parsed.app.map { "Removed \($0) from \(parsed.email) (or removed subscriber if no apps remain)." }
-                ?? "Removed \(parsed.email) from release subscribers."
+            let note = parsed.app.map { "\(parsed.email) no longer gets \($0) updates (removed completely if that was their only app)." }
+                ?? "Removed \(parsed.email). A do-not-mail record stays, so an import can't add them again."
             return ["ok": true, "result": note]
         case "release-notify-draft":
             let parsed = Self.parseReleaseNotifyDraft(args, model: model)
@@ -1444,7 +1444,7 @@ enum AgentGuide {
         ["name": "outreach-send", "args": "outlet=<name> app=<app> subject=<subject> body=<body> [kind=follow-up|answer|check in|thank|repitch] [code=<code>]", "does": "Park an outbound outreach email to the outlet's stored contact address (linted against Words I never use and DraftGuard). Always waits for the owner's OK", "needs": "messages (and always the owner)"],
         ["name": "subscribers-list", "args": "[app=<name>] [status=active|unsubscribed|bounced|all]", "does": "Read-only list of customer release subscribers, counts, and per-app release config. Refused until the owner allows it", "needs": "subscribers"],
         ["name": "subscribers-add", "args": "emails=<csv/list> [apps=<app1,app2|all>]", "does": "Add or merge customer emails for release notifications (auto-allowed under Smart Autopilot)", "needs": "routines"],
-        ["name": "subscribers-remove", "args": "email=<address> [app=<name>]", "does": "Remove a subscriber or detach an app", "needs": "deletes"],
+        ["name": "subscribers-remove", "args": "email=<address> [app=<name>]", "does": "Remove a subscriber (a do-not-mail record stays) or take them off one app", "needs": "deletes"],
         ["name": "release-notify-draft", "args": "app=<name> [version=<ver>] [notes=<text>]", "does": "Queue a plain-text release notification batch (`release.notify`) in Log → Needs your OK for the owner's Approve click; never sends directly", "needs": "messages (and always the owner)"],
         ["name": "deals-list|deals-links", "args": "[app=<name>]", "does": "List free deal directories and tracked submissions (`deals-list`), or copy-ready live listed URLs (`deals-links`) (read only)", "needs": "nothing"],
         ["name": "deals-prepare-pr", "args": "submission_id=<id>", "does": "Run pre-flight checks and queue a `deal.pr` item in Log → Needs your OK for the owner's Open PR click; never opens a PR directly", "needs": "releases (and always the owner)"],
@@ -1672,7 +1672,8 @@ private struct AgentBadgesRows: View {
                     HStack {
                         Label(n, systemImage: "checkmark.seal")
                         Spacer()
-                        Button("Remove", role: .destructive) { try? AgentBadges.keychain.remove(name: n); AgentPolicy.shared.removeAgent(n); names = AgentBadges.keychain.names }
+                        ConfirmButton(title: "Remove", question: "Remove the badge “\(n)”?",
+                                      detail: "That agent shows as unverified and asks you before everything. Its own rules go too. A new badge needs a new code.") { try? AgentBadges.keychain.remove(name: n); AgentPolicy.shared.removeAgent(n); names = AgentBadges.keychain.names }
                     }
                     // Rules for this agent alone. "Follow the general rules" (the switches above) is the default; "Always ask me"
                     // wins even in Full Autopilot.

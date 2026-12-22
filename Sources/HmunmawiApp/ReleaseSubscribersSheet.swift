@@ -33,7 +33,7 @@ struct ReleaseSubscribersSection: View {
                          : "\(activeCount) active subscriber\(activeCount == 1 ? "" : "s")")
                         .font(.callout.weight(.medium))
                     let details = [
-                        inactiveCount > 0 ? "\(inactiveCount) unsubscribed or bounced" : nil,
+                        inactiveCount > 0 ? "\(inactiveCount) inactive" : nil,
                         lastNotified.map { "Last notified live version: v\($0)" } ?? "No release update drafted yet"
                     ].compactMap { $0 }
                     Text(details.joined(separator: " · "))
@@ -101,6 +101,11 @@ struct ReleaseSubscribersSheet: View {
     @State private var searchText = ""
     @State private var statusFilter = "active"
     @State private var note: String?
+    /// The person just removed, as they were: Undo puts them back.
+    @State private var undo: ReleaseSubscriber?
+    /// The filtered list, worked out once per change instead of on every redraw.
+    @State private var rows: [ReleaseSubscriber] = []
+    @State private var switchingTo: String?
     @State private var drafting = false
     @State private var allowPatchUpdates = false
     @State private var autoDraftOnRelease = true
@@ -124,6 +129,7 @@ struct ReleaseSubscribersSheet: View {
             + [initialApp].compactMap { $0 }
             + Array(subscribers.book.configs.keys)
             + Array(subscribers.book.notifiedVersions.keys)
+            + subscribers.book.subscribers.flatMap(\.apps)
         for raw in candidates {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, trimmed.caseInsensitiveCompare("all") != .orderedSame else { continue }
@@ -135,7 +141,8 @@ struct ReleaseSubscribersSheet: View {
     }
 
     private var automationTargetApp: String? {
-        selectedApp == "all" ? knownApps.first : selectedApp
+        // With all apps in the list: the first app that has someone to write to. The button and the card name it.
+        selectedApp == "all" ? knownApps.first { subscribers.activeCount(forApp: $0) > 0 } ?? knownApps.first : selectedApp
     }
 
     private var filteredSubscribers: [ReleaseSubscriber] {
@@ -156,12 +163,23 @@ struct ReleaseSubscribersSheet: View {
         }
     }
 
+    /// What the list depends on; a change to any of it works the rows out again.
+    private struct ListInput: Equatable { let people: [ReleaseSubscriber]; let app: String, status: String, search: String }
+
+    /// The template on screen differs from the saved one.
+    private var templateChanged: Bool {
+        guard let app = automationTargetApp else { return false }
+        let cfg = subscribers.config(forApp: app)
+        func t(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        return t(cfg.customSubject) != t(customSubject) || t(cfg.customTemplate) != t(customTemplate)
+    }
+
     private var recentMailActions: [ReleaseMailRecord] {
         Array((subscribers.book.mailActions ?? []).filter { $0.undone != true }.suffix(10).reversed())
     }
 
     var body: some View {
-        let currentCount = subscribers.subscribers(forApp: selectedApp == "all" ? nil : selectedApp).count
+        let currentCount = subscribers.subscribers(forApp: selectedApp == "all" ? nil : selectedApp).filter(\.isActive).count
         VStack(alignment: .leading, spacing: 14) {
             header
 
@@ -194,12 +212,7 @@ struct ReleaseSubscribersSheet: View {
             }
             .animation(.snappy(duration: 0.2), value: sheetTab)
 
-            if let note, !note.isEmpty {
-                Text(note)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            noteLine
 
             HStack {
                 Spacer()
@@ -211,11 +224,48 @@ struct ReleaseSubscribersSheet: View {
         .padding(22)
         .frame(minWidth: 640, idealWidth: 780, minHeight: 580, idealHeight: 740)
         .onAppear { loadAppConfig() }
-        .onChange(of: selectedApp) { _, _ in loadAppConfig() }
+        .onChange(of: ListInput(people: subscribers.book.subscribers, app: selectedApp, status: statusFilter, search: searchText), initial: true) { _, _ in
+            rows = filteredSubscribers
+        }
+        .onChange(of: note) { _, new in if new?.hasPrefix("Removed") != true { undo = nil } }
+        .confirmationDialog("Discard your changes to the \(automationTargetApp ?? "") template?",
+                            isPresented: Binding(get: { switchingTo != nil }, set: { if !$0 { switchingTo = nil } }), presenting: switchingTo) { app in
+            Button("Save and switch") {
+                if let current = automationTargetApp, saveTemplate(for: current) { change(to: app) }
+            }
+            Button("Discard and switch", role: .destructive) { change(to: app) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("You changed the subject or text and haven't saved it.") }
+    }
+
+    /// Another app's template replaces the one on screen, so unsaved text is asked about first.
+    private func pick(_ app: String) {
+        guard app != selectedApp else { return }
+        if templateChanged { switchingTo = app } else { change(to: app) }
+    }
+    private func change(to app: String) { selectedApp = app; loadAppConfig() }
+
+    @ViewBuilder private var noteLine: some View {
+        if let text = note, !text.isEmpty {
+            HStack(spacing: 10) {
+                Text(text)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let person = undo {
+                    Button("Undo") {
+                        subscribers.restore(person)
+                        undo = nil
+                        note = "\(person.email) is back."
+                    }
+                    .buttonStyle(.pill)
+                }
+            }
+        }
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Customer release notifications")
                     .font(.title2.bold())
@@ -224,37 +274,35 @@ struct ReleaseSubscribersSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            if let targetApp = automationTargetApp, subscribers.activeCount(forApp: targetApp) > 0 {
-                Button {
-                    drafting = true
-                    Task {
-                        let result = await subscribers.draftNotification(app: targetApp, model: model)
-                        note = result.note
-                        drafting = false
-                    }
-                } label: {
-                    if drafting {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("Drafting…")
-                        }
-                    } else {
-                        Label("Draft update note", systemImage: "square.and.pencil")
+            HStack(spacing: 12) {
+                Picker("App", selection: Binding(get: { selectedApp }, set: { pick($0) })) {
+                    Text("All apps").tag("all")
+                    ForEach(knownApps, id: \.self) { app in
+                        Text(app).tag(app)
                     }
                 }
-                .buttonStyle(.pillProminent)
-                .disabled(drafting)
+                .labelsHidden()
+                .fixedSize()
+                Spacer(minLength: 8)
+                if let targetApp = automationTargetApp, subscribers.activeCount(forApp: targetApp) > 0 { draftButton(targetApp) }
             }
-            Picker("App", selection: $selectedApp) {
-                Text("All apps").tag("all")
-                ForEach(knownApps, id: \.self) { app in
-                    Text(app).tag(app)
-                }
-            }
-            .labelsHidden()
-            .frame(width: 170)
         }
+    }
+
+    /// Always names the app it writes about, also while the list shows all apps.
+    private func draftButton(_ app: String) -> some View {
+        Button {
+            drafting = true
+            Task {
+                let result = await subscribers.draftNotification(app: app, model: model)
+                note = result.note
+                drafting = false
+            }
+        } label: {
+            Label(drafting ? "Drafting…" : "Draft update note for \(app)", systemImage: "square.and.pencil").lineLimit(1)
+        }
+        .buttonStyle(.pillProminent)
+        .disabled(drafting)
     }
 
     private var quickAddCard: some View {
@@ -443,17 +491,20 @@ struct ReleaseSubscribersSheet: View {
                     }
 
                     HStack(spacing: 8) {
-                        Button("Reset to default") {
+                        ConfirmButton(title: "Reset to default", question: "Reset the \(targetApp) template?",
+                                      detail: "Your subject and text for \(targetApp) are replaced by the standard ones. This can't be undone.") {
                             resetTemplate(for: targetApp)
                         }
                         .buttonStyle(.pill)
+                        .disabled(customSubject.isEmpty && customTemplate.isEmpty)
 
                         Spacer()
 
-                        Button("Save template") {
+                        Button(templateChanged ? "Save template" : "Saved") {
                             saveTemplate(for: targetApp)
                         }
                         .buttonStyle(.pillProminent)
+                        .disabled(!templateChanged)
                     }
                 }
                 .padding(.top, 8)
@@ -467,18 +518,7 @@ struct ReleaseSubscribersSheet: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button {
-                    drafting = true
-                    Task {
-                        let result = await subscribers.draftNotification(app: targetApp, model: model)
-                        note = result.note
-                        drafting = false
-                    }
-                } label: {
-                    Label(drafting ? "Drafting…" : "Draft release update now", systemImage: "square.and.pencil")
-                }
-                .buttonStyle(.pillProminent)
-                .disabled(drafting || activeCount == 0)
+                draftButton(targetApp).disabled(activeCount == 0)
             }
         }
     }
@@ -530,8 +570,7 @@ struct ReleaseSubscribersSheet: View {
     }
 
     private var subscribersListCard: some View {
-        let rows = filteredSubscribers
-        return KitCard {
+        KitCard {
             CardHeader(
                 symbol: "person.2.fill",
                 title: "Subscribers",
@@ -539,20 +578,17 @@ struct ReleaseSubscribersSheet: View {
                 caption: "\(rows.count)"
             )
 
-            HStack(spacing: 10) {
-                TextField("Search email, name, or app", text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .input(.text(120), $searchText)
-
-                Picker("Status", selection: $statusFilter) {
-                    Text("Active").tag("active")
-                    Text("Unsubscribed / Bounced").tag("inactive")
-                    Text("All").tag("all")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+            TextField("Search email, name, or app", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .input(.text(120), $searchText)
+            Picker("Status", selection: $statusFilter) {
+                Text("Active").tag("active")
+                Text("Inactive").tag("inactive")
+                Text("All").tag("all")
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .help("Inactive: unsubscribed, bounced, or removed by you")
 
             if rows.isEmpty {
                 Text(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -562,9 +598,9 @@ struct ReleaseSubscribersSheet: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, sub in
-                        if index > 0 { Divider() }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { sub in
+                        if sub.id != rows.first?.id { Divider() }
                         subscriberRow(sub)
                     }
                 }
@@ -594,6 +630,9 @@ struct ReleaseSubscribersSheet: View {
                             .padding(.vertical, 2)
                             .glassCapsule()
                     }
+                    ForEach(sub.exceptApps ?? [], id: \.self) { appName in
+                        Text("not \(appName)").font(.caption).foregroundStyle(.secondary)
+                    }
                     statusBadge(for: sub)
                 }
             }
@@ -611,27 +650,42 @@ struct ReleaseSubscribersSheet: View {
                 .buttonStyle(.borderless)
                 .help("Copy email address")
 
-                if !sub.isActive {
-                    Button("Reactivate") {
-                        if subscribers.reactivate(email: sub.email) {
-                            note = "Reactivated \(sub.email)."
-                        }
+                if sub.removedAt != nil {
+                    Button("Forget") {
+                        if subscribers.forgetRemoved(email: sub.email) { note = "\(sub.email) is off the do-not-mail list. You can add them again." }
                     }
                     .buttonStyle(.pill)
-                }
-
-                Button("Remove") {
-                    let scope = selectedApp == "all" ? nil : selectedApp
-                    if subscribers.remove(email: sub.email, app: scope) {
-                        note = scope == nil
-                            ? "Removed \(sub.email)."
-                            : "Removed \(sub.email) from \(scope!)."
+                    .help("Takes them off the do-not-mail list, so they can be added again")
+                } else {
+                    if !sub.isActive {
+                        Button("Reactivate") {
+                            if subscribers.reactivate(email: sub.email) {
+                                note = "Reactivated \(sub.email)."
+                            }
+                        }
+                        .buttonStyle(.pill)
                     }
+                    removeButton(sub)
                 }
-                .buttonStyle(.pill)
             }
         }
         .padding(.vertical, 7)
+    }
+
+    private func removeButton(_ sub: ReleaseSubscriber) -> some View {
+        let app = selectedApp == "all" ? nil : selectedApp
+        let others = app != nil && (sub.apps.contains { $0.caseInsensitiveCompare("all") == .orderedSame } || sub.apps.count > 1)
+        return ConfirmButton(
+            title: "Remove",
+            question: others ? "Stop \(app!) updates for \(sub.email)?" : "Remove \(sub.email)?",
+            detail: others ? "They keep getting updates for their other apps."
+                : "They get no more update notes. The address stays on a do-not-mail list, so an import can't add it again."
+        ) {
+            guard subscribers.remove(email: sub.email, app: app) else { return }
+            note = others ? "Removed \(sub.email) from \(app!)." : "Removed \(sub.email)."
+            undo = sub
+        }
+        .buttonStyle(.pill)
     }
 
     @ViewBuilder
@@ -643,6 +697,13 @@ struct ReleaseSubscribersSheet: View {
                 .padding(.vertical, 2)
                 .background(Brand.good.opacity(0.16), in: Capsule())
                 .foregroundStyle(Brand.good)
+        } else if let removedAt = sub.removedAt {
+            Text("Do not mail · removed \(removedAt)")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.16), in: Capsule())
+                .foregroundStyle(.secondary)
         } else if let bouncedAt = sub.bouncedAt {
             Text(bouncedAt.isEmpty ? "Bounced" : "Bounced \(bouncedAt)")
                 .font(.caption.weight(.semibold))
@@ -679,10 +740,11 @@ struct ReleaseSubscribersSheet: View {
         subscribers.setConfig(cfg, forApp: targetApp)
     }
 
-    private func saveTemplate(for targetApp: String) {
+    @discardableResult
+    private func saveTemplate(for targetApp: String) -> Bool {
         if let problem = liveLintProblem(for: targetApp) {
             note = "Template not saved: \(problem)"
-            return
+            return false
         }
         let subjectTrimmed = customSubject.trimmingCharacters(in: .whitespacesAndNewlines)
         let bodyTrimmed = customTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -694,6 +756,7 @@ struct ReleaseSubscribersSheet: View {
         )
         subscribers.setConfig(cfg, forApp: targetApp)
         note = "Saved template for \(targetApp)."
+        return true
     }
 
     private func resetTemplate(for targetApp: String) {
@@ -771,7 +834,7 @@ struct ReleaseSubscribersSheet: View {
             "Added \(summary.added)",
             "Updated \(summary.updatedApps)",
             "Duplicates \(summary.duplicates)",
-            "Skipped unsubscribed \(summary.unsubscribedSkipped)"
+            "Skipped unsubscribed or removed \(summary.unsubscribedSkipped)"
         ]
         if !summary.invalid.isEmpty {
             let preview = summary.invalid.prefix(3).joined(separator: ", ")

@@ -20,7 +20,8 @@ struct LifetimeSplit: View {
         let inr: (Double) -> String = { Money.shared.format($0, from: "INR", decimals: 0) }
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                CardHeader(symbol: "chart.bar.xaxis", title: "Where the money went", tint: Brand.Category.money, caption: rangeText)
+                CardHeader(symbol: "chart.bar.xaxis", title: "Where the money went", tint: Brand.Category.money, caption: rangeText,
+                           info: "What customers paid, split into your share and what Apple kept (commission and taxes).\nPeriod: \(rangeText)\nSource: your lifetime earnings feed")
             }
             GeometryReader { g in
                 HStack(spacing: 3) {
@@ -108,7 +109,10 @@ struct MonthBars: View {
         let pick = months.first { $0.short == selected }
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                CardHeader(symbol: "calendar", title: "Earned by month", tint: Brand.Category.money)
+                CardHeader(symbol: "calendar", title: "Earned by month", tint: Brand.Category.money,
+                           info: CardInfo.facts(model, "What your apps earned after Apple's cut, per month. Paler bars are estimates from daily sales until Apple's monthly report is out.",
+                                                ["earnings.months", "finance.month", "revenue.daily"],
+                                                period: "\(months.first?.label ?? "") to \(months.last?.label ?? "")"))
                 Text(pick.map { "\($0.label) · \(usd($0.total))" } ?? "\(usd(total)) estimated, \(months.first?.short ?? "") – \(months.last?.short ?? "")")
                     .font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(Brand.Category.money)
                     .contentTransition(.numericText())
@@ -314,7 +318,9 @@ struct NextPayment: View {
         let rows = Self.rows(model)
         let next = Self.nextUnpaid(rows)
         VStack(alignment: .leading, spacing: 10) {
-            CardHeader(symbol: "building.columns.fill", title: "Next payment", tint: Brand.Category.money)
+            CardHeader(symbol: "building.columns.fill", title: "Next payment", tint: Brand.Category.money,
+                       info: CardInfo.facts(model, "The next bank payment from Apple: one fiscal month's earnings, expected 33 days after that month ends.",
+                                            ["earnings.months", "finance.month", "revenue.daily"], period: next.map { "sales of \($0.label)" }))
             if let next, let due = next.due {
                 Text("≈ " + due.formatted(.dateTime.day().month(.abbreviated)))
                     .font(.system(size: 30, weight: .bold)).foregroundStyle(Brand.Category.money.gradient)
@@ -359,7 +365,9 @@ struct ProgramsCard: View {
     var body: some View {
         if let p = model.snapshots("growth.programs").first?.payload {
             KitCard {
-                CardHeader(symbol: "gift.fill", title: "Startup programs", tint: Brand.Category.money, caption: "Click for every program")
+                CardHeader(symbol: "gift.fill", title: "Startup programs", tint: Brand.Category.money, caption: "Click for every program",
+                           info: CardInfo.facts(model, "Startup programs you applied to: approved, in review, and when the credits end. Credits only work for their own service, so they aren't added up.",
+                                                ["growth.programs"], period: "all applications so far"))
                 // Each program on its own, in its own terms: credits only work for their service, so one big total
                 // (mostly one provider's) would read like money you have.
                 let approved = (p[path: "items"]?.array ?? []).filter { $0[path: "status"]?.string == "approved" }

@@ -230,7 +230,7 @@ Every version, when it started and went live, and what changed in the week after
 
 <details><summary>How it works</summary>
 
-Keep per-app customer subscriber lists (imported from CSV or added by hand) locally on your Mac. When a new App Store version goes live (patch releases off by default), Hmunmawi automatically prepares a plain-text release update email draft—checked with anti-spam rules and your **Words I never use**—and waits for your explicit approval in **Log → Needs your OK** (`release.notify`). Approved emails go out individually through your configured TLS/STARTTLS SMTP or Zoho Mail (Safari), and incoming unsubscribe replies and bounces mark subscribers inactive automatically with **1-click Undo**.
+Keep per-app customer subscriber lists (imported from CSV or added by hand) locally on your Mac. When a new App Store version goes live (patch releases off by default), Hmunmawi automatically prepares a plain-text release update email draft—checked with anti-spam rules and your **Words I never use**—and waits for your explicit approval in **Log → Needs your OK** (`release.notify`). Approved emails go out individually through your configured TLS/STARTTLS SMTP or Zoho Mail (Safari), and incoming unsubscribe replies and bounces mark subscribers inactive automatically with **1-click Undo**. **Remove** asks first, can be undone, and leaves a do-not-mail record (the address and dates only), so a later import can't add that person again; **Forget** takes them off it. Removing someone from one app leaves their other apps alone.
 
 </details>
 

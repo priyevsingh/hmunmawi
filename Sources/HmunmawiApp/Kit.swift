@@ -34,6 +34,8 @@ struct CardHeader: View {
     let tint: Color
     var caption: String? = nil
     var app: String? = nil
+    /// The ⓘ beside the title: what is counted, the period, the source and the date (see CardFacts).
+    var info: String? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -43,6 +45,7 @@ struct CardHeader: View {
                 IconBadge(symbol: symbol, tint: tint, size: 24)
             }
             Text(title).font(.headline).foregroundStyle(.primary)
+            if let info { InfoTip(info) }
             Spacer(minLength: 8)
             if let caption {
                 Text(caption).font(.callout.weight(.medium)).foregroundStyle(.secondary)

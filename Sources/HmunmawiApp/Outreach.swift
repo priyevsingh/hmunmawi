@@ -99,6 +99,11 @@ enum Outreach {
     private static let itemsLock = NSLock()
     private nonisolated(unsafe) static var cachedItems: (path: String, mtime: Date?, items: [OItem])?
 
+    /// When the list was last changed (nil without a list).
+    static func listChanged() -> Date? {
+        file.flatMap { try? FileManager.default.attributesOfItem(atPath: $0)[.modificationDate] as? Date }
+    }
+
     static func items() -> [OItem] {
         if let file {
             let attrs = try? FileManager.default.attributesOfItem(atPath: file)

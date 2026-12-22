@@ -155,10 +155,14 @@ struct ConfirmButton: View {
     let title: String
     let question: String
     let detail: String
+    /// Shown instead of the title (a trash can in a row); the title then only names the button in the question.
+    var symbol: String? = nil
     let action: () -> Void
     @State private var asking = false
     var body: some View {
-        Button(title, role: .destructive) { asking = true }
+        Button(role: .destructive) { asking = true } label: {
+            if let symbol { Image(systemName: symbol).accessibilityLabel(title) } else { Text(title) }
+        }
             .confirmationDialog(question, isPresented: $asking) {
                 Button(title, role: .destructive, action: action)
                 Button("Cancel", role: .cancel) {}

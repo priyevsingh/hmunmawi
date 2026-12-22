@@ -685,7 +685,8 @@ private struct CostsEditor: View {
                     .help("Optional monthly USD spend limit (OpenAI/xAI APIs report spend only, not prepaid top-ups). Shows a progress bar under AI & subscriptions and lets the ready-made 80% / 100% rules (Settings → Rules) alert you.")
                     Toggle("Free credits only", isOn: Binding(get: { !accounts.paying(p) }, set: { accounts.setPaying(p, !$0) }))
                         .help("On: this account's spend isn't your money, so it isn't counted as a cost")
-                    Button("Remove", role: .destructive) { accounts.disconnect(p) }.buttonStyle(.borderless)
+                    ConfirmButton(title: "Remove", question: "Remove the \(p.name) key?",
+                                  detail: "Hmunmawi stops reading this account's spend until you paste a key again. The key itself keeps working at \(p.name).") { accounts.disconnect(p) }.buttonStyle(.borderless)
                 }
             }
             HStack(spacing: 8) {
