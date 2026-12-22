@@ -265,6 +265,7 @@ enum KeyFinder {
         case ("vercel", "githubToken"), ("cloudflare", "githubToken"): return ["GITHUB_TOKEN", "GH_TOKEN"]
         case ("ai", "claude"): return ["ANTHROPIC_API_KEY"]
         case ("ai", "openai"): return ["OPENAI_API_KEY"]
+        case ("usage", "anthropic-admin"): return ["ANTHROPIC_ADMIN_KEY"]
         case ("ai", "gemini"): return ["GEMINI_API_KEY"]
         case ("ai", "openrouter"): return ["OPENROUTER_API_KEY"]
         case ("ai", "groq"): return ["GROQ_API_KEY"]

@@ -106,6 +106,9 @@ final class FakeKeychain: KeychainBackend, @unchecked Sendable {
         #expect(SigningIdentity.changeNote(previous: "A (X)", current: "A (X)") == nil)
         let note = SigningIdentity.changeNote(previous: "Apple Development (X)", current: "Developer ID (X)")
         #expect(note?.contains("Full Disk Access") == true)
+        // The team id is shown once, and a copy that saved it twice isn't a new signature.
+        #expect(SigningIdentity.tidy("Developer ID: A (ABCDE12345) (ABCDE12345)") == "Developer ID: A (ABCDE12345)")
+        #expect(SigningIdentity.changeNote(previous: "A (ABCDE12345) (ABCDE12345)", current: "A (ABCDE12345)") == nil)
         #expect(note?.contains("Calendars") == true)
         #expect(note?.contains("Accessibility") == true)
     }

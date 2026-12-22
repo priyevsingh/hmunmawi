@@ -374,6 +374,8 @@ struct ActivityGroup: Identifiable {
     var subject: String {
         if started.count > 1 { return started.sorted().joined(separator: ", ") }
         guard count == 1, let s = first.subject, !s.hasPrefix("event:"), !s.hasPrefix("job:") else { return "" }
+        // Routines are saved under an internal id: show the name you gave it, or nothing once it's gone.
+        if first.action.hasPrefix("routine."), UUID(uuidString: s) != nil { return MyRoutines.title(id: s) ?? "" }
         return s.split(separator: ",").map { part -> String in
             let t = part.trimmingCharacters(in: .whitespaces)
             return ActivityText.macActions[t] ?? t

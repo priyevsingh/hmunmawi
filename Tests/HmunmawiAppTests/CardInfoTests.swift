@@ -5,6 +5,15 @@ import Testing
 @testable import HmunmawiApp
 
 @Suite struct CardInfoTests {
+    @Test func earlierAdviceShowsBeforeAndAfter() {
+        func mark(_ b: Double?, _ a: Double?, _ r: String, _ k: Suggestion.Kind = .pageTitle) -> PlaybookStore.Mark {
+            .init(state: "done", at: .now, kind: k, title: "/page/: seen 105 times at position 4.5, clicked 0", baseline: b, higherIsBetter: true, result: r, after: a)
+        }
+        #expect(mark(0, 3, "worked").outcome == "/page/: clicks went 0 → 3 after 14 days")
+        #expect(mark(1, 1, "no change").outcome == "/page/: clicks stayed at 1 after 14 days")
+        #expect(mark(9, 8, "no change").outcome.hasSuffix("9 → 8 after 14 days, no clear change"))
+    }
+
     @Test func monthBarsSayWhereTheyComeFrom() {
         let feed = MonthBars.Month(label: "Oct 2026", short: "Oct", byApp: [("A", 1)], fromFeed: true)
         let apple = MonthBars.Month(label: "Oct 2026", short: "Oct", byApp: [("A", 1)])

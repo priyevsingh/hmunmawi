@@ -637,6 +637,13 @@ private struct CostsEditor: View {
 
     // MARK: Anthropic
 
+    private func saveAdminKey(_ raw: String) {
+        let k = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard k.hasPrefix("sk-ant-admin") else { keyNote = "That isn't an Admin key: those start with sk-ant-admin."; return }
+        do { try KeychainSecretStore().setSecret(k, plugin: "usage", name: "anthropic-admin")
+             adminKey = ""; keyNote = "Saved. It's read within 30 minutes." } catch { keyNote = "Couldn't save: \(error)" }
+    }
+
     private var anthropicSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Claude API (Anthropic)").font(.headline)
@@ -644,9 +651,9 @@ private struct CostsEditor: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 SecureField("sk-ant-admin…", text: $adminKey).input(.secret, $adminKey)
+                FindKeyButton(addOn: "usage", field: "anthropic-admin", label: "Anthropic admin key", fill: saveAdminKey)
                 Button("Save key") {
-                    do { try KeychainSecretStore().setSecret(adminKey.trimmingCharacters(in: .whitespacesAndNewlines), plugin: "usage", name: "anthropic-admin")
-                         adminKey = ""; keyNote = "Saved. It's read within 30 minutes." } catch { keyNote = "Couldn't save: \(error)" }
+                    saveAdminKey(adminKey)
                 }.disabled(!adminKey.hasPrefix("sk-ant-admin"))
                 Button("Remove", role: .destructive) { confirmKeyRemove = true }
                     .confirmationDialog("Remove the Anthropic admin key?", isPresented: $confirmKeyRemove) {
