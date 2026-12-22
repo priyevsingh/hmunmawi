@@ -20,6 +20,8 @@ struct BackupsForm: View {
 
     var body: some View {
         Form {
+            // First on the page: below the long list nobody finds it.
+            if backups.keyState == .locked { Section { lockedKey } }
             Section {
                 ForEach(backups.entries.prefix(12)) { e in
                     LabeledContent {
@@ -46,8 +48,7 @@ struct BackupsForm: View {
             }
 
             Section {
-                if backups.keyState == .locked { lockedKey }
-                else if !codeSaved, !backups.iCloudCopies().isEmpty {
+                if backups.keyState != .locked, !codeSaved, !backups.iCloudCopies().isEmpty {
                     LabeledContent {
                         Button("I've saved it") { codeSaved = true }
                     } label: {
