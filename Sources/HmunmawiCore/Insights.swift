@@ -367,14 +367,23 @@ public enum InsightEngine {
         }
         let up = last.value > normal
         return finding(m, .unusual, up: up, significance: significance,
-                       title: inRun ? "\(plainName(m.name)) \(up ? "rose to" : "dropped to") \(fmtRate(last.value, m)) \(since), from a usual \(fmtRate(normal, m))"
+                       title: (m.period == nil ? rollingTitle(m, up: up, last: last.value, before: normal) : nil) ?? (inRun ? "\(plainName(m.name)) \(up ? "rose to" : "dropped to") \(fmtRate(last.value, m)) \(since), from a usual \(fmtRate(normal, m))"
                             : up ? "\(plainName(m.name)) hit \(fmt(last.value, m)) \(when(last.day)), well above the usual \(fmtRate(normal, m))"
-                                 : "\(plainName(m.name)) fell to \(fmt(last.value, m)) \(when(last.day)), well below the usual \(fmtRate(normal, m))",
+                                 : "\(plainName(m.name)) fell to \(fmt(last.value, m)) \(when(last.day)), well below the usual \(fmtRate(normal, m))"),
                        evidence: fmt(last.value, m),
                        why: m.isCount
                          ? "A day like this happens by chance less than 1 in 50 days, given the usual \(fmt(normal, m)) a day."
                          : "Far outside its normal range over the last \(base.count) days (median \(fmt(normal, m)))."
                        , effect: last.value - normal)
+    }
+
+    /// A figure that is itself a total of several days ("Google clicks, 7 days") is told as that total. An average of
+    /// weekly totals, or calling one "today", means nothing to a reader.
+    static func rollingTitle(_ m: Metric, up: Bool, last: Double, before: Double) -> String? {
+        guard !m.perDay, let r = m.name.range(of: #", \d+ days$"#, options: .regularExpression) else { return nil }
+        let days = m.name[r].filter(\.isNumber)
+        let window = m.period.map { "for \($0)" } ?? "in the latest \(days) days"
+        return "\(plainName(String(m.name[..<r.lowerBound]))) \(up ? "up" : "down"): \(fmt(last, m)) \(window), \(up ? "up from" : "down from") about \(fmt(before.rounded(), m)) before"
     }
 
     // 2. Settled at a new level: the best two-segment split of the last 28 days.
@@ -395,6 +404,7 @@ public enum InsightEngine {
         let last = pts.last!
         var f = finding(m, .newLevel, up: up, significance: min(1, abs(best.t) / 10),
                         title: {
+                            if let t = rollingTitle(m, up: up, last: last.value, before: before) { return t }
                             let since = pts[best.i].day.formatted(.dateTime.day().month(.abbreviated))
                             let latest = "\(fmt(last.value, m)) \(when(last.day))"
                             if let period = m.period {   // a rolling window read later: name the window, not the reading day
