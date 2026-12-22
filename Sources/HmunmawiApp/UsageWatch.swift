@@ -581,6 +581,8 @@ final class Credits {
         /// When the next credit of a monthly one actually arrives, if that's before this one ends (Anthropic's Team
         /// credit overlaps by a couple of days). Ignored once it has passed.
         var next: Date? = nil
+        /// Set when `next` is last period's date moved on a month, so it is shown as expected, not as promised.
+        var nextIsGuess: Bool? = nil
         /// What this credit is shared between (your own split, e.g. a research job and this app), shown on the Usage card.
         var allocations: [Allocation]? = nil
     }
@@ -634,7 +636,11 @@ final class Credits {
     static func current(_ c: Credit, now: Date = .now) -> Credit {
         let p = CreditMath.currentPeriod(start: c.start, end: c.end, monthly: c.monthly, now: now)
         guard p.rolled else { return c }
-        var r = c; r.start = p.start; r.end = p.end; r.spentUSD = nil; r.next = nil   // the typed figure and arrival date were the old period's
+        var r = c; r.start = p.start; r.end = p.end; r.spentUSD = nil   // the typed figure was the old period's
+        // So was the arrival date: move it on the same number of months, and say it is a guess.
+        let months = CreditMath.utc.dateComponents([.month], from: c.start, to: p.start).month ?? 0
+        r.next = c.next.flatMap { CreditMath.utc.date(byAdding: .month, value: months, to: $0) }
+        r.nextIsGuess = r.next == nil ? nil : true
         return r
     }
     /// Where the used figure comes from, or what is missing when there is none.
@@ -653,6 +659,7 @@ final class Credits {
     static func nextLine(_ c: Credit, now: Date = .now) -> String? {
         let day = { (d: Date) in d.formatted(.dateTime.day().month(.abbreviated)) }
         if let n = c.next, n > now {
+            if c.nextIsGuess == true { return "next $\(Int(c.amountUSD)) expected ≈ \(day(n))" }
             return "next $\(Int(c.amountUSD)) arrives \(day(n))" + (c.end.map { " · this one expires \(day($0))" } ?? "")
         }
         return c.end.map { "next $\(Int(c.amountUSD)) expected ≈ \(day($0))" }
