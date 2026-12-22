@@ -33,7 +33,7 @@ struct BackupsForm: View {
                         }
                     }
                 }
-                if backups.entries.isEmpty { Text("The first backup is made a minute after launch.").foregroundStyle(.secondary) }
+                if backups.entries.isEmpty { Text(backups.listed ? "The first backup is made a minute after launch." : "Reading and checking your backups…").foregroundStyle(.secondary) }
                 HStack {
                     if let r = backups.lastResult { Text(r).font(.callout).foregroundStyle(.secondary) }
                     Spacer()

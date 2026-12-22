@@ -159,7 +159,7 @@ struct FrontPage: View {
             // A source's pseudo-app ("All channels", "All apps") isn't a name worth printing before the fact.
             let app = f.app.flatMap { $0.lowercased().hasPrefix("all ") ? nil : $0 }
             let text = (app.map { "\($0): " } ?? "") + StoryCards.headline(f) + "."
-            return lead + " " + (app != nil || StoryCards.startsWithName(text) ? text : text.prefix(1).lowercased() + text.dropFirst())   // app names keep their capital
+            return lead + " " + StoryCards.midSentence(text, names: [app].compactMap { $0 } + StoryCards.ownNames(model))   // app names keep their capital
         }
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
@@ -538,7 +538,7 @@ private struct ReachStory: View {
         let ytShare = yt.flatMap { p in p[path: "views_7d"]?.number.flatMap { r in p[path: "views_28d"]?.number.flatMap { $0 >= 50 ? r / $0 : nil } } }
         let gShare = google.flatMap { p in p[path: "impressions_7d"]?.number.flatMap { r in p[path: "impressions_28d"]?.number.flatMap { $0 >= 50 ? r / $0 : nil } } }
         let fastest = [("YouTube", ytShare), ("Google", gShare)].compactMap { n, s in s.map { (n, $0) } }.filter { $0.1 > 0.35 }.max { $0.1 < $1.1 }
-        let reachInfo = CardInfo.facts(model, StoryWords.reachInfo, ["growth.youtube", "growth.search", "growth.bing"], period: StoryWords.reachFooter)
+        let reachInfo = CardInfo.facts(model, StoryWords.reachInfo, ["growth.youtube", "growth.search", "growth.bing"], period: "last 28 days")
         let hasAppDownloads = downloads.contains { $0.1 > 0 }
         return StoryColumn(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web,
                            sentence: !anyReach
