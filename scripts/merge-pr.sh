@@ -29,6 +29,7 @@ fi
 
 git fetch -q origin "$pr_base" "$pr_head"
 scripts/check-signoffs.sh "$pr_base" "$pr_head"
+scripts/public-check.sh pr "$PR" "$pr_base" "$pr_head"
 
 required='App (swift build and test)
 Live-sales worker (Node tests)
@@ -74,6 +75,8 @@ PY
   esac
 done
 
+# Again right before merging: the title and text may have changed while waiting. --match-head-commit refuses newer commits.
+scripts/public-check.sh pr "$PR" "$pr_base" "$pr_head"
 echo "Required checks are green. Squash-merging #$PR..."
-gh pr merge "$PR" --squash --delete-branch=false
+gh pr merge "$PR" --squash --delete-branch=false --match-head-commit "$pr_head"
 echo "Merged #$PR."

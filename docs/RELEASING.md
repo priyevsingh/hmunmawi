@@ -26,7 +26,10 @@ scripts/merge-pr.sh <pr-number>
 ```
 
 That helper checks every commit has a `Signed-off-by` line, waits until the required checks are green (App, Worker,
-and Sign-off; CodeQL is not required), and squash-merges. Then, on the updated `main`:
+and Sign-off; CodeQL is not required), and squash-merges. A maintainer can add a check of their own that lives outside
+this repository: `git config hmunmawi.publicCheck /path/to/check`. `merge-pr.sh` and `publish-release.sh` then run it
+through `scripts/public-check.sh` and stop when it fails or is missing; without the setting nothing changes. Then, on the
+updated `main`:
 
 ```sh
 # bump CFBundleShortVersionString / CFBundleVersion in Resources/Info.plist, update CHANGELOG.md, add the version's
