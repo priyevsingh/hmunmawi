@@ -60,6 +60,9 @@ scripts/check-designated-requirement.sh "$ZIP" || { echo "Signature differs from
 # tested on the coordinating Mac. No override.
 scripts/check-mac-test-record.sh "$VERSION" "$ZIP" || { echo "publish-release: Mac test record missing or does not match this zip; not publishing (docs/RELEASING.md)" >&2; exit 5; }
 
+# Optional maintainer's check (off unless this clone sets hmunmawi.publicCheck; see scripts/public-check.sh).
+scripts/public-check.sh release "$VERSION" "$ZIP" || { echo "publish-release: scripts/public-check.sh did not pass; not publishing" >&2; exit 6; }
+
 git push origin main
 SHA="$(git rev-parse HEAD)"
 echo "Waiting for CI on $SHA..."
