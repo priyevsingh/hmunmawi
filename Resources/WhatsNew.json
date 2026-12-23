@@ -5,6 +5,11 @@
       "version": "1.9.15",
       "items": [
         {
+          "title": "Real-time App Store release status",
+          "detail": "Direct App Store Connect release snapshots now always win over older script-feed copies, and Your week, in a story updates immediately when an app moves through review.",
+          "action": "page:today"
+        },
+        {
           "title": "Website health reads script checks",
           "detail": "When an external monitoring script sends site.up events, Website health now shows fresh answers from the last 24 hours instead of staying on Not checked, while keeping site.down priority.",
           "action": "page:today"

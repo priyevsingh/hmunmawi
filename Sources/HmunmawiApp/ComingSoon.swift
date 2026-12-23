@@ -51,12 +51,22 @@ struct ComingSoon: View {
     }
 
     static func releases(_ model: AppModel) -> [Release] {
+        releases(from: model.snapshots("release.snapshot"))
+    }
+
+    static func releases(from snapshots: [StoredEvent]) -> [Release] {
         // A script feed and the App Store Connect add-on both send these; Apple names apps by their full store name
-        // ("My App: Photo Editor, Filters"), so names are matched on the part before the colon and the newest wins.
+        // ("My App: Photo Editor, Filters"), so names are matched on the part before the colon. When the direct
+        // App Store Connect add-on has a snapshot for an app, it always wins over a cached script-feed copy.
         var newest: [String: StoredEvent] = [:]
-        for e in model.snapshots("release.snapshot") {
+        for e in snapshots {
             guard let name = e.app.map(shortName) else { continue }
-            if let have = newest[name], have.occurredAt >= e.occurredAt { continue }
+            if let have = newest[name] {
+                let haveDirect = have.source == "appstoreconnect"
+                let eDirect = e.source == "appstoreconnect"
+                if haveDirect && !eDirect { continue }
+                if haveDirect == eDirect && have.occurredAt >= e.occurredAt { continue }
+            }
             newest[name] = e
         }
         return newest.compactMap { name, e in

@@ -45,6 +45,25 @@ import HmunmawiCore
     }
 }
 
+@Suite struct ReleaseSourcePrecedenceTests {
+    @MainActor @Test func directAppStoreConnectSnapshotBeatsNewerScriptFeedSnapshot() {
+        let direct = StoredEvent(
+            id: 1, source: "appstoreconnect", kind: "release.snapshot", app: "Sample App: Tools",
+            payload: .object(["live": .bool(true), "live_version": .string("2.1"), "live_state": .string("READY_FOR_DISTRIBUTION")]),
+            occurredAt: 1_797_990_000_000
+        )
+        let staleFeed = StoredEvent(
+            id: 2, source: "scriptfeed", kind: "release.snapshot", app: "Sample App",
+            payload: .object(["live": .bool(true), "live_version": .string("2.0"), "version": .string("2.1"),
+                              "state": .string("WAITING_FOR_REVIEW"), "build": .string("42")]),
+            occurredAt: 1_797_999_000_000
+        )
+        #expect(ComingSoon.releases(from: [direct, staleFeed]).isEmpty)
+        #expect(ComingSoon.releases(from: [staleFeed, direct]).isEmpty)
+        #expect(ComingSoon.releases(from: [staleFeed]).count == 1)
+    }
+}
+
 @Suite struct SentenceCapitalTests {
     @Test func appAndProductNamesKeepTheirCapital() {
         #expect(StoryCards.midSentence("RepCounter downloads are up", names: ["RepCounter"]) == "RepCounter downloads are up")
