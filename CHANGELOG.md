@@ -2,6 +2,21 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.15 (build 230), 23 Dec 2026
+
+**In plain English**
+
+- **Real-time App Store release status.** Direct App Store Connect snapshots now always win over stale script-feed copies, and **Your week, in a story** refreshes immediately as an app moves through Waiting for Review, In Review, Approved, and Live.
+- **Website health reads script checks.** When an external monitoring script sends `site.up` events, Hmunmawi now counts fresh answers from the last 24 hours instead of staying on "Not checked", while keeping open `site.down` alerts on top.
+- **Clearer weekly story lines and credit dates.** Multi-day rolling totals read as totals instead of averages, headline highlights stop before "for", and rolled monthly credit arrival dates are clearly shown as expected estimates.
+
+**Fixed**
+
+- `ComingSoon.releases(from:)` now always prefers `appstoreconnect` `release.snapshot` rows over other sources for the same app, and `WeeklyStoryCard` now keys its `.task(id:)` on each release's app, version, status, and parked state instead of only counts.
+- `WebsiteCheck.now(down:ups:)` in `HealthCheck` and `HealthPage` now folds fresh `site.up` events (within 24 hours) into website status, reports page counts when `payload.pages` is provided, preserves the built-in watch's single-page note, and avoids assuming single-page coverage when a script omits `pages`.
+- `InsightEngine.rollingTitle` formats non-per-day rolling totals (e.g. `, 7 days`) as totals instead of averages, `Kit.glowRange` stops highlighting at `"for"`, and `Credits.current` marks rolled monthly `next` dates with `nextIsGuess = true` so `Credits.nextLine` displays them as expected estimates.
+- Refreshed an app icon entry in `docs/wall-of-apps.json`.
+
 ## 1.9.14 (build 229), 22 Dec 2026
 
 **In plain English**

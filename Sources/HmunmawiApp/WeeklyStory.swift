@@ -178,8 +178,8 @@ struct WeeklyStoryCard: View {
 
             if let note { Text(note).font(.caption).foregroundStyle(note.hasPrefix("Couldn") ? Brand.bad : .secondary) }
         }
-        // Keep the plain story and visual snapshot in step with new data until you polish it.
-        .task(id: "\(model.events.count)|\(model.findings.count)|\(ComingSoon.releases(model).count)") {
+        // Keep the plain story and visual snapshot in step with new data (including in-place release updates) until you polish it.
+        .task(id: "\(model.events.count)|\(model.findings.count)|\(ComingSoon.releases(model).map { "\($0.app):\($0.version ?? ""):\($0.status):\($0.parked)" }.joined(separator: ","))") {
             snap = WeeklyStory.snapshot(model)
             if text.isEmpty || text == generated { generated = WeeklyStory.plain(model); text = generated }
         }

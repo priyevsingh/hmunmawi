@@ -29,6 +29,39 @@ import HmunmawiCore
         #expect(both.state == .down && both.detail.contains("example.org"))
         #expect(WebsiteCheck.make(downNote: "example.com has pages down", watching: false, answers: [up], now: now).state == .down)
     }
+
+    @Test func scriptSiteUpCountsAndReportsPageCountHonestly() {
+        let multi = WebsiteCheck.Answer(at: now.addingTimeInterval(-600), up: true, host: "example.com", pages: 42)
+        let wMulti = WebsiteCheck.make(downNote: nil, watching: false, answers: [multi], now: now)
+        #expect(wMulti.state == .up && wMulti.headline == "Up")
+        #expect(wMulti.detail.contains("example.com") && wMulti.detail.contains("42 pages checked."))
+
+        let unspecified = WebsiteCheck.Answer(at: now.addingTimeInterval(-600), up: true, host: "example.com")
+        let wUnspecified = WebsiteCheck.make(downNote: nil, watching: false, answers: [unspecified], now: now)
+        #expect(wUnspecified.state == .up && !wUnspecified.detail.contains("One page is checked"))
+
+        let stale = WebsiteCheck.Answer(at: now.addingTimeInterval(-90_000), up: true, host: "example.com", pages: 42)
+        #expect(WebsiteCheck.make(downNote: nil, watching: false, answers: [stale], now: now).state == .notChecked)
+    }
+}
+
+@Suite struct ReleaseSourcePrecedenceTests {
+    @MainActor @Test func directAppStoreConnectSnapshotBeatsNewerScriptFeedSnapshot() {
+        let direct = StoredEvent(
+            id: 1, source: "appstoreconnect", kind: "release.snapshot", app: "Sample App: Tools",
+            payload: .object(["live": .bool(true), "live_version": .string("2.1"), "live_state": .string("READY_FOR_DISTRIBUTION")]),
+            occurredAt: 1_797_990_000_000
+        )
+        let staleFeed = StoredEvent(
+            id: 2, source: "scriptfeed", kind: "release.snapshot", app: "Sample App",
+            payload: .object(["live": .bool(true), "live_version": .string("2.0"), "version": .string("2.1"),
+                              "state": .string("WAITING_FOR_REVIEW"), "build": .string("42")]),
+            occurredAt: 1_797_999_000_000
+        )
+        #expect(ComingSoon.releases(from: [direct, staleFeed]).isEmpty)
+        #expect(ComingSoon.releases(from: [staleFeed, direct]).isEmpty)
+        #expect(ComingSoon.releases(from: [staleFeed]).count == 1)
+    }
 }
 
 @Suite struct SentenceCapitalTests {

@@ -201,6 +201,7 @@ struct HealthCheck: View {
         let crashing = rates.filter(\.needsFixing)
         let failed = stillFailing(latest(model, "job.failed", within: 1), successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
         let down = SiteStatus.stillDown(latest(model, "site.down", within: 1), closers: model.events)
+        let ups = latest(model, SiteStatus.upKind, within: 1)
         // A script's "needs a look" (amber): open until a success for the same job arrives, or the job is gone or off.
         let look = JobFailures.needingLook(latest(model, JobFailures.attentionKind, within: 1),
                                            successes: model.events.filter { JobFailures.successKinds.contains($0.kind) },
@@ -246,7 +247,7 @@ struct HealthCheck: View {
                              apps: look.compactMap(\.app), level: .caution, detail: info))
         }
 
-        let web = WebsiteCheck.now(down: down)
+        let web = WebsiteCheck.now(down: down, ups: ups)
         if web.state != .notChecked || !approved.isDisjoint(with: ["vercel", "cloudflare", "searchconsole", "bing"]) {
             var site = InfoModel(icon: .symbol("globe"), tint: Brand.Category.users, title: "Website")
             site.paragraphs = [web.detail]
@@ -302,15 +303,26 @@ struct WebsiteCheck: Equatable {
     var headline: String
     var detail: String
 
-    /// One answer of the watch routine, kept per routine.
-    struct Answer: Codable, Equatable { var at: Date; var up: Bool; var host: String }
+    /// One answer of the watch routine or a `site.up` event from a script, kept per routine.
+    struct Answer: Codable, Equatable {
+        var at: Date
+        var up: Bool
+        var host: String
+        /// Number of pages checked when a script reports `site.up` (nil for the built-in single-page watch or unspecified scripts).
+        var pages: Int? = nil
+    }
     static func key(_ routine: String) -> String { "HMSiteAnswer-\(routine)" }
     static func save(_ a: Answer, routine: String) { UserDefaults.standard.set(try? JSONEncoder().encode(a), forKey: key(routine)) }
 
-    @MainActor static func now(down: [StoredEvent]) -> WebsiteCheck {
+    @MainActor static func now(down: [StoredEvent], ups: [StoredEvent] = []) -> WebsiteCheck {
         let watches = MyRoutines.read().filter { $0.does == RoutineKind.siteWatch.rawValue && $0.off != true && $0.elsewhere == nil }
-        let answers = watches.compactMap { r in
+        var answers = watches.compactMap { r in
             UserDefaults.standard.data(forKey: key(r.id)).flatMap { try? JSONDecoder().decode(Answer.self, from: $0) }
+        }
+        answers += ups.map { e in
+            let pages = e.payload[path: "pages"]?.number.map { Int(safe: $0) }.flatMap { $0 > 0 ? $0 : nil }
+            return Answer(at: Date(timeIntervalSince1970: Double(e.occurredAt) / 1000),
+                          up: true, host: e.app ?? "Website", pages: pages)
         }
         return make(downNote: down.first.map { EventText.describe($0) }, watching: !watches.isEmpty, answers: answers)
     }
@@ -324,7 +336,15 @@ struct WebsiteCheck: Equatable {
         }
         if let oldest = fresh.first {
             let hosts = Array(Set(fresh.map(\.host))).sorted().joined(separator: ", ")
-            return WebsiteCheck(state: .up, headline: "Up", detail: "\(hosts) answered at \(time(oldest.at)). One page is checked, not every page.")
+            let maxPages = fresh.compactMap(\.pages).max()
+            let scope = if let maxPages, maxPages > 1 {
+                " \(maxPages) pages checked."
+            } else if maxPages == 1 || watching {
+                " One page is checked, not every page."
+            } else {
+                ""
+            }
+            return WebsiteCheck(state: .up, headline: "Up", detail: "\(hosts) answered at \(time(oldest.at)).\(scope)")
         }
         return WebsiteCheck(state: .notChecked, headline: "Not checked",
                             detail: watching ? "Your website watch hasn't had an answer in the last day. It runs while Hmunmawi is open."

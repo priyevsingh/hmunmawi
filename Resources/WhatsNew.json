@@ -2,6 +2,26 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.9.15",
+      "items": [
+        {
+          "title": "Real-time App Store release status",
+          "detail": "Direct App Store Connect release snapshots now always win over older script-feed copies, and Your week, in a story updates immediately when an app moves through review.",
+          "action": "page:today"
+        },
+        {
+          "title": "Website health reads script checks",
+          "detail": "When an external monitoring script sends site.up events, Website health now shows fresh answers from the last 24 hours instead of staying on Not checked, while keeping site.down priority.",
+          "action": "page:today"
+        },
+        {
+          "title": "Clearer weekly story lines and credit dates",
+          "detail": "Rolling multi-day totals now read as totals instead of averages, headline highlights stop before the time phrase, and rolled monthly credit dates are marked as expected rather than promised.",
+          "action": "page:today"
+        }
+      ]
+    },
+    {
       "version": "1.9.14",
       "items": [
         {
