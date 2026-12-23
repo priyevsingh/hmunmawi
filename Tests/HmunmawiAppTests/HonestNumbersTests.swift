@@ -29,6 +29,20 @@ import HmunmawiCore
         #expect(both.state == .down && both.detail.contains("example.org"))
         #expect(WebsiteCheck.make(downNote: "example.com has pages down", watching: false, answers: [up], now: now).state == .down)
     }
+
+    @Test func scriptSiteUpCountsAndReportsPageCountHonestly() {
+        let multi = WebsiteCheck.Answer(at: now.addingTimeInterval(-600), up: true, host: "example.com", pages: 42)
+        let wMulti = WebsiteCheck.make(downNote: nil, watching: false, answers: [multi], now: now)
+        #expect(wMulti.state == .up && wMulti.headline == "Up")
+        #expect(wMulti.detail.contains("example.com") && wMulti.detail.contains("42 pages checked."))
+
+        let unspecified = WebsiteCheck.Answer(at: now.addingTimeInterval(-600), up: true, host: "example.com")
+        let wUnspecified = WebsiteCheck.make(downNote: nil, watching: false, answers: [unspecified], now: now)
+        #expect(wUnspecified.state == .up && !wUnspecified.detail.contains("One page is checked"))
+
+        let stale = WebsiteCheck.Answer(at: now.addingTimeInterval(-90_000), up: true, host: "example.com", pages: 42)
+        #expect(WebsiteCheck.make(downNote: nil, watching: false, answers: [stale], now: now).state == .notChecked)
+    }
 }
 
 @Suite struct SentenceCapitalTests {

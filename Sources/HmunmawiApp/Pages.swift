@@ -230,7 +230,7 @@ struct HealthPage: View {
         let crashing = rates.filter(\.needsFixing)
         let failed = HealthCheck.stillFailing(latest("job.failed", within: 1), successes: model.events.filter { JobFailures.successKinds.contains($0.kind) })
         let down = SiteStatus.stillDown(latest("site.down", within: 1), closers: model.events)
-        let web = WebsiteCheck.now(down: down)
+        let web = WebsiteCheck.now(down: down, ups: latest(SiteStatus.upKind, within: 1))
         VStack(alignment: .leading, spacing: 14) {
             // Three equal status tiles: each says the outcome in a line, nothing stretched or empty.
             EqualRowsGrid(minWidth: 280) {
