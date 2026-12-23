@@ -107,6 +107,10 @@ struct ReleaseSubscribersSheet: View {
     @State private var rows: [ReleaseSubscriber] = []
     @State private var switchingTo: String?
     @State private var drafting = false
+    @State private var draftedToLog = false
+    @State private var selectedEmails: Set<String> = []
+    @State private var resendTarget: (sub: ReleaseSubscriber, app: String, version: String, sentOn: String)?
+    @AppStorage("HMPage") private var appPage = Page.today.rawValue
     @State private var allowPatchUpdates = false
     @State private var autoDraftOnRelease = true
     @State private var customSubject = ""
@@ -227,7 +231,23 @@ struct ReleaseSubscribersSheet: View {
         .onChange(of: ListInput(people: subscribers.book.subscribers, app: selectedApp, status: statusFilter, search: searchText), initial: true) { _, _ in
             rows = filteredSubscribers
         }
-        .onChange(of: note) { _, new in if new?.hasPrefix("Removed") != true { undo = nil } }
+        .onChange(of: note) { _, new in
+            if new?.hasPrefix("Removed") != true { undo = nil }
+            if new?.hasPrefix("Queued ") != true { draftedToLog = false }
+        }
+        .confirmationDialog(
+            resendTarget.map { "\($0.sub.name?.trimmedNilIfEmpty ?? $0.sub.email) already received \($0.app) \($0.version)" } ?? "",
+            isPresented: Binding(get: { resendTarget != nil }, set: { if !$0 { resendTarget = nil } }),
+            presenting: resendTarget
+        ) { target in
+            Button("Draft follow-up anyway") {
+                draftFor(app: target.app, targetEmails: [target.sub.email], allowResend: true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in
+            let when = target.sentOn.isEmpty ? "earlier" : "on \(target.sentOn)"
+            Text("They were sent this version \(when). Drafting a follow-up still waits for your OK in Log before sending.")
+        }
         .confirmationDialog("Discard your changes to the \(automationTargetApp ?? "") template?",
                             isPresented: Binding(get: { switchingTo != nil }, set: { if !$0 { switchingTo = nil } }), presenting: switchingTo) { app in
             Button("Save and switch") {
@@ -259,6 +279,14 @@ struct ReleaseSubscribersSheet: View {
                         note = "\(person.email) is back."
                     }
                     .buttonStyle(.pill)
+                }
+                if draftedToLog {
+                    Spacer()
+                    Button("Open in Log") {
+                        appPage = Page.log.rawValue
+                        dismiss()
+                    }
+                    .buttonStyle(.pillProminent)
                 }
             }
         }
@@ -292,17 +320,42 @@ struct ReleaseSubscribersSheet: View {
     /// Always names the app it writes about, also while the list shows all apps.
     private func draftButton(_ app: String) -> some View {
         Button {
-            drafting = true
-            Task {
-                let result = await subscribers.draftNotification(app: app, model: model)
-                note = result.note
-                drafting = false
-            }
+            draftFor(app: app, targetEmails: nil, allowResend: false)
         } label: {
             Label(drafting ? "Drafting…" : "Draft update note for \(app)", systemImage: "square.and.pencil").lineLimit(1)
         }
         .buttonStyle(.pillProminent)
         .disabled(drafting)
+    }
+
+    private func draftFor(app: String, targetEmails: [String]?, allowResend: Bool) {
+        drafting = true
+        Task {
+            let result = await subscribers.draftNotification(
+                app: app,
+                model: model,
+                targetEmails: targetEmails,
+                allowResend: allowResend
+            )
+            draftedToLog = result.ok
+            note = result.note
+            drafting = false
+        }
+    }
+
+    private func requestDraftForSubscriber(_ sub: ReleaseSubscriber) {
+        guard let targetApp = selectedApp == "all"
+            ? sub.apps.first(where: { $0.caseInsensitiveCompare("all") != .orderedSame }) ?? automationTargetApp
+            : selectedApp else {
+            note = "Pick an app at the top before drafting a note."
+            return
+        }
+        if let ver = subscribers.liveVersion(app: targetApp, model: model),
+           let sentOn = ReleaseSubscribersStore.sentDate(in: subscribers.book, app: targetApp, version: ver, email: sub.email) {
+            resendTarget = (sub, targetApp, ver, sentOn)
+            return
+        }
+        draftFor(app: targetApp, targetEmails: [sub.email], allowResend: false)
     }
 
     private var quickAddCard: some View {
@@ -314,7 +367,11 @@ struct ReleaseSubscribersSheet: View {
                 caption: selectedApp == "all" ? "All apps" : selectedApp
             )
             HStack(spacing: 10) {
-                TextField("alex@example.com or \"Alex\" <alex@example.com>", text: $quickEmail)
+                TextField(
+                    text: $quickEmail,
+                    prompt: Text(verbatim: "alex@example.com or \"Alex\" <alex@example.com>")
+                ) { EmptyView() }
+                    .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { addQuickEmail() }
                 Button("Add") { addQuickEmail() }
@@ -328,9 +385,13 @@ struct ReleaseSubscribersSheet: View {
         let trimmed = quickEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let summary = importRawText(trimmed)
-        if summary.added > 0 || summary.updatedApps > 0 || summary.duplicates > 0 {
-            quickEmail = ""
-            sheetTab = .list
+        if summary.invalid.isEmpty {
+            if summary.added > 0 || summary.updatedApps > 0 || summary.duplicates > 0 {
+                quickEmail = ""
+                sheetTab = .list
+            }
+        } else {
+            quickEmail = summary.invalid.joined(separator: ", ")
         }
     }
 
@@ -343,7 +404,7 @@ struct ReleaseSubscribersSheet: View {
                 caption: selectedApp == "all" ? "Assigning to all apps" : "Assigning to \(selectedApp)"
             )
 
-            Text("Paste comma-, semicolon-, or newline-separated addresses, or import a CSV export.")
+            Text("Paste one or more names and emails (with or without < >), or import a CSV export.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
@@ -363,7 +424,7 @@ struct ReleaseSubscribersSheet: View {
                     )
 
                 if csvInput.isEmpty {
-                    Text("alice@example.com, \"Bob Smith\" <bob@example.com>")
+                    Text(verbatim: "alice@example.com, \"Bob Smith\" <bob@example.com>, Carol Lee carol@example.org")
                         .font(.body)
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 13)
@@ -590,6 +651,28 @@ struct ReleaseSubscribersSheet: View {
             .labelsHidden()
             .help("Inactive: unsubscribed, bounced, or removed by you")
 
+            if !selectedEmails.isEmpty, let targetApp = automationTargetApp {
+                HStack(spacing: 10) {
+                    Text("\(selectedEmails.count) selected")
+                        .font(.callout.weight(.medium))
+                    Button("Clear") { selectedEmails.removeAll() }
+                        .buttonStyle(.borderless)
+                        .font(.callout)
+                    Spacer()
+                    Button {
+                        let chosen = Array(selectedEmails)
+                        draftFor(app: targetApp, targetEmails: chosen, allowResend: false)
+                    } label: {
+                        Label("Draft update for \(selectedEmails.count) selected", systemImage: "square.and.pencil")
+                    }
+                    .buttonStyle(.pillProminent)
+                    .disabled(drafting)
+                }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+                .background(Brand.Category.users.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
             if rows.isEmpty {
                 Text(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                      ? "No subscribers match this filter."
@@ -610,7 +693,21 @@ struct ReleaseSubscribersSheet: View {
 
     @ViewBuilder
     private func subscriberRow(_ sub: ReleaseSubscriber) -> some View {
+        let lowerEmail = sub.email.lowercased()
+        let isChecked = selectedEmails.contains(lowerEmail)
         HStack(alignment: .center, spacing: 10) {
+            if sub.isActive {
+                Button {
+                    if isChecked { selectedEmails.remove(lowerEmail) }
+                    else { selectedEmails.insert(lowerEmail) }
+                } label: {
+                    Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(isChecked ? Brand.Category.users : .secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isChecked ? "Deselect \(sub.email)" : "Select \(sub.email)")
+            }
+
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(sub.email)
@@ -640,6 +737,17 @@ struct ReleaseSubscribersSheet: View {
             Spacer()
 
             HStack(spacing: 6) {
+                if sub.isActive {
+                    Button {
+                        requestDraftForSubscriber(sub)
+                    } label: {
+                        Image(systemName: "envelope.badge")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(drafting)
+                    .help("Draft an update note just for \(sub.name?.trimmedNilIfEmpty ?? sub.email)")
+                }
+
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(sub.email, forType: .string)
@@ -821,8 +929,12 @@ struct ReleaseSubscribersSheet: View {
         let trimmed = csvInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let summary = importRawText(trimmed)
-        if summary.added > 0 || summary.updatedApps > 0 || summary.duplicates > 0 || summary.unsubscribedSkipped > 0 {
-            csvInput = ""
+        if summary.invalid.isEmpty {
+            if summary.added > 0 || summary.updatedApps > 0 || summary.duplicates > 0 || summary.unsubscribedSkipped > 0 {
+                csvInput = ""
+            }
+        } else {
+            csvInput = summary.invalid.joined(separator: "\n")
         }
     }
 

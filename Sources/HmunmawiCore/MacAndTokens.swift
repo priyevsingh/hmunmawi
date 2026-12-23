@@ -73,8 +73,17 @@ public enum JobText {
         if job.kind == "release.notify", case .object(let p) = job.payload {
             let app = p["app"]?.string ?? "App"
             let version = p["version"]?.string ?? ""
-            let count = Int(safe: p["recipient_count"]?.number ?? 0)
+            let targetEmails = ReleaseSubscribersStore.decodeTargetEmails(from: job.payload)
+            let count = targetEmails?.count ?? Int(safe: p["recipient_count"]?.number ?? 0)
             let target = version.isEmpty ? app : "\(app) \(version)"
+            if let targetEmails, targetEmails.count == 1 {
+                let who = p["target_label"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let display = (who?.isEmpty == false) ? who! : targetEmails[0]
+                return "Release update ready: \(target) · \(display)"
+            }
+            if targetEmails != nil {
+                return "Release update ready: \(target) · \(count) selected"
+            }
             return count > 0
                 ? "Release update ready: \(target) · \(count) subscriber\(count == 1 ? "" : "s")"
                 : "Release update ready: \(target)"

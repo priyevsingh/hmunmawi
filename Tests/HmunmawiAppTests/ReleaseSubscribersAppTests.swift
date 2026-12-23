@@ -282,6 +282,57 @@ import Testing
         #expect(ctx.model.jobErrors[staleJob.id]?.contains("Blocked:") == true)
     }
 
+    @Test func individualSubsetDraftsAndOverrideLintPreflight() async throws {
+        let prevSignOff = UserDefaults.standard.string(forKey: MailSender.signOffKey)
+        UserDefaults.standard.set("Sam, example.com", forKey: MailSender.signOffKey)
+        defer { UserDefaults.standard.set(prevSignOff, forKey: MailSender.signOffKey) }
+
+        let ctx = try await makeContext()
+        defer { try? FileManager.default.removeItem(at: ctx.dir) }
+
+        _ = ctx.subscribers.importCSV("Alex <alex@example.com>, Bob <bob@example.org>, Carol <carol@example.net>", defaultApps: ["ExampleApp"])
+
+        // 1. Non-overlapping individual drafts for the same app+version can coexist.
+        let dAlex = await ctx.subscribers.draftNotification(app: "ExampleApp", version: "2.1.0", whatsNew: "- Bug fixes.", model: ctx.model, targetEmails: ["alex@example.com"])
+        #expect(dAlex.ok)
+        let dBob = await ctx.subscribers.draftNotification(app: "ExampleApp", version: "2.1.0", whatsNew: "- Bug fixes.", model: ctx.model, targetEmails: ["bob@example.org"])
+        #expect(dBob.ok)
+        #expect(ctx.model.waiting.count == 2)
+
+        // Overlapping target draft is blocked.
+        let overlap = await ctx.subscribers.draftNotification(app: "ExampleApp", version: "2.1.0", whatsNew: "- Bug fixes.", model: ctx.model, targetEmails: ["alex@example.com", "carol@example.net"])
+        #expect(!overlap.ok)
+
+        // Title shows recipient name for single-user draft.
+        let alexAction = try #require(ctx.model.waiting.first { $0.job.id == dAlex.jobID })
+        #expect(alexAction.title.contains("Alex"))
+
+        // 2. Per-recipient override failing anti-spam lint blocks the job before sending and names the recipient.
+        await ctx.model.updateReleaseNotifyDraft(
+            alexAction.job,
+            subject: alexAction.job.payload[path: "subject"]?.string ?? "ExampleApp 2.1.0 is now available",
+            body: alexAction.job.payload[path: "body"]?.string ?? "",
+            targetEmails: ["alex@example.com"],
+            targetLabel: "Alex",
+            overrides: ["alex@example.com": .init(subject: "ACT NOW!", body: "Hi Alex,\n\n20% off Lifetime — BUY NOW!\n")],
+            recipientCount: 1
+        )
+        let res = await ctx.subscribers.sendBatchJob(alexAction.job, model: ctx.model)
+        #expect(!res.ok)
+        #expect(res.note.contains("Blocked for Alex"))
+
+        // 3. Explicit single-user resend works after already sent (whereas default refuses).
+        var updatedBook = ctx.subscribers.book
+        ReleaseSubscribersStore.recordSent(book: &updatedBook, app: "ExampleApp", version: "2.2.0", email: "carol@example.net", today: "2026-12-23")
+        ReleaseSubscribersStore.save(updatedBook, to: ctx.subscribers.url)
+        ctx.subscribers.reload()
+        let blockedResend = await ctx.subscribers.draftNotification(app: "ExampleApp", version: "2.2.0", whatsNew: "- Update.", model: ctx.model, targetEmails: ["carol@example.net"], allowResend: false)
+        #expect(!blockedResend.ok)
+        #expect(blockedResend.note.contains("already sent"))
+        let allowedResend = await ctx.subscribers.draftNotification(app: "ExampleApp", version: "2.2.0", whatsNew: "- Update.", model: ctx.model, targetEmails: ["carol@example.net"], allowResend: true)
+        #expect(allowedResend.ok)
+    }
+
     @Test func zohoBodyReadsTheCurrentAndOlderResponseShapes() {
         let current = #"[1, {"mdata":{"FROM":"a@b.c","CONTENT":"<div>unsubscribe</div>"}}]"#
         #expect(ZohoSafariReader.extractZohoBody(current) == "<div>unsubscribe</div>")

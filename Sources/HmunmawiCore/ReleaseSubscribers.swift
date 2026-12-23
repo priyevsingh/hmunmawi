@@ -180,16 +180,22 @@ public enum ReleaseSubscriberImport {
         let separator: Character
         let emailColumn: Int
         let nameColumn: Int?
+        let firstNameColumn: Int?
+        let lastNameColumn: Int?
         let appsColumn: Int?
     }
 
     private static let maxInvalidCount = 500
-    private static let headerEmailNames: Set<String> = ["email", "e-mail", "email address"]
+    private static let headerEmailNames: Set<String> = ["email", "e-mail", "email address", "e-mail address", "email id", "mail"]
+    private static let headerNameNames: Set<String> = ["name", "full name", "username", "user name", "display name", "customer name", "contact name"]
+    private static let headerFirstNameNames: Set<String> = ["first name", "firstname", "given name"]
+    private static let headerLastNameNames: Set<String> = ["last name", "lastname", "surname", "family name"]
 
-    /// Parses bare emails, `Name <email>` tokens, or CSV/TSV text (with optional header row).
+    /// Parses bare emails, `Name <email>`, `Name email`, space-separated lists, or CSV/TSV text (with or without headers).
     public static func parse(_ raw: String, defaultApps: [String] = ["all"]) -> Result {
         let normalizedDefaults = normalizeApps(defaultApps)
-        let lines = raw
+        let cleanedRaw = raw.hasPrefix("\u{FEFF}") ? String(raw.dropFirst()) : raw
+        let lines = cleanedRaw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .split(separator: "\n", omittingEmptySubsequences: false)
@@ -226,7 +232,11 @@ public enum ReleaseSubscriberImport {
                 let fields = splitDelimitedFields(line, delimiters: [header.separator])
                 guard header.emailColumn < fields.count else { continue }
                 let rawEmail = fields[header.emailColumn].trimmingCharacters(in: .whitespacesAndNewlines)
-                let colName = header.nameColumn.flatMap { $0 < fields.count ? fields[$0].trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty : nil }
+                let singleName = header.nameColumn.flatMap { $0 < fields.count ? fields[$0].trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty : nil }
+                let firstPart = header.firstNameColumn.flatMap { $0 < fields.count ? fields[$0].trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty : nil }
+                let lastPart = header.lastNameColumn.flatMap { $0 < fields.count ? fields[$0].trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty : nil }
+                let joinedParts = [firstPart, lastPart].compactMap { $0 }.joined(separator: " ").nilIfEmpty
+                let colName = singleName ?? joinedParts
                 let colApps = header.appsColumn.flatMap { $0 < fields.count ? parseAppsList(fields[$0], fallback: normalizedDefaults) : nil } ?? normalizedDefaults
 
                 if rawEmail.isEmpty {
@@ -243,6 +253,28 @@ public enum ReleaseSubscriberImport {
 
         for line in lines {
             let tokens = splitDelimitedFields(line, delimiters: [",", ";", "\t"])
+            // Headerless 2-column CSV row: `Name,email` or `email,Name` (one plain name without `@`, one valid email).
+            if tokens.count == 2 {
+                let first = tokens[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                let second = tokens[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !first.isEmpty, !second.isEmpty {
+                    let p0 = parseEmailToken(first)
+                    let p1 = parseEmailToken(second)
+                    if p0 == nil, let e1 = p1, e1.name == nil, !first.contains("@"), first.contains(where: \.isLetter) {
+                        let cleanName = stripQuotes(cleanTrailingNamePunctuation(first)).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                        if let cleanName {
+                            recordValid(email: e1.email, name: cleanName, apps: normalizedDefaults)
+                            continue
+                        }
+                    } else if p1 == nil, let e0 = p0, e0.name == nil, !second.contains("@"), second.contains(where: \.isLetter) {
+                        let cleanName = stripQuotes(cleanTrailingNamePunctuation(second)).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                        if let cleanName {
+                            recordValid(email: e0.email, name: cleanName, apps: normalizedDefaults)
+                            continue
+                        }
+                    }
+                }
+            }
             for token in tokens {
                 let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.isEmpty { continue }
@@ -250,6 +282,10 @@ public enum ReleaseSubscriberImport {
                 if stripped.isEmpty { continue }
                 if let parsed = parseEmailToken(trimmed) {
                     recordValid(email: parsed.email, name: parsed.name, apps: normalizedDefaults)
+                } else if let multi = parseMultipleInToken(trimmed) {
+                    for parsed in multi {
+                        recordValid(email: parsed.email, name: parsed.name, apps: normalizedDefaults)
+                    }
                 } else {
                     recordInvalid(trimmed)
                 }
@@ -262,14 +298,22 @@ public enum ReleaseSubscriberImport {
     private static func detectHeader(_ line: String) -> HeaderLayout? {
         for sep in [Character("\t"), Character(","), Character(";")] {
             let fields = splitDelimitedFields(line, delimiters: [sep])
-            let lowered = fields.map { stripQuotes($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            let lowered = fields.map {
+                stripQuotes($0)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: "_", with: " ")
+                    .lowercased()
+            }
             if fields.contains(where: { parseEmailToken($0) != nil }) {
                 continue
             }
             if let emailCol = lowered.firstIndex(where: { headerEmailNames.contains($0) }) {
-                let nameCol = lowered.firstIndex(where: { $0 == "name" || $0 == "full name" })
+                let nameCol = lowered.firstIndex(where: { headerNameNames.contains($0) })
+                let firstNameCol = lowered.firstIndex(where: { headerFirstNameNames.contains($0) })
+                let lastNameCol = lowered.firstIndex(where: { headerLastNameNames.contains($0) })
                 let appsCol = lowered.firstIndex(where: { $0 == "apps" || $0 == "app" })
-                return HeaderLayout(separator: sep, emailColumn: emailCol, nameColumn: nameCol, appsColumn: appsCol)
+                return HeaderLayout(separator: sep, emailColumn: emailCol, nameColumn: nameCol,
+                                    firstNameColumn: firstNameCol, lastNameColumn: lastNameCol, appsColumn: appsCol)
             }
         }
         return nil
@@ -278,23 +322,32 @@ public enum ReleaseSubscriberImport {
     private static func splitDelimitedFields(_ line: String, delimiters: Set<Character>) -> [String] {
         var out: [String] = []
         var current = ""
-        var inQuotes = false
+        var openQuote: Character?
         let chars = Array(line)
         var i = 0
         while i < chars.count {
             let c = chars[i]
-            if c == "\"" {
-                if inQuotes, i + 1 < chars.count, chars[i + 1] == "\"" {
-                    current.append("\"")
-                    i += 2
-                    continue
+            if let q = openQuote {
+                let isClosing = (q == "\"" && c == "\"") || (q == "\u{201C}" && c == "\u{201D}")
+                if isClosing {
+                    if q == "\"", i + 1 < chars.count, chars[i + 1] == "\"" {
+                        current.append("\"")
+                        i += 2
+                        continue
+                    }
+                    openQuote = nil
                 }
-                inQuotes.toggle()
                 current.append(c)
                 i += 1
                 continue
             }
-            if !inQuotes, delimiters.contains(c) {
+            if c == "\"" || c == "\u{201C}" {
+                openQuote = c
+                current.append(c)
+                i += 1
+                continue
+            }
+            if delimiters.contains(c) {
                 out.append(unquoteCSVCell(current))
                 current = ""
                 i += 1
@@ -326,35 +379,91 @@ public enum ReleaseSubscriberImport {
         }
 
         if let open = token.lastIndex(of: "<"), let close = token.lastIndex(of: ">"), open < close {
-            let trailing = token[token.index(after: close)...].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
-            guard trailing.isEmpty else { return nil }
-            let rawAddress = String(token[token.index(after: open)..<close])
-            let normalizedEmail = normalizeCandidateEmail(rawAddress)
-            guard isValidCandidateEmail(normalizedEmail) else { return nil }
-            let rawName = String(token[..<open])
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let cleanName = stripQuotes(rawName).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-            return (normalizedEmail, cleanName)
+            let rawName = String(token[..<open]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rawName.contains("@"), !rawName.contains("<"), !rawName.contains(">") {
+                let trailing = token[token.index(after: close)...].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
+                guard trailing.isEmpty else { return nil }
+                let rawAddress = String(token[token.index(after: open)..<close])
+                let normalizedEmail = normalizeCandidateEmail(rawAddress)
+                guard isValidCandidateEmail(normalizedEmail) else { return nil }
+                let cleanName = stripQuotes(cleanTrailingNamePunctuation(rawName)).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                return (normalizedEmail, cleanName)
+            }
         }
 
         let normalizedEmail = normalizeCandidateEmail(token)
-        guard isValidCandidateEmail(normalizedEmail) else { return nil }
-        return (normalizedEmail, nil)
+        if isValidCandidateEmail(normalizedEmail) {
+            return (normalizedEmail, nil)
+        }
+
+        // Also accept `"Name" email@example.com` or `Name email@example.com` without angle brackets.
+        let parts = token.split(whereSeparator: { $0.isWhitespace })
+        if parts.count >= 2, let last = parts.last {
+            let candidate = normalizeCandidateEmail(String(last))
+            if isValidCandidateEmail(candidate) {
+                let rawName = cleanTrailingNamePunctuation(
+                    token.dropLast(last.count).trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+                if !rawName.contains("@") {
+                    let cleanName = stripQuotes(rawName).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                    return (candidate, cleanName)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Splits a single comma/semicolon-free token containing multiple space-separated entries such as
+    /// `"Alice" alice@example.com "Bob" bob@example.com`, `Alice <a@b.com> Bob <c@d.com>`, or `a@b.com c@d.com`.
+    /// Returns nil unless there are at least 2 valid entries with no leftover junk.
+    private static func parseMultipleInToken(_ raw: String) -> [(email: String, name: String?)]? {
+        let words = raw.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard words.count >= 2 else { return nil }
+        var segments: [String] = []
+        var buffer: [String] = []
+        for word in words {
+            buffer.append(word)
+            let isBracketEnd = word.contains(">") && {
+                let joined = buffer.joined(separator: " ")
+                return parseEmailToken(joined) != nil
+            }()
+            let isBareEmailEnd = !word.contains(">") && isValidCandidateEmail(normalizeCandidateEmail(word))
+            if isBracketEnd || isBareEmailEnd {
+                segments.append(buffer.joined(separator: " "))
+                buffer.removeAll(keepingCapacity: true)
+            }
+        }
+        guard buffer.isEmpty, segments.count >= 2 else { return nil }
+        var parsed: [(email: String, name: String?)] = []
+        parsed.reserveCapacity(segments.count)
+        for seg in segments {
+            guard let entry = parseEmailToken(seg) else { return nil }
+            parsed.append(entry)
+        }
+        return parsed
+    }
+
+    private static func cleanTrailingNamePunctuation(_ raw: String) -> String {
+        let trail = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ":-–—·|"))
+        return raw.trimmingCharacters(in: trail)
     }
 
     private static func normalizeCandidateEmail(_ raw: String) -> String {
-        let wrappers = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'<>"))
-        return raw.trimmingCharacters(in: wrappers).lowercased()
+        let wrappers = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'\u{201C}\u{201D}\u{2018}\u{2019}<>"))
+        var s = raw.trimmingCharacters(in: wrappers).lowercased()
+        if s.hasPrefix("mailto:") { s = String(s.dropFirst("mailto:".count)) }
+        return s.trimmingCharacters(in: wrappers)
     }
 
     private static func stripOuterTokenWrappers(_ raw: String) -> String {
-        let wrappers = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'<>"))
+        let wrappers = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'\u{201C}\u{201D}\u{2018}\u{2019}<>"))
         return raw.trimmingCharacters(in: wrappers)
     }
 
     private static func stripQuotes(_ raw: String) -> String {
+        let pairs: [(Character, Character)] = [("\"", "\""), ("'", "'"), ("\u{201C}", "\u{201D}"), ("\u{2018}", "\u{2019}")]
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        while s.count >= 2, ((s.first == "\"" && s.last == "\"") || (s.first == "'" && s.last == "'")) {
+        while s.count >= 2, let f = s.first, let l = s.last, pairs.contains(where: { $0.0 == f && $0.1 == l }) {
             s = String(s.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return s
@@ -591,14 +700,94 @@ public enum ReleaseSubscribersStore {
     }
 
     /// Active subscribers subscribed to `app` who have not yet been sent `version`.
-    public static func eligibleRecipients(in book: ReleaseSubscribersBook, app: String, version: String) -> [ReleaseSubscriber] {
+    /// When `onlyEmails` is non-empty, restricts the list to those addresses (lowercased).
+    /// When `allowResend` is true (explicit single-user follow-up), includes already-sent addresses.
+    public static func eligibleRecipients(
+        in book: ReleaseSubscribersBook,
+        app: String,
+        version: String,
+        onlyEmails: [String]? = nil,
+        allowResend: Bool = false
+    ) -> [ReleaseSubscriber] {
         let key = deliveryKey(app: app, version: version)
         let alreadySent = Set((book.deliveries[key]?.sentEmails ?? []).map { $0.lowercased() })
-        return book.subscribers.filter { sub in
-            sub.isActive &&
-            sub.subscribed(toApp: app) &&
-            !alreadySent.contains(sub.email.lowercased())
+        let filterSet: Set<String>? = onlyEmails.flatMap { list in
+            let cleaned = list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
+            return cleaned.isEmpty ? nil : Set(cleaned)
         }
+        return book.subscribers.filter { sub in
+            let lower = sub.email.lowercased()
+            return sub.isActive &&
+                sub.subscribed(toApp: app) &&
+                (allowResend || !alreadySent.contains(lower)) &&
+                (filterSet == nil || filterSet!.contains(lower))
+        }
+    }
+
+    /// Returns the recorded send day when `email` already received `(app, version)`, else nil.
+    public static func sentDate(in book: ReleaseSubscribersBook, app: String, version: String, email: String) -> String? {
+        let key = deliveryKey(app: app, version: version)
+        guard let log = book.deliveries[key] else { return nil }
+        let lower = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard log.sentEmails.contains(where: { $0.lowercased() == lower }) else { return nil }
+        return log.lastSentAt ?? ""
+    }
+
+    /// Per-recipient draft override inside a `release.notify` job payload.
+    public struct RecipientOverride: Codable, Equatable, Sendable {
+        public var subject: String?
+        public var body: String?
+
+        public init(subject: String? = nil, body: String? = nil) {
+            self.subject = subject
+            self.body = body
+        }
+
+        public var isEmpty: Bool {
+            (subject?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) &&
+            (body?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+    }
+
+    public static let maxOverrideSubjectChars = 300
+    public static let maxOverrideBodyChars = 10_000
+
+    public static func decodeTargetEmails(from payload: JSONValue) -> [String]? {
+        guard let arr = payload[path: "target_emails"]?.array else { return nil }
+        let out = arr.compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+        return out.isEmpty ? nil : Array(Set(out)).sorted()
+    }
+
+    public static func decodeOverrides(from payload: JSONValue) -> [String: RecipientOverride] {
+        guard case .object(let map)? = payload[path: "recipient_overrides"] else { return [:] }
+        var out: [String: RecipientOverride] = [:]
+        for (rawEmail, val) in map {
+            let email = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !email.isEmpty else { continue }
+            let subj = val[path: "subject"]?.string.map { String($0.prefix(maxOverrideSubjectChars)) }?.nilIfEmpty
+            let body = val[path: "body"]?.string.map { String($0.prefix(maxOverrideBodyChars)) }?.nilIfEmpty
+            let ov = RecipientOverride(subject: subj, body: body)
+            if !ov.isEmpty { out[email] = ov }
+        }
+        return out
+    }
+
+    public static func encodeOverrides(_ overrides: [String: RecipientOverride]) -> JSONValue {
+        var obj: [String: JSONValue] = [:]
+        for (rawEmail, ov) in overrides {
+            let email = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !email.isEmpty, !ov.isEmpty else { continue }
+            var fields: [String: JSONValue] = [:]
+            if let s = ov.subject?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+                fields["subject"] = .string(String(s.prefix(maxOverrideSubjectChars)))
+            }
+            if let b = ov.body?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+                fields["body"] = .string(String(b.prefix(maxOverrideBodyChars)))
+            }
+            if !fields.isEmpty { obj[email] = .object(fields) }
+        }
+        return .object(obj)
     }
 
     /// Records a successful send for `(app, version, email)` and clears any prior failure for that address.

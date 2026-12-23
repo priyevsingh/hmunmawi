@@ -2,6 +2,20 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.16 (build 231), 23 Dec 2026
+
+**In plain English**
+
+- **Easier subscriber adding and CSV import.** Paste one or more names and emails in any common style (with or without `< >`, straight or smart quotes, commas, semicolons, spaces, or new lines), and import CSV exports with `First Name`/`Last Name` columns, UTF-8 BOMs, or no header row. Example placeholders now show `< >` accurately, and only invalid entries remain in the box for quick fixing.
+- **Send to one person, a subset, or everyone - with per-user notes.** Draft a release update for a single subscriber (including an explicit follow-up if they already received that version), a checked subset, or the full list. Inside **Log → Needs your OK**, toggle recipients and customize any person's subject/body on top of the shared release note before approving.
+
+**Fixed**
+
+- `ReleaseSubscribersSheet` renders both email placeholders with `Text(verbatim:)` / `prompt: Text(verbatim:)`, keeps only invalid tokens when an import has errors, adds row selection checkboxes and per-row **Draft note** (with explicit resend confirmation when already sent), and offers **Open in Log** after queuing a draft.
+- `ReleaseSubscriberImport.parse` accepts `"Name" email`, `Name email`, smart quote pairs, trailing `:` / `-` / `·` / `|` name punctuation, optional `mailto:` prefixes, multi-bracket and space-separated entries (only when every segment is valid), UTF-8 BOM CSVs, snake_case and `First Name` + `Last Name` headers, and headerless 2-column `Name,email` / `email,Name` rows (requiring at least one letter in the name).
+- `ReleaseSubscribersStore` and `ReleaseSubscribersApp` support optional `target_emails`, `recipient_overrides` (capped at 300/10,000 chars), and single-user `allow_resend` on `release.notify` jobs, reload the latest job payload from `Store` on send, run all-or-nothing pre-flight lint on every effective message, report accurate target-scoped `skipped` counts, and block overlapping waiting drafts while allowing non-overlapping personal drafts.
+- `ReleaseNotifyWaitingRow` adds a collapsible **Recipients** editor with `All` / `None`, checkboxes, **Send only**, inline **Customize** (pre-filled with personalized shared text, live lint, and per-recipient **Send test**), overlap warnings, and live `Send to 1` / `Send to N` / `Send batch (N)` labels.
+
 ## 1.9.15 (build 230), 23 Dec 2026
 
 **In plain English**

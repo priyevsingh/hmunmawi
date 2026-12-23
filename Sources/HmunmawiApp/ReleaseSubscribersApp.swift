@@ -234,7 +234,9 @@ final class ReleaseSubscribers {
         whatsNew: String? = nil,
         model: AppModel,
         customSubject: String? = nil,
-        customBody: String? = nil
+        customBody: String? = nil,
+        targetEmails: [String]? = nil,
+        allowResend: Bool = false
     ) async -> (ok: Bool, note: String, jobID: Int64?) {
         let appID = resolveAppID(app: app, model: model)
         let resolvedVersion: String?
@@ -252,17 +254,40 @@ final class ReleaseSubscribers {
 
         guard !MailSender.ownSignOff.isEmpty else { return (false, ReleaseNotifyTemplate.signOffMissing, nil) }
 
-        let recipients = ReleaseSubscribersStore.eligibleRecipients(in: book, app: app, version: ver)
+        let normalizedTargets: [String]? = targetEmails.flatMap { list in
+            let cleaned = Array(Set(list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })).sorted()
+            return cleaned.isEmpty ? nil : cleaned
+        }
+        let effectiveAllowResend = allowResend && normalizedTargets?.count == 1
+        let recipients = ReleaseSubscribersStore.eligibleRecipients(
+            in: book,
+            app: app,
+            version: ver,
+            onlyEmails: normalizedTargets,
+            allowResend: effectiveAllowResend
+        )
         if recipients.isEmpty {
+            if let targets = normalizedTargets, targets.count == 1 {
+                if let sentOn = ReleaseSubscribersStore.sentDate(in: book, app: app, version: ver, email: targets[0]) {
+                    let when = sentOn.isEmpty ? "earlier" : "on \(sentOn)"
+                    return (false, "\(targets[0]) was already sent \(app) \(ver) \(when).", nil)
+                }
+                return (false, "\(targets[0]) isn't an active subscriber for \(app).", nil)
+            }
             return (false, "No active unsent subscribers for \(app) \(ver).", nil)
         }
 
+        let targetSet = normalizedTargets.map(Set.init)
         if let existing = model.waiting.first(where: { action in
-            action.job.kind == "release.notify" &&
-            (action.job.payload[path: "app"]?.string ?? "").caseInsensitiveCompare(app) == .orderedSame &&
-            (action.job.payload[path: "version"]?.string ?? "") == ver
+            guard action.job.kind == "release.notify",
+                  (action.job.payload[path: "app"]?.string ?? "").caseInsensitiveCompare(app) == .orderedSame,
+                  (action.job.payload[path: "version"]?.string ?? "") == ver else { return false }
+            let existingTargets = ReleaseSubscribersStore.decodeTargetEmails(from: action.job.payload).map(Set.init)
+            if existingTargets == nil && targetSet == nil { return true }
+            if let existingTargets, let targetSet, !existingTargets.isDisjoint(with: targetSet) { return true }
+            return false
         }) {
-            return (false, "A notification draft for \(app) \(ver) is already waiting in Log → Needs your OK.", existing.id)
+            return (false, "A matching draft for \(app) \(ver) is already waiting in Log → Needs your OK.", existing.id)
         }
 
         let resolvedWhatsNew: String?
@@ -283,7 +308,7 @@ final class ReleaseSubscribers {
             version: ver,
             whatsNew: resolvedWhatsNew,
             appStoreURL: appStoreURL,
-            subscriberName: nil,
+            subscriberName: recipients.count == 1 ? recipients[0].name : nil,
             config: cfg,
             signOff: MailSender.ownSignOff
         )
@@ -301,7 +326,7 @@ final class ReleaseSubscribers {
                     version: ver,
                     whatsNew: resolvedWhatsNew,
                     appStoreURL: appStoreURL,
-                    subscriberName: nil,
+                    subscriberName: recipients.count == 1 ? recipients[0].name : nil,
                     config: nil,
                     signOff: MailSender.ownSignOff
                 )
@@ -327,6 +352,16 @@ final class ReleaseSubscribers {
             "body": .string(draft.body),
             "recipient_count": .number(Double(recipients.count)),
         ]
+        if let normalizedTargets {
+            payloadFields["target_emails"] = .array(normalizedTargets.map(JSONValue.string))
+            if recipients.count == 1 {
+                let label = recipients[0].name?.trimmedNilIfEmpty ?? recipients[0].email
+                payloadFields["target_label"] = .string(label)
+            }
+        }
+        if effectiveAllowResend {
+            payloadFields["allow_resend"] = .bool(true)
+        }
         if let resolvedWhatsNew {
             payloadFields["whats_new"] = .string(resolvedWhatsNew)
         }
@@ -343,7 +378,15 @@ final class ReleaseSubscribers {
         }
 
         await model.refresh()
-        return (true, "Queued \(app) \(ver) release update for \(recipients.count) subscriber(s) in Log → Needs your OK.", jobID)
+        let whoText: String
+        if let targets = normalizedTargets, recipients.count == 1 {
+            whoText = recipients[0].name?.trimmedNilIfEmpty ?? targets[0]
+        } else if normalizedTargets != nil {
+            whoText = "\(recipients.count) selected subscriber(s)"
+        } else {
+            whoText = "\(recipients.count) subscriber(s)"
+        }
+        return (true, "Queued \(app) \(ver) update for \(whoText) in Log → Needs your OK.", jobID)
     }
 
     func checkNewReleases(model: AppModel) async -> [(app: String, version: String, recipients: Int, jobID: Int64)] {
@@ -432,31 +475,66 @@ final class ReleaseSubscribers {
         model: AppModel,
         delayRangeMs: ClosedRange<UInt64> = 400...1200
     ) async -> (ok: Bool, note: String, sent: Int, skipped: Int, failed: Int) {
-        let app = job.payload[path: "app"]?.string?.trimmedNilIfEmpty ?? ""
-        let version = job.payload[path: "version"]?.string?.trimmedNilIfEmpty ?? ""
-        let subject = job.payload[path: "subject"]?.string?.trimmedNilIfEmpty ?? ""
-        let body = job.payload[path: "body"]?.string?.trimmedNilIfEmpty ?? ""
-        guard !app.isEmpty, !version.isEmpty, !subject.isEmpty, !body.isEmpty else {
+        // Reload from Store so edits saved immediately before approve are never dropped by a stale Job value.
+        let freshJob = (try? await model.liveStore?.job(job.id)) ?? job
+        let app = freshJob.payload[path: "app"]?.string?.trimmedNilIfEmpty ?? ""
+        let version = freshJob.payload[path: "version"]?.string?.trimmedNilIfEmpty ?? ""
+        let sharedSubject = freshJob.payload[path: "subject"]?.string?.trimmedNilIfEmpty ?? ""
+        let sharedBody = freshJob.payload[path: "body"]?.string?.trimmedNilIfEmpty ?? ""
+        guard !app.isEmpty, !version.isEmpty, !sharedSubject.isEmpty, !sharedBody.isEmpty else {
             return (false, "Release notification job is missing app, version, subject, or body.", 0, 0, 0)
         }
 
         guard !MailSender.ownSignOff.isEmpty else { return (false, ReleaseNotifyTemplate.signOffMissing, 0, 0, 0) }
 
+        let targetEmails = ReleaseSubscribersStore.decodeTargetEmails(from: freshJob.payload)
+        let overrides = ReleaseSubscribersStore.decodeOverrides(from: freshJob.payload)
+        let allowResend = freshJob.payload[path: "allow_resend"] == .bool(true) && targetEmails?.count == 1
+        var versions = currentVersionsMap(model: model)
+        versions[app] = version
+        versions[ComingSoon.shortName(app)] = version
         let wording = Wording.rules
-        if let problem = wording.problem(subject)
-            ?? wording.problem(body)
-            ?? ReleaseNotifySpamLint.problem(body, subject: subject, wording: wording) {
+
+        // Always lint the shared draft up front when no per-recipient override replaces it.
+        if overrides.isEmpty,
+           let problem = wording.problem(sharedSubject)
+            ?? wording.problem(sharedBody)
+            ?? ReleaseNotifySpamLint.problem(sharedBody, subject: sharedSubject, wording: wording, versions: versions) {
             return (false, "Blocked: \(problem)", 0, 0, 0)
         }
 
-        let recipients = ReleaseSubscribersStore.eligibleRecipients(in: book, app: app, version: version)
-        let skipped = max(0, subscribers(forApp: app).count - recipients.count)
+        let recipients = ReleaseSubscribersStore.eligibleRecipients(
+            in: book,
+            app: app,
+            version: version,
+            onlyEmails: targetEmails,
+            allowResend: allowResend
+        )
+        let intendedCount = targetEmails?.count ?? subscribers(forApp: app).filter(\.isActive).count
+        let skipped = max(0, intendedCount - recipients.count)
 
         if recipients.isEmpty {
             if skipped > 0 {
-                return (true, "All eligible subscribers for \(app) \(version) were already notified (\(skipped) skipped).", 0, skipped, 0)
+                return (true, "All selected subscribers for \(app) \(version) were already notified (\(skipped) skipped).", 0, skipped, 0)
             }
             return (false, "No active unsent subscribers for \(app) \(version).", 0, 0, 0)
+        }
+
+        // All-or-nothing pre-flight lint on every effective message before sending anything.
+        var prepared: [(sub: ReleaseSubscriber, subject: String, body: String)] = []
+        prepared.reserveCapacity(recipients.count)
+        for sub in recipients {
+            let ov = overrides[sub.email.lowercased()]
+            let effSubject = ov?.subject?.trimmedNilIfEmpty ?? sharedSubject
+            let effBody = ov?.body?.trimmedNilIfEmpty ?? sharedBody
+            let personalBody = ReleaseNotifyTemplate.personalizeBody(effBody, subscriberName: sub.name)
+            if let problem = wording.problem(effSubject)
+                ?? wording.problem(personalBody)
+                ?? ReleaseNotifySpamLint.problem(personalBody, subject: effSubject, wording: wording, versions: versions) {
+                let who = sub.name?.trimmedNilIfEmpty ?? sub.email
+                return (false, "Blocked for \(who): \(problem)", 0, skipped, 0)
+            }
+            prepared.append((sub, effSubject, personalBody))
         }
 
         if MailSender.modeDescription == "Mail app (mailto:)" {
@@ -469,21 +547,20 @@ final class ReleaseSubscribers {
         var lastError: String?
         let today = Date.now.localDay
 
-        for (index, sub) in recipients.enumerated() {
-            let personalBody = ReleaseNotifyTemplate.personalizeBody(body, subscriberName: sub.name)
-            let res = await MailSender.send(to: sub.email, subject: subject, body: personalBody)
+        for (index, item) in prepared.enumerated() {
+            let res = await MailSender.send(to: item.sub.email, subject: item.subject, body: item.body)
             lastVia = res.via
             if res.ok {
                 sent += 1
-                ReleaseSubscribersStore.recordSent(book: &book, app: app, version: version, email: sub.email, today: today)
+                ReleaseSubscribersStore.recordSent(book: &book, app: app, version: version, email: item.sub.email, today: today)
                 persist()
             } else {
                 failed += 1
                 lastError = res.note
-                ReleaseSubscribersStore.recordFailure(book: &book, app: app, version: version, email: sub.email, error: res.note)
+                ReleaseSubscribersStore.recordFailure(book: &book, app: app, version: version, email: item.sub.email, error: res.note)
                 persist()
             }
-            let remaining = recipients.count - index - 1
+            let remaining = prepared.count - index - 1
             if remaining > 0, delayRangeMs.upperBound > 0 {
                 let ms = UInt64.random(in: delayRangeMs)
                 if ms > 0 {

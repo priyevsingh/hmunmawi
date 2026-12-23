@@ -1101,25 +1101,111 @@ private struct OutreachWaitingRow: View {
     }
 }
 
-/// Editable outbound release notification batch in Log → Waiting with spam/wording lint, test send, and MailCheck DNS status.
+/// Editable outbound release notification job in Log → Waiting (all, subset, or single recipient) with
+/// per-recipient overrides, live spam/wording lint, test sends, and MailCheck DNS status.
 private struct ReleaseNotifyWaitingRow: View {
     let action: WaitingAction
     let model: AppModel
+    @State private var subscribers = ReleaseSubscribers.shared
     @State private var editing = false
     @State private var subject = ""
     @State private var bodyText = ""
     @State private var savedSubject = ""
     @State private var savedBody = ""
+    @State private var selectedEmails: Set<String> = []
+    @State private var useExplicitSelection = false
+    @State private var savedTargetEmails: [String]? = nil
+    @State private var overrides: [String: ReleaseSubscribersStore.RecipientOverride] = [:]
+    @State private var savedOverrides: [String: ReleaseSubscribersStore.RecipientOverride] = [:]
+    @State private var showRecipients = false
+    @State private var editingRecipient: String? = nil
+    @State private var overrideSubject = ""
+    @State private var overrideBody = ""
     @State private var savingDraft = false
     @State private var mailCheck: Outreach.MailCheck?
     @State private var sendingTest = false
+    @State private var sendingRecipientTest: String? = nil
     @State private var testNote: String?
 
-    private var recipientCount: Int {
-        Int(safe: action.job.payload[path: "recipient_count"]?.number ?? 0)
+    private var appName: String {
+        action.job.payload[path: "app"]?.string?.trimmedNilIfEmpty ?? ""
     }
 
-    private var hasUnsavedChanges: Bool { subject != savedSubject || bodyText != savedBody }
+    private var appVersion: String {
+        action.job.payload[path: "version"]?.string?.trimmedNilIfEmpty ?? ""
+    }
+
+    private var allowResend: Bool {
+        action.job.payload[path: "allow_resend"] == .bool(true) && (savedTargetEmails?.count == 1 || (useExplicitSelection && selectedEmails.count == 1))
+    }
+
+    private var allAppActiveSubscribers: [ReleaseSubscriber] {
+        subscribers.subscribers(forApp: appName).filter(\.isActive)
+    }
+
+    private var eligiblePool: [ReleaseSubscriber] {
+        ReleaseSubscribersStore.eligibleRecipients(
+            in: subscribers.book,
+            app: appName,
+            version: appVersion,
+            allowResend: allowResend
+        )
+    }
+
+    private var effectiveSelectedEmails: [String] {
+        if useExplicitSelection {
+            return selectedEmails.sorted()
+        }
+        return eligiblePool.map { $0.email.lowercased() }.sorted()
+    }
+
+    private var effectiveCount: Int {
+        if useExplicitSelection { return selectedEmails.count }
+        let eligibleCount = eligiblePool.count
+        return eligibleCount > 0 ? eligibleCount : Int(safe: action.job.payload[path: "recipient_count"]?.number ?? 0)
+    }
+
+    private var sendButtonTitle: String {
+        let count = effectiveCount
+        if useExplicitSelection || savedTargetEmails != nil {
+            return count == 1 ? "Send to 1" : "Send to \(count)"
+        }
+        return count > 0 ? "Send batch (\(count))" : "Send batch"
+    }
+
+    private var currentVersions: [String: String] {
+        var versions: [String: String] = [:]
+        for snap in model.snapshots("app.snapshot") {
+            if let a = snap.app, let v = snap.payload[path: "version"]?.string?.trimmedNilIfEmpty {
+                versions[a] = v
+            }
+        }
+        if !appName.isEmpty, !appVersion.isEmpty {
+            versions[appName] = appVersion
+            versions[ComingSoon.shortName(appName)] = appVersion
+        }
+        return versions
+    }
+
+    private var targetSelectionChanged: Bool {
+        let current: [String]? = useExplicitSelection ? selectedEmails.sorted() : nil
+        return current != savedTargetEmails
+    }
+
+    private var overrideEditorDirty: Bool {
+        guard let email = editingRecipient else { return false }
+        let existing = overrides[email]
+        let baseS = existing?.subject ?? subject
+        let baseB = existing?.body ?? {
+            let sub = allAppActiveSubscribers.first { $0.email.lowercased() == email }
+            return ReleaseNotifyTemplate.personalizeBody(bodyText, subscriberName: sub?.name)
+        }()
+        return overrideSubject != baseS || overrideBody != baseB
+    }
+
+    private var hasUnsavedChanges: Bool {
+        subject != savedSubject || bodyText != savedBody || targetSelectionChanged || overrides != savedOverrides || overrideEditorDirty
+    }
 
     private var selfTestAddress: String? {
         let candidates = [
@@ -1133,15 +1219,33 @@ private struct ReleaseNotifyWaitingRow: View {
         return nil
     }
 
+    private func otherWaitingDraftEmails() -> Set<String> {
+        var out = Set<String>()
+        for other in model.waiting where other.job.id != action.job.id && other.job.kind == "release.notify" {
+            guard (other.job.payload[path: "app"]?.string ?? "").caseInsensitiveCompare(appName) == .orderedSame,
+                  (other.job.payload[path: "version"]?.string ?? "") == appVersion else { continue }
+            if let targets = ReleaseSubscribersStore.decodeTargetEmails(from: other.job.payload) {
+                out.formUnion(targets)
+            }
+        }
+        return out
+    }
+
     var body: some View {
         let isSendingBatch = model.isWaitingApproving(action.job.id)
         let isSkipping = model.isWaitingSkipping(action.job.id)
         let isBusy = isSendingBatch || isSkipping || savingDraft
+        let customCount = effectiveSelectedEmails.filter { overrides[$0] != nil }.count
+        let subtitleParts = [
+            "\(effectiveCount) recipient\(effectiveCount == 1 ? "" : "s")",
+            customCount > 0 ? "\(customCount) custom" : nil,
+            "via \(MailSender.modeDescription)"
+        ].compactMap { $0 }
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(action.title).font(.body.weight(.medium))
-                    Text("\(recipientCount) recipient\(recipientCount == 1 ? "" : "s") · via \(MailSender.modeDescription)")
+                    Text(subtitleParts.joined(separator: " · "))
                         .font(.callout).foregroundStyle(.secondary)
                     if !editing {
                         if !subject.isEmpty {
@@ -1174,9 +1278,9 @@ private struct ReleaseNotifyWaitingRow: View {
                 Spacer()
                 Button(editing ? "Hide" : "Edit") { editing.toggle() }.buttonStyle(.pill).disabled(isBusy)
                 Button {
-                    Task { await sendTest() }
+                    Task { await sendTest(subject: subject, body: bodyText, recipientName: nil, tag: nil) }
                 } label: {
-                    WaitingBusyLabel(title: "Send test", busyTitle: "Sending…", busy: sendingTest)
+                    WaitingBusyLabel(title: "Send test", busyTitle: "Sending…", busy: sendingTest && sendingRecipientTest == nil)
                 }
                 .buttonStyle(.pill)
                 .disabled(isBusy || sendingTest || selfTestAddress == nil)
@@ -1186,18 +1290,17 @@ private struct ReleaseNotifyWaitingRow: View {
                 }.buttonStyle(.pill).disabled(isBusy)
                 Button {
                     Task {
-                        if editing && hasUnsavedChanges {
+                        if hasUnsavedChanges {
                             savingDraft = true
-                            await model.updateReleaseNotifyDraft(action.job, subject: subject, body: bodyText)
-                            savedSubject = subject
-                            savedBody = bodyText
+                            commitEditingOverrideIfOpen()
+                            await persistDraft()
                             savingDraft = false
                         }
                         await model.approve(action.job)
                     }
                 } label: {
-                    WaitingBusyLabel(title: "Send batch", busyTitle: "Sending…", busy: isSendingBatch)
-                }.buttonStyle(.pillProminent).disabled(isBusy)
+                    WaitingBusyLabel(title: sendButtonTitle, busyTitle: "Sending…", busy: isSendingBatch)
+                }.buttonStyle(.pillProminent).disabled(isBusy || effectiveCount == 0)
             }
             if let testNote {
                 Text(testNote)
@@ -1210,21 +1313,27 @@ private struct ReleaseNotifyWaitingRow: View {
                 TextEditor(text: $bodyText).font(.callout).frame(minHeight: 110, maxHeight: 200)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                     .disabled(isBusy)
-                if let lintProblem = ReleaseNotifySpamLint.problem(bodyText, subject: subject, wording: Wording.rules) {
+                if let lintProblem = ReleaseNotifySpamLint.problem(bodyText, subject: subject, wording: Wording.rules, versions: currentVersions) {
                     Label(lintProblem, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(Brand.caution)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                DisclosureGroup("Recipients (\(effectiveCount) selected\(customCount > 0 ? " · \(customCount) custom" : ""))", isExpanded: $showRecipients) {
+                    recipientsEditor(isBusy: isBusy)
+                        .padding(.top, 6)
+                }
+                .font(.callout.weight(.medium))
+
                 HStack {
                     Spacer()
                     Button {
                         Task {
                             savingDraft = true
                             defer { savingDraft = false }
-                            await model.updateReleaseNotifyDraft(action.job, subject: subject, body: bodyText)
-                            savedSubject = subject
-                            savedBody = bodyText
+                            commitEditingOverrideIfOpen()
+                            await persistDraft()
                         }
                     } label: {
                         WaitingBusyLabel(title: "Save draft", busyTitle: "Saving…", busy: savingDraft)
@@ -1234,18 +1343,9 @@ private struct ReleaseNotifyWaitingRow: View {
                 }
             }
         }
-        .onAppear {
-            let s = action.job.payload[path: "subject"]?.string ?? ""
-            let b = action.job.payload[path: "body"]?.string ?? ""
-            subject = s; bodyText = b
-            savedSubject = s; savedBody = b
-        }
+        .onAppear { loadFromPayload(action.job.payload, force: true) }
         .onChange(of: action.job.payload) { _, newPayload in
-            let s = newPayload[path: "subject"]?.string ?? ""
-            let b = newPayload[path: "body"]?.string ?? ""
-            let wasDirty = hasUnsavedChanges
-            savedSubject = s; savedBody = b
-            if !wasDirty { subject = s; bodyText = b }
+            loadFromPayload(newPayload, force: false)
         }
         .task {
             let own = UserDefaults.standard.string(forKey: Outreach.ownKey) ?? ""
@@ -1256,19 +1356,247 @@ private struct ReleaseNotifyWaitingRow: View {
         }
     }
 
-    private func sendTest() async {
+    @ViewBuilder
+    private func recipientsEditor(isBusy: Bool) -> some View {
+        let pool = allAppActiveSubscribers
+        let overlap = otherWaitingDraftEmails()
+        let poolEmails = Set(eligiblePool.map { $0.email.lowercased() })
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button("All") {
+                    useExplicitSelection = false
+                    selectedEmails = poolEmails
+                }
+                .buttonStyle(.pill)
+                .disabled(isBusy || eligiblePool.isEmpty)
+                Button("None") {
+                    useExplicitSelection = true
+                    selectedEmails.removeAll()
+                }
+                .buttonStyle(.pill)
+                .disabled(isBusy)
+                Spacer()
+                Text("Customize any person's note without affecting others.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if pool.isEmpty {
+                Text("No active subscribers for \(appName).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(pool) { sub in
+                    let email = sub.email.lowercased()
+                    let alreadySentOn = ReleaseSubscribersStore.sentDate(in: subscribers.book, app: appName, version: appVersion, email: email)
+                    let isBlockedAlreadySent = alreadySentOn != nil && !allowResend
+                    let isIncluded = !isBlockedAlreadySent && (useExplicitSelection ? selectedEmails.contains(email) : poolEmails.contains(email))
+                    let hasOverride = overrides[email] != nil
+                    let isExpanded = editingRecipient == email
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Button {
+                                guard !isBlockedAlreadySent else { return }
+                                if !useExplicitSelection {
+                                    useExplicitSelection = true
+                                    selectedEmails = poolEmails
+                                }
+                                if selectedEmails.contains(email) { selectedEmails.remove(email) }
+                                else { selectedEmails.insert(email) }
+                            } label: {
+                                Image(systemName: isIncluded ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(isIncluded ? Brand.Category.users : .secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy || isBlockedAlreadySent)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 6) {
+                                    Text(sub.name?.trimmedNilIfEmpty ?? sub.email)
+                                        .font(.callout.weight(.medium))
+                                    if sub.name?.trimmedNilIfEmpty != nil {
+                                        Text(sub.email)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if isBlockedAlreadySent {
+                                        Text("Already sent")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(Color.secondary.opacity(0.16), in: Capsule())
+                                            .foregroundStyle(.secondary)
+                                    } else if hasOverride {
+                                        Text("Custom")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(Brand.Category.web.opacity(0.16), in: Capsule())
+                                            .foregroundStyle(Brand.Category.web)
+                                    } else {
+                                        Text("Default")
+                                            .font(.caption2)
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                if overlap.contains(email) {
+                                    Text("Also in another waiting draft for \(appName) \(appVersion)")
+                                        .font(.caption2)
+                                        .foregroundStyle(Brand.caution)
+                                }
+                            }
+                            Spacer()
+                            if !isBlockedAlreadySent {
+                                Button("Send only") {
+                                    useExplicitSelection = true
+                                    selectedEmails = [email]
+                                }
+                                .buttonStyle(.pill)
+                                .disabled(isBusy || (useExplicitSelection && selectedEmails == [email]))
+                                Button(isExpanded ? "Done" : "Customize") {
+                                    if isExpanded {
+                                        commitEditingOverrideIfOpen()
+                                        editingRecipient = nil
+                                    } else {
+                                        commitEditingOverrideIfOpen()
+                                        let existing = overrides[email]
+                                        overrideSubject = existing?.subject ?? subject
+                                        overrideBody = existing?.body ?? ReleaseNotifyTemplate.personalizeBody(bodyText, subscriberName: sub.name)
+                                        editingRecipient = email
+                                    }
+                                }
+                                .buttonStyle(.pill)
+                                .disabled(isBusy)
+                            }
+                        }
+
+                        if isExpanded {
+                            VStack(alignment: .leading, spacing: 6) {
+                                TextField("Subject for \(sub.name?.trimmedNilIfEmpty ?? sub.email)", text: $overrideSubject)
+                                    .textFieldStyle(.roundedBorder)
+                                    .disabled(isBusy)
+                                TextEditor(text: $overrideBody)
+                                    .font(.callout)
+                                    .frame(minHeight: 90, maxHeight: 170)
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                                    .disabled(isBusy)
+                                let personalizedPreview = ReleaseNotifyTemplate.personalizeBody(overrideBody, subscriberName: sub.name)
+                                if let ovLint = ReleaseNotifySpamLint.problem(personalizedPreview, subject: overrideSubject, wording: Wording.rules, versions: currentVersions) {
+                                    Label(ovLint, systemImage: "exclamationmark.triangle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(Brand.caution)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                HStack(spacing: 8) {
+                                    Button("Reset to shared") {
+                                        overrides[email] = nil
+                                        editingRecipient = nil
+                                    }
+                                    .buttonStyle(.pill)
+                                    .disabled(isBusy)
+                                    Button {
+                                        Task { await sendTest(subject: overrideSubject, body: overrideBody, recipientName: sub.name, tag: email) }
+                                    } label: {
+                                        WaitingBusyLabel(title: "Send test", busyTitle: "Sending…", busy: sendingTest && sendingRecipientTest == email)
+                                    }
+                                    .buttonStyle(.pill)
+                                    .disabled(isBusy || sendingTest || selfTestAddress == nil)
+                                    Spacer()
+                                    Button("Save note") {
+                                        commitEditingOverrideIfOpen()
+                                        editingRecipient = nil
+                                    }
+                                    .buttonStyle(.pillProminent)
+                                    .disabled(isBusy)
+                                }
+                            }
+                            .padding(8)
+                            .background(Brand.Category.web.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    Divider()
+                }
+            }
+        }
+    }
+
+    private func commitEditingOverrideIfOpen() {
+        guard let email = editingRecipient else { return }
+        let sTrim = overrideSubject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bTrim = overrideBody.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sub = allAppActiveSubscribers.first { $0.email.lowercased() == email }
+        let sharedPersonal = ReleaseNotifyTemplate.personalizeBody(bodyText, subscriberName: sub?.name).trimmingCharacters(in: .whitespacesAndNewlines)
+        let sharedSubj = subject.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sameAsShared = (sTrim == sharedSubj && bTrim == sharedPersonal)
+        if sameAsShared || (sTrim.isEmpty && bTrim.isEmpty) {
+            overrides[email] = nil
+        } else {
+            overrides[email] = ReleaseSubscribersStore.RecipientOverride(
+                subject: sTrim == sharedSubj ? nil : sTrim.trimmedNilIfEmpty,
+                body: bTrim == sharedPersonal ? nil : bTrim.trimmedNilIfEmpty
+            )
+        }
+    }
+
+    private func loadFromPayload(_ payload: JSONValue, force: Bool) {
+        let s = payload[path: "subject"]?.string ?? ""
+        let b = payload[path: "body"]?.string ?? ""
+        let targets = ReleaseSubscribersStore.decodeTargetEmails(from: payload)
+        let ov = ReleaseSubscribersStore.decodeOverrides(from: payload)
+        let wasDirty = !force && hasUnsavedChanges
+        savedSubject = s; savedBody = b
+        savedTargetEmails = targets
+        savedOverrides = ov
+        if !wasDirty {
+            subject = s; bodyText = b
+            overrides = ov
+            if let targets {
+                useExplicitSelection = true
+                selectedEmails = Set(targets)
+            } else {
+                useExplicitSelection = false
+                selectedEmails = Set(eligiblePool.map { $0.email.lowercased() })
+            }
+        }
+    }
+
+    private func persistDraft() async {
+        let targetsToSave: [String] = useExplicitSelection ? selectedEmails.sorted() : []
+        let singleLabel: String? = targetsToSave.count == 1
+            ? (allAppActiveSubscribers.first { $0.email.lowercased() == targetsToSave[0] }?.name?.trimmedNilIfEmpty ?? targetsToSave[0])
+            : nil
+        let count = useExplicitSelection ? targetsToSave.count : eligiblePool.count
+        await model.updateReleaseNotifyDraft(
+            action.job,
+            subject: subject,
+            body: bodyText,
+            targetEmails: targetsToSave,
+            targetLabel: singleLabel,
+            overrides: overrides,
+            recipientCount: count
+        )
+        savedSubject = subject
+        savedBody = bodyText
+        savedTargetEmails = targetsToSave.isEmpty ? nil : targetsToSave
+        savedOverrides = overrides
+    }
+
+    private func sendTest(subject rawSubject: String, body rawBody: String, recipientName: String?, tag: String?) async {
         guard let to = selfTestAddress else {
             testNote = "Set your sending email in Outreach → Setup first."
             return
         }
-        let testSubject = subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let testSubject = rawSubject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? (action.job.payload[path: "subject"]?.string ?? "Release update test")
-            : subject
-        let testBody = bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            : rawSubject
+        let testBody = rawBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? (action.job.payload[path: "body"]?.string ?? "")
-            : bodyText
-        sendingTest = true; defer { sendingTest = false }
-        let personalBody = ReleaseNotifyTemplate.personalizeBody(testBody, subscriberName: nil)
+            : rawBody
+        sendingTest = true
+        sendingRecipientTest = tag
+        defer { sendingTest = false; sendingRecipientTest = nil }
+        let personalBody = ReleaseNotifyTemplate.personalizeBody(testBody, subscriberName: recipientName)
         let res = await MailSender.send(
             to: to,
             subject: "[Test] \(testSubject)",

@@ -46,6 +46,123 @@ import Testing
         #expect(csvParsed.invalid == ["bad-row"])
     }
 
+    @Test func parsesSingleAndMultipleNamesAndEmailsWithOrWithoutBrackets() {
+        let raw = """
+        "Alex Rivera" alex@example.com
+        \u{201C}Smart Quote\u{201D} smart@example.com
+        Bob Lee: bob@example.org
+        first@example.com second@example.com
+        "Multi One" one@example.com "Multi Two" two@example.com
+        "Comma, Name" comma@example.net, Plain Name plain@example.net; Bracket <br@example.net>
+        Trailing Junk trailing@example.com leftover
+        "Dana" <dana@example.net>
+        mailto:mail@example.org
+        """
+        let parsed = ReleaseSubscriberImport.parse(raw, defaultApps: ["Pulse Diary"])
+        #expect(parsed.entries.map(\.email) == [
+            "alex@example.com",
+            "smart@example.com",
+            "bob@example.org",
+            "first@example.com",
+            "second@example.com",
+            "one@example.com",
+            "two@example.com",
+            "comma@example.net",
+            "plain@example.net",
+            "br@example.net",
+            "dana@example.net",
+            "mail@example.org",
+        ])
+        #expect(parsed.entries.map(\.name) == [
+            "Alex Rivera",
+            "Smart Quote",
+            "Bob Lee",
+            nil,
+            nil,
+            "Multi One",
+            "Multi Two",
+            "Comma, Name",
+            "Plain Name",
+            "Bracket",
+            "Dana",
+            nil,
+        ])
+        #expect(parsed.invalid == ["Trailing Junk trailing@example.com leftover"])
+
+        // Mixed space-separated bracketed pairs on one line
+        let bracketPairs = ReleaseSubscriberImport.parse("Alice <a@example.com> Bob Lee <b@example.org>", defaultApps: ["Pulse Diary"])
+        #expect(bracketPairs.entries.map(\.email) == ["a@example.com", "b@example.org"])
+        #expect(bracketPairs.entries.map(\.name) == ["Alice", "Bob Lee"])
+        #expect(bracketPairs.invalid.isEmpty)
+
+        // Headerless 2-column CSV (Name,email and email,Name) and UTF-8 BOM with common headers
+        let headerlessCSV = """
+        Alice Smith,alice@example.com
+        bob@example.org,Bob Jones
+        """
+        let headerlessParsed = ReleaseSubscriberImport.parse(headerlessCSV, defaultApps: ["Pulse Diary"])
+        #expect(headerlessParsed.entries.map(\.email) == ["alice@example.com", "bob@example.org"])
+        #expect(headerlessParsed.entries.map(\.name) == ["Alice Smith", "Bob Jones"])
+        #expect(headerlessParsed.invalid.isEmpty)
+
+        let bomCSV = "\u{FEFF}Username,Email ID\nCarol Lee,carol@example.net\n"
+        let bomParsed = ReleaseSubscriberImport.parse(bomCSV, defaultApps: ["Pulse Diary"])
+        #expect(bomParsed.entries.map(\.email) == ["carol@example.net"])
+        #expect(bomParsed.entries.map(\.name) == ["Carol Lee"])
+        #expect(bomParsed.invalid.isEmpty)
+
+        // First + last name joining (snake_case headers), Cyrillic names, and numeric headerless rejection
+        let splitNameCSV = "first_name,last_name,email_address\nAlex,Rivera,alex@example.com\nИван,Тестов,ivan@example.org\n"
+        let splitParsed = ReleaseSubscriberImport.parse(splitNameCSV, defaultApps: ["Pulse Diary"])
+        #expect(splitParsed.entries.map(\.email) == ["alex@example.com", "ivan@example.org"])
+        #expect(splitParsed.entries.map(\.name) == ["Alex Rivera", "Иван Тестов"])
+        #expect(splitParsed.invalid.isEmpty)
+
+        let numericRow = ReleaseSubscriberImport.parse("123,num@example.com", defaultApps: ["Pulse Diary"])
+        #expect(numericRow.entries.map(\.email) == ["num@example.com"])
+        #expect(numericRow.entries.map(\.name) == [nil])
+        #expect(numericRow.invalid == ["123"])
+    }
+
+    @Test func targetedRecipientsAllowResendAndOverrideCodec() {
+        var book = ReleaseSubscribersBook(subscribers: [
+            ReleaseSubscriber(email: "alex@example.com", name: "Alex", apps: ["Pulse Diary"], addedAt: "2026-12-01"),
+            ReleaseSubscriber(email: "bob@example.org", name: "Bob", apps: ["Pulse Diary"], addedAt: "2026-12-01"),
+            ReleaseSubscriber(email: "carol@example.net", name: "Carol", apps: ["Pulse Diary"], addedAt: "2026-12-01"),
+        ])
+        ReleaseSubscribersStore.recordSent(book: &book, app: "Pulse Diary", version: "2.0", email: "alex@example.com", today: "2026-12-23")
+
+        // Default excludes already-sent Alex.
+        #expect(ReleaseSubscribersStore.eligibleRecipients(in: book, app: "Pulse Diary", version: "2.0").map(\.email) == [
+            "bob@example.org", "carol@example.net"
+        ])
+        // Explicit subset excludes already-sent Alex unless allowResend is true.
+        #expect(ReleaseSubscribersStore.eligibleRecipients(in: book, app: "Pulse Diary", version: "2.0", onlyEmails: ["alex@example.com", "bob@example.org"]).map(\.email) == [
+            "bob@example.org"
+        ])
+        #expect(ReleaseSubscribersStore.eligibleRecipients(in: book, app: "Pulse Diary", version: "2.0", onlyEmails: ["alex@example.com"], allowResend: true).map(\.email) == [
+            "alex@example.com"
+        ])
+        #expect(ReleaseSubscribersStore.sentDate(in: book, app: "Pulse Diary", version: "2.0", email: "alex@example.com") == "2026-12-23")
+        #expect(ReleaseSubscribersStore.sentDate(in: book, app: "Pulse Diary", version: "2.0", email: "bob@example.org") == nil)
+
+        // Override encoding drops empty entries, lowercases keys, and caps lengths.
+        let longBody = String(repeating: "a", count: ReleaseSubscribersStore.maxOverrideBodyChars + 250)
+        let encoded = ReleaseSubscribersStore.encodeOverrides([
+            "Alex@Example.com": .init(subject: "For Alex", body: longBody),
+            "empty@example.com": .init(subject: "   ", body: ""),
+        ])
+        let decoded = ReleaseSubscribersStore.decodeOverrides(from: .object(["recipient_overrides": encoded]))
+        #expect(decoded.keys.sorted() == ["alex@example.com"])
+        #expect(decoded["alex@example.com"]?.subject == "For Alex")
+        #expect(decoded["alex@example.com"]?.body?.count == ReleaseSubscribersStore.maxOverrideBodyChars)
+
+        let targets = ReleaseSubscribersStore.decodeTargetEmails(from: .object([
+            "target_emails": .array([.string("BOB@example.org"), .string("alex@example.com"), .string("alex@example.com")])
+        ]))
+        #expect(targets == ["alex@example.com", "bob@example.org"])
+    }
+
     @Test func storeUpsertMergeUnsubscribePreserveRemoveReactivateAndRoundTrip() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "hm-sub-core-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
