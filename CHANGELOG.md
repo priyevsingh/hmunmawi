@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.17 (build 232), 23 Dec 2026
+
+**In plain English**
+
+- **Clearer Custom Product Page notes.** When live Custom Product Pages show 0 reported visits while your Default App Store page already has traffic, Hmunmawi now confirms analytics tracking is active and explains Apple's ~5 opt-in visitors per day privacy threshold instead of telling you to wait 1-3 days after approval.
+
+**Fixed**
+
+- Added `CppCardFormatting.emptyBannerText(window:latestDate:defaultViews:)` and used it in `PageTestsPart.statusBanner` so empty-row guidance matches the selected window (`7d` / `30d`) and whether the Default App Store page already has recorded views.
+
 ## 1.9.16 (build 231), 23 Dec 2026
 
 **In plain English**
