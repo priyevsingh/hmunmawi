@@ -236,6 +236,15 @@ enum CppCardFormatting {
         guard let cvr, cvr.isFinite, cvr > 0, maxCVR > 0 else { return 0 }
         return min(1, max(0.08, cvr / maxCVR))
     }
+
+    /// Honest empty-state explanation for Custom Product Pages when all listed `?ppid=` rows show 0 visits.
+    static func emptyBannerText(window: Window, latestDate: String?, defaultViews: Int) -> String {
+        let asOf = latestDate.map { " (as of \($0))" } ?? ""
+        if defaultViews > 0 {
+            return "No opt-in visits reported on individual custom pages in the \(window.label.lowercased())\(asOf). Your Default page recorded \(defaultViews.formatted()) views, so tracking is active - Apple hides days under ~5 opt-in visitors per page."
+        }
+        return "0 opt-in visits reported in the \(window.label.lowercased())\(asOf). Apple hides days under ~5 opt-in visitors, and newly approved pages can take 1-3 days to appear."
+    }
 }
 
 /// Product page tests (A/B / PPO) and Custom Product Pages (CPP) with opt-in analytics, read from App Store Connect.
@@ -283,7 +292,7 @@ struct PageTestsPart: View {
 
                     if !rows.isEmpty {
                         statusBanner(appID: appID, state: state, syncedDays: syncedDays, pendingDays: pendingDays,
-                                     latestDate: latestDate, blockedHost: blockedHost, rows: rows)
+                                     latestDate: latestDate, blockedHost: blockedHost, rows: rows, defaultViews: defMetrics.views)
 
                         if state == "ready" && defMetrics.views > 0 {
                             HStack(spacing: 6) {
@@ -379,7 +388,8 @@ struct PageTestsPart: View {
 
     @ViewBuilder
     private func statusBanner(appID: String, state: String, syncedDays: Int, pendingDays: Int,
-                              latestDate: String?, blockedHost: String?, rows: [CppCardFormatting.PageRow]) -> some View {
+                              latestDate: String?, blockedHost: String?, rows: [CppCardFormatting.PageRow],
+                              defaultViews: Int) -> some View {
         switch state {
         case "not_enabled", "stopped_inactivity":
             VStack(alignment: .leading, spacing: 6) {
@@ -411,7 +421,7 @@ struct PageTestsPart: View {
                 Text("Loading older history (\(syncedDays) days loaded, \(pendingDays) left)...")
                     .font(.caption).foregroundStyle(.secondary)
             } else if allZero {
-                Text("0 opt-in visits recorded yet\(latestDate.map { " (as of \($0))" } ?? ""). Wait 1-3 days after approval or share a link below - Apple also hides days under ~5 opt-in visitors.")
+                Text(CppCardFormatting.emptyBannerText(window: window, latestDate: latestDate, defaultViews: defaultViews))
                     .font(.caption).foregroundStyle(.secondary)
             }
         default:
