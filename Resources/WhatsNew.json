@@ -2,6 +2,21 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.9.16",
+      "items": [
+        {
+          "title": "Easier subscriber adding and CSV import",
+          "detail": "Paste names and emails with or without < >, straight or smart quotes, or import CSVs with First/Last name columns or no header. Invalid entries stay in the box so you can fix them quickly.",
+          "action": "page:apps"
+        },
+        {
+          "title": "Send to one person, a subset, or everyone",
+          "detail": "Draft a release update for one subscriber, a selected group, or the whole list. Inside Log, edit the shared release note or customize any person's message individually before approving.",
+          "action": "page:log"
+        }
+      ]
+    },
+    {
       "version": "1.9.15",
       "items": [
         {

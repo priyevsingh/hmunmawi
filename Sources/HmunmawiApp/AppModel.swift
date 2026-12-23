@@ -1936,11 +1936,45 @@ final class AppModel {
         await act { try await $0.updateWaitingPayload(job.id, payload: .object(p)) }
     }
 
-    /// Saves edits to a waiting `release.notify` draft before sending.
-    func updateReleaseNotifyDraft(_ job: Job, subject: String, body: String) async {
+    /// Saves edits to a waiting `release.notify` draft (shared text, target subset, and per-recipient overrides).
+    func updateReleaseNotifyDraft(
+        _ job: Job,
+        subject: String,
+        body: String,
+        targetEmails: [String]? = nil,
+        targetLabel: String? = nil,
+        overrides: [String: ReleaseSubscribersStore.RecipientOverride]? = nil,
+        recipientCount: Int? = nil
+    ) async {
         guard job.kind == "release.notify", case .object(var p) = job.payload else { return }
-        p["subject"] = .string(String(subject.prefix(300)))
-        p["body"] = .string(String(body.prefix(10_000)))
+        p["subject"] = .string(String(subject.prefix(ReleaseSubscribersStore.maxOverrideSubjectChars)))
+        p["body"] = .string(String(body.prefix(ReleaseSubscribersStore.maxOverrideBodyChars)))
+        if let targetEmails {
+            let cleaned = Array(Set(targetEmails.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })).sorted()
+            if cleaned.isEmpty {
+                p["target_emails"] = nil
+                p["target_label"] = nil
+            } else {
+                p["target_emails"] = .array(cleaned.map(JSONValue.string))
+                if cleaned.count == 1, let label = targetLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+                    p["target_label"] = .string(label)
+                } else {
+                    p["target_label"] = nil
+                }
+                p["recipient_count"] = .number(Double(cleaned.count))
+            }
+        }
+        if let overrides {
+            let encoded = ReleaseSubscribersStore.encodeOverrides(overrides)
+            if case .object(let map) = encoded, !map.isEmpty {
+                p["recipient_overrides"] = encoded
+            } else {
+                p["recipient_overrides"] = nil
+            }
+        }
+        if let recipientCount {
+            p["recipient_count"] = .number(Double(max(0, recipientCount)))
+        }
         await act { try await $0.updateWaitingPayload(job.id, payload: .object(p)) }
     }
 
