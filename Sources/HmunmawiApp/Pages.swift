@@ -411,9 +411,9 @@ struct InboxPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Everything that came in, and what is waiting on you")
                     .font(.callout).foregroundStyle(.secondary)
-                Kit.glow(model.waiting.isEmpty ? "Nothing needs your OK. Inbox zero, hero mode."
-                     : model.waiting.count == 1 ? "One thing needs your OK." : "\(model.waiting.count) things need your OK.",
-                         tint: model.waiting.isEmpty ? Brand.good : Brand.caution)
+                Kit.glow(model.visibleWaiting.isEmpty ? "Nothing needs your OK. Inbox zero, hero mode."
+                     : model.visibleWaiting.count == 1 ? "One thing needs your OK." : "\(model.visibleWaiting.count) things need your OK.",
+                         tint: model.visibleWaiting.isEmpty ? Brand.good : Brand.caution)
                     .font(.largeTitle).fixedSize(horizontal: false, vertical: true)
                 if overdue > 0 {
                     Kit.glow(overdue == 1 ? "One follow-up is overdue." : "\(overdue) follow-ups are overdue.", tint: Brand.caution)
@@ -421,7 +421,7 @@ struct InboxPage: View {
                 }
             }
             Picker("Log section", selection: $tab) {
-                Text(model.waiting.isEmpty ? "Needs OK" : "Needs OK (\(model.waiting.count))").tag(LogTab.needsOK)
+                Text(model.visibleWaiting.isEmpty ? "Needs OK" : "Needs OK (\(model.visibleWaiting.count))").tag(LogTab.needsOK)
                 Text(outreach.isEmpty ? "Outreach" : "Outreach (\(outreach.count))").tag(LogTab.outreach)
                 Text("Activity & World").tag(LogTab.activity)
             }
@@ -432,19 +432,19 @@ struct InboxPage: View {
             switch tab {
             case .needsOK:
                 NextSteps(model: model)
-                if model.waiting.isEmpty {
+                if model.visibleWaiting.isEmpty {
                     KitCard {
                         AllClearRow(text: "Nothing needs your approval right now.")
                     }
                 } else {
-                    let nonCritical = model.waiting.filter { !AppModel.isCriticalWaiting($0.job) }
+                    let nonCritical = model.visibleWaiting.filter { !AppModel.isCriticalWaiting($0.job) }
                     let nonCriticalCount = nonCritical.count
                     let batchApproving = nonCritical.contains { model.isWaitingApproving($0.job.id) }
-                    let anyBusy = model.waiting.contains { model.isWaitingBusy($0.job.id) }
-                    let displayRows = Self.groupWaiting(model.waiting)
+                    let anyBusy = model.visibleWaiting.contains { model.isWaitingBusy($0.job.id) }
+                    let displayRows = Self.groupWaiting(model.visibleWaiting)
                     KitCard {
                         HStack {
-                            CardHeader(symbol: "hand.raised.fill", title: "Needs your OK", tint: Brand.caution, caption: "\(model.waiting.count)")
+                            CardHeader(symbol: "hand.raised.fill", title: "Needs your OK", tint: Brand.caution, caption: "\(model.visibleWaiting.count)")
                             if let bp = model.batchApproveProgress {
                                 HStack(spacing: 8) {
                                     ProgressView(value: Double(bp.completed), total: Double(max(bp.total, 1)))

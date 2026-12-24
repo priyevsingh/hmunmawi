@@ -125,7 +125,7 @@ struct AutomationsPage: View {
             out.append(Worker(id: "live", title: "Live sales", who: "cloud", from: Node(id: "apple", title: "Apple sales", symbol: "storefront"),
                               to: Node(id: "mac", title: "This Mac", symbol: "desktopcomputer"), status: "ran", firstMinute: 0, run: nil))
         }
-        if !model.waiting.isEmpty {
+        if !model.visibleWaiting.isEmpty {
             out.append(Worker(id: "you", title: "Waiting for your OK", who: "you", from: Node(id: "rules", title: "Your rules", symbol: "bolt.badge.automatic"),
                               to: Node(id: "log", title: "Log", symbol: "tray.full.fill"), status: "due", firstMinute: 0, run: nil))
         }

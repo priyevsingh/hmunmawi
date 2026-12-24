@@ -36,13 +36,13 @@ struct FrontPage: View {
                 }
                 // Sample label first, so the sample sales under it never look like yours.
                 if model.isDemo { DemoBanner() }
-                if !model.isDemo, !model.waiting.isEmpty {
+                if !model.isDemo, !model.visibleWaiting.isEmpty {
                     Button {
                         UserDefaults.standard.set(Page.log.rawValue, forKey: "HMPage")
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "hand.raised.fill").foregroundStyle(Brand.caution)
-                            Text("\(model.waiting.count) item\(model.waiting.count == 1 ? "" : "s") ready for your OK")
+                            Text("\(model.visibleWaiting.count) item\(model.visibleWaiting.count == 1 ? "" : "s") ready for your OK")
                                 .font(.callout.weight(.medium))
                             Spacer()
                             Text("Review in Log →").font(.callout.weight(.semibold)).foregroundStyle(Brand.caution)
