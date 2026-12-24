@@ -39,13 +39,16 @@ final class AppModel {
     @ObservationIgnored private var snapshotRevision: Int = 0
     @ObservationIgnored private var visibleSnapshotMemo: (sig: String, map: [String: [StoredEvent]])?
 
-    /// O(1) cached visible snapshots per kind; only re-filters if snapshotRevision, addOns, or DisconnectedConnections changed.
+    /// O(1) cached visible snapshots per kind; only re-filters if snapshotRevision, selected project, addOns, or DisconnectedConnections changed.
     func cachedVisibleSnapshots() -> [String: [StoredEvent]] {
         let disconnected = DisconnectedConnections.all()
         let addOnSig = addOns.map { "\($0.id):\($0.approved):\($0.missing.count)" }.joined(separator: ",")
-        let sig = "\(snapshotRevision)|\(disconnected.sorted().joined(separator: ","))|\(addOnSig)"
+        let projectID = ProjectStore.shared.selectedID ?? "all"
+        let sig = "\(snapshotRevision)|\(projectID)|\(disconnected.sorted().joined(separator: ","))|\(addOnSig)"
         if let memo = visibleSnapshotMemo, memo.sig == sig { return memo.map }
-        let filtered = visibleSnapshots(snapshotCache)
+        let filtered = visibleSnapshots(snapshotCache).mapValues { rows in
+            rows.filter { ProjectStore.shared.shows($0.app) }
+        }
         visibleSnapshotMemo = (sig, filtered)
         return filtered
     }
@@ -67,11 +70,41 @@ final class AppModel {
     }
 
     /// Drop snapshots from add-ons that are disconnected or not connected; keep core, built-in and sample sources.
+    /// Drop snapshots from add-ons that are disconnected or not connected; keep core, built-in and sample sources.
     func visibleSnapshots(_ cache: [String: [StoredEvent]]) -> [String: [StoredEvent]] {
         let disconnected = DisconnectedConnections.all()
         let known = Set(addOns.map(\.id)).union(disconnected)
         let connected = Set(addOns.filter { $0.approved && $0.missing.isEmpty && !disconnected.contains($0.id) }.map(\.id))
         return SnapshotVisibility.filterCache(cache, disconnected: disconnected, connectedAddOns: connected, knownAddOns: known)
+    }
+
+    /// Synchronously drops any cached items belonging to another project when the active project changes,
+    /// before the async refresh finishes repopulating data from the store.
+    func handleProjectSwitch() {
+        visibleSnapshotMemo = nil
+        snapshotRevision &+= 1
+        eventsSignature = ""
+        insightsProject = .none
+        visibleWaitingProject = .none
+        visibleWaiting = Self.filterWaiting(
+            waiting,
+            showsApp: { ProjectStore.shared.shows($0) },
+            showsText: { ProjectStore.shared.shows(text: $0) }
+        )
+        let scopedEvents = events.filter { ProjectStore.shared.shows($0.app) }
+        if scopedEvents.count != events.count { events = scopedEvents }
+        let scopedCache = snapshotCache.mapValues { rows in
+            rows.filter { ProjectStore.shared.shows($0.app) }
+        }
+        if scopedCache.values.reduce(0, { $0 + $1.count }) != snapshotCache.values.reduce(0, { $0 + $1.count }) {
+            snapshotCache = scopedCache
+        }
+    }
+
+    func seedSnapshotCacheForTesting(_ cache: [String: [StoredEvent]]) {
+        snapshotCache = cache
+        snapshotRevision &+= 1
+        visibleSnapshotMemo = nil
     }
 
     nonisolated private static func buildSnapshots(_ events: [StoredEvent]) -> [String: [StoredEvent]] {
@@ -516,7 +549,11 @@ final class AppModel {
             showApproveAgain = !heldApprovals.isEmpty
             startSecretRebind()
             startLivePurchases()
-            ProjectStore.shared.onChange = { [weak self] in Task { await self?.refresh() } }
+            ProjectStore.shared.onChange = { [weak self] in
+                guard let self else { return }
+                self.handleProjectSwitch()
+                Task { await self.refresh() }
+            }
             Self.stage("before first refresh")
             await refresh()
             Self.stage("ready")
