@@ -31,8 +31,8 @@ struct TodaysStoryCard: View {
                 if openReviews > 0 {
                     pulseChip("Open reviews", "\(openReviews)", tint: Brand.Category.users)
                 }
-                if !model.waiting.isEmpty {
-                    pulseChip("Needs OK", "\(model.waiting.count)", tint: Brand.caution)
+                if !model.visibleWaiting.isEmpty {
+                    pulseChip("Needs OK", "\(model.visibleWaiting.count)", tint: Brand.caution)
                 }
                 if let latest = model.events.first?.occurredAt {
                     pulseChip("Latest event", Ago.text(millis: latest), tint: .secondary)

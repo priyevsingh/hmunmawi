@@ -366,9 +366,13 @@ struct NextSteps: View {
     @State private var doneDate = Date.now
     @State private var doneNote = ""
 
+    static func scopedResults(_ results: [(String, PlaybookStore.Mark)], showsText: (String) -> Bool) -> [(String, PlaybookStore.Mark)] {
+        results.filter { showsText($0.0 + " " + $0.1.title + " " + $0.1.outcome) }
+    }
+
     var body: some View {
         let list = Playbook.ranked(model)
-        let results = store.results.prefix(3)
+        let results = Self.scopedResults(store.results, showsText: { ProjectStore.shared.shows(text: $0) }).prefix(3)
         if !list.isEmpty || !results.isEmpty {
             KitCard {
                 CardHeader(symbol: "lightbulb.fill", title: "Next steps", tint: Brand.Category.web,
