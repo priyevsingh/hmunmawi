@@ -2,6 +2,20 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.19 (build 234), 24 Dec 2026
+
+**In plain English**
+
+- **Clean project switching.** Switching projects now immediately clears the previous project's cards and advice history so unrelated data never flashes or sticks on another project's Today page, and Today's story shows only the selected project's Needs OK count.
+
+**Fixed**
+
+- Included `ProjectStore.shared.selectedID` in `AppModel.cachedVisibleSnapshots()` and filtered snapshot rows synchronously by `ProjectStore.shared.shows(_:)`.
+- Added `AppModel.handleProjectSwitch()` called synchronously from `ProjectStore.shared.onChange` to clear stale memo/signature/events/waiting before async refresh finishes.
+- Switched `StoryCard`'s `Needs OK` chip to `model.visibleWaiting`.
+- Added `NextSteps.scopedResults(_:showsText:)` filtered through `ProjectStore.shared.shows(text:)`.
+- Added `ProjectSwitchIsolationTests` verifying immediate project isolation for snapshots and `NextSteps` results.
+
 ## 1.9.18 (build 233), 24 Dec 2026
 
 **In plain English**
