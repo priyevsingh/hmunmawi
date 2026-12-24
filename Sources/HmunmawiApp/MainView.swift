@@ -229,7 +229,7 @@ struct MainView: View {
             ToolbarItem(placement: .principal) {
                 Picker("Space", selection: $page) {
                     ForEach(Page.allCases) { p in
-                        Text(p == .log && model.waiting.count > 0 ? "Log (\(model.waiting.count))" : p.rawValue).tag(p)
+                        Text(p == .log && model.visibleWaiting.count > 0 ? "Log (\(model.visibleWaiting.count))" : p.rawValue).tag(p)
                     }
                 }
                 .pickerStyle(.segmented)

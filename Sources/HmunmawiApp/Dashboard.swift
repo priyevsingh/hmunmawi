@@ -160,7 +160,7 @@ private struct TodayRow: View {
                 HStack(alignment: .top, spacing: 14) {
                     TodayTile(item: card.win)
                     TodayTile(item: card.worry)
-                    TodayTile(item: card.next, action: model.waiting.first, more: max(0, model.waiting.count - 1),
+                    TodayTile(item: card.next, action: model.visibleWaiting.first, more: max(0, model.visibleWaiting.count - 1),
                               model: model)
                 }
             }

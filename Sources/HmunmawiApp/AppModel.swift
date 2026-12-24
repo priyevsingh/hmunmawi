@@ -8,7 +8,15 @@ struct WaitingAction: Identifiable {
     let job: Job
     let title: String
     let detail: String
+    let app: String?
     var id: Int64 { job.id }
+
+    init(job: Job, title: String, detail: String, app: String? = nil) {
+        self.job = job
+        self.title = title
+        self.detail = detail
+        self.app = app
+    }
 }
 
 struct AddOnRow: Identifiable {
@@ -107,6 +115,18 @@ final class AppModel {
 
     var audit: [AuditEntry] = []
     var waiting: [WaitingAction] = []
+    /// Project-scoped subset of `waiting`, recomputed only when `waiting` or the picked project changes.
+    /// Safety/dedup callers keep reading global `waiting`; project-facing views read `visibleWaiting`.
+    private(set) var visibleWaiting: [WaitingAction] = []
+    @ObservationIgnored private var visibleWaitingProject: String?? = .none
+
+    @MainActor
+    static func filterWaiting(_ actions: [WaitingAction], showsApp: (String?) -> Bool, showsText: (String) -> Bool) -> [WaitingAction] {
+        actions.filter { w in
+            if let app = w.app, !app.isEmpty { return showsApp(app) }
+            return showsText(w.title + " " + w.detail)
+        }
+    }
     var status = SystemStatus()
     /// The one health answer every screen, the menu bar and notifications use (see HealthTruth).
     private(set) var truth = HealthTruth.make(connected: 0, brokenConnections: [], badChecks: [], cautionChecks: [], recovering: false, isDemo: true)
@@ -716,8 +736,10 @@ final class AppModel {
                 }
                 let event: StoredEvent? = if let id = job.eventID { try await store.event(id) } else { nil }
                 let ruleName = rules.first { $0.id == job.ruleID }?.name
+                let jobApp = event?.app ?? job.payload[path: "app"]?.string
                 actions.append(WaitingAction(job: job, title: JobText.title(job),
-                                             detail: JobText.detail(job, event: event, ruleName: ruleName)))
+                                             detail: JobText.detail(job, event: event, ruleName: ruleName),
+                                             app: jobApp))
             }
             if !isDemo {
                 for job in retiredStoreReviews + duplicateShield {
@@ -728,9 +750,25 @@ final class AppModel {
             // runs every 20 s.
             // Sample data is never something to approve: its made-up jobs are not shown as waiting for you.
             if isDemo { actions = [] }
-            if actions.map({ "\($0.id)|\($0.job.updatedAt)|\($0.title)|\($0.detail)" }) != waiting.map({ "\($0.id)|\($0.job.updatedAt)|\($0.title)|\($0.detail)" })
-                || actions.map(\.job.payload) != waiting.map(\.job.payload) {
+            let waitingChanged = actions.map({ "\($0.id)|\($0.job.updatedAt)|\($0.title)|\($0.detail)|\($0.app ?? "")" }) != waiting.map({ "\($0.id)|\($0.job.updatedAt)|\($0.title)|\($0.detail)|\($0.app ?? "")" })
+                || actions.map(\.job.payload) != waiting.map(\.job.payload)
+            if waitingChanged {
                 waiting = actions
+            }
+            let currentProject = ProjectStore.shared.selectedID
+            if waitingChanged || visibleWaitingProject != .some(currentProject) {
+                visibleWaitingProject = .some(currentProject)
+                let scopedWaiting = Self.filterWaiting(
+                    waiting,
+                    showsApp: { ProjectStore.shared.shows($0) },
+                    showsText: { ProjectStore.shared.shows(text: $0) }
+                )
+                if scopedWaiting.map(\.id) != visibleWaiting.map(\.id)
+                    || scopedWaiting.map(\.job.updatedAt) != visibleWaiting.map(\.job.updatedAt)
+                    || scopedWaiting.map(\.title) != visibleWaiting.map(\.title)
+                    || scopedWaiting.map(\.detail) != visibleWaiting.map(\.detail) {
+                    visibleWaiting = scopedWaiting
+                }
             }
             // Exchange rates older than a day are fetched again here (a failed fetch no longer keeps them silently).
             Task { await Money.shared.refreshIfStale() }
@@ -1908,7 +1946,7 @@ final class AppModel {
 
     /// Approves all currently waiting non-critical items, explicitly skipping all alwaysAsk critical actions.
     func approveAllNonCritical() async {
-        let targets = waiting.filter { !Self.isCriticalWaiting($0.job) }.map(\.job)
+        let targets = visibleWaiting.filter { !Self.isCriticalWaiting($0.job) }.map(\.job)
         guard !targets.isEmpty else { return }
         batchApproveProgress = BatchProgress(completed: 0, total: targets.count)
         defer { batchApproveProgress = nil }
