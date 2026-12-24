@@ -2,6 +2,19 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.18 (build 233), 24 Dec 2026
+
+**In plain English**
+
+- **Project-scoped approvals.** When you pick a specific project (such as a standalone website), the Needs OK tab count, waiting-approval lists, and Approve all action now show and approve only items belonging to that project instead of mixing in unrelated apps or shared items.
+
+**Fixed**
+
+- Added a cached `AppModel.visibleWaiting` subset scoped by `ProjectStore` (keeping `AppModel.waiting` global for dedup, safety checks, menu bar, and agent callers).
+- Populated `WaitingAction.app` from `event?.app ?? job.payload[path: "app"]?.string` with no extra database queries.
+- Updated `Today`, `Log (N)`, `Log > Needs OK`, `AutomationsPage`, `Dashboard`, and `approveAllNonCritical()` to read `visibleWaiting`.
+- Added `WaitingScopeTests` verifying website project scoping (`includeShared == false`) and All Projects mode.
+
 ## 1.9.17 (build 232), 23 Dec 2026
 
 **In plain English**
