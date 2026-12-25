@@ -613,6 +613,8 @@ final class AppModel {
     }
 
     @ObservationIgnored private var eventsSignature = ""
+    /// What the earnings by month were last added up from (see refreshOnce).
+    @ObservationIgnored private var monthsSignature = ""
 
     /// Daily figures can arrive from two places (a native connection and a script feed, e.g. your own scripts): keep one
     /// per app per day, the newest, so nothing is counted twice.
@@ -675,6 +677,8 @@ final class AppModel {
         do {
             let nowMs = Millis(Date.now.timeIntervalSince1970 * 1000)
             if windowStore != ObjectIdentifier(store) { window.reset(); insightWindow.reset(); windowStore = ObjectIdentifier(store) }
+            Doing.step("reading new events")
+            defer { Doing.step("drawing") }
             var w = window
             try await w.update(from: store, now: nowMs)
             window = w
@@ -714,6 +718,7 @@ final class AppModel {
             let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
+            Doing.step("working out insights")
             var iw = insightWindow
             let insightsChanged = try await iw.update(from: store, now: nowMs)
             insightWindow = iw
@@ -733,6 +738,7 @@ final class AppModel {
             }
             if signature != eventsSignature {
             eventsSignature = signature
+            Doing.step("preparing the pages")
             // The picked project only, like every other number on screen (all projects when none is picked).
             let scoped = recent.filter { ProjectStore.shared.shows($0.app) }
             // A Mac job that failed and has since run fine again isn't Today's worry (Health already says so).
@@ -768,6 +774,7 @@ final class AppModel {
             await postMorningStory()
             await postWeeklyDigest()
             let rules = config.rules + DemoData.rules
+            Doing.step("checking what waits for you")
             var actions: [WaitingAction] = []
             var retiredStoreReviews: [Job] = []
             var duplicateShield: [Job] = []
@@ -835,15 +842,20 @@ final class AppModel {
             let low = free < 1_000_000_000
             if low != lowDisk { lowDisk = low }
             // Computed once per refresh; screens read these instead of recomputing them on every draw.
+            Doing.step("checking health")
             await Permissions.shared.refreshIfStale(from: self)
             let checks = HealthCheck.checks(self, permissions: Permissions.shared.snapshot), trend = HealthCheck.crashTrend(self)
             if checks.map(\.signature) != healthChecks.map(\.signature) { healthChecks = checks }
             if trend.map(\.1) != crashTrend.map(\.1) || trend.map(\.0) != crashTrend.map(\.0) { crashTrend = trend }
             // Daily proceeds by month and app for the "Earned by month" chart, from the store (older than the
             // events kept in memory). One source per day: the App Store Connect connection wins over a script feed.
-            if let store = liveStore {
+            // Read again only when something changed: this runs every 20 s, and a year of sales is thousands of rows.
+            if let store = liveStore, monthsSignature != signature {
+                Doing.step("adding up earnings by month")
                 let since = Millis(Date.now.addingTimeInterval(-400 * 86_400).timeIntervalSince1970 * 1000)
-                let rows = (try? await store.events(kind: "revenue.daily", since: since)) ?? []
+                let read = try? await store.events(kind: "revenue.daily", since: since)
+                if read != nil { monthsSignature = signature }   // a failed read is tried again next time
+                let rows = read ?? []
                 let history = snapshots("money.portal").first?.payload[path: "history_from"]?.string
                 // The one dedupe rule (DailyEvents.oneSourcePerDay): Apple's rows first, complete over partial, newest;
                 // apps keyed on their normalised short name, then shown by their pretty name. Run off @MainActor.
@@ -877,6 +889,7 @@ final class AppModel {
                                                 settings: config.settingsJSON(for: "sentry"),
                                                 token: { try secrets.secret(plugin: "sentry", name: "authToken") })
             }
+            Doing.step("reading the log")
             AgentBridge.shared.publishState()
             let newAudit = try await store.recentAudit(limit: 100)
             if newAudit.first?.id != audit.first?.id || newAudit.count != audit.count || newAudit.last?.id != audit.last?.id { audit = newAudit }

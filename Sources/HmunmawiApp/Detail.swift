@@ -194,6 +194,7 @@ final class DetailPresenter {
     }
 
     func show(_ model: InfoModel, from rect: CGRect) {
+        Doing.step("opening a card")
         pushCurrent()
         source = rect
         custom = nil
@@ -204,6 +205,7 @@ final class DetailPresenter {
     }
 
     func show(view: AnyView, from rect: CGRect, width: CGFloat? = nil) {
+        Doing.step("opening a card")
         pushCurrent()
         source = rect
         customWidth = width
@@ -226,6 +228,7 @@ final class DetailPresenter {
     /// Back one level: to the card underneath when there is one, otherwise closed.
     func close() {
         guard isOpen else { return }
+        Doing.step("closing a card")
         if let previous = below.popLast() {
             source = previous.source
             customWidth = previous.width

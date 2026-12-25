@@ -28,6 +28,8 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - `playbook.act` is owner only for agents, and a failed approval is reported as failed.
 - Backups that failed are listed under "Went wrong", not as healed. Customers' email addresses in offer code campaigns stay covered until you press **Show emails**.
 - VoiceOver can open the Today cards; empty Today pages are centred; Apple news titles no longer show Markdown marks.
+- A freeze of a second or more says in the log what the app was on and whether it was busy or waiting for the Mac, and a short freeze no longer hides a long one in the same minute.
+- Answers from connected services are no longer kept in a web cache, and a year of sales is read again only when something changed, not every 20 seconds.
 
 ## 1.9.19 (build 234), 24 Dec 2026
 

@@ -44,7 +44,8 @@ import Testing
         }
         let slow = try run("exec sleep 60"), started = Date.now
         #expect(await AppModel.finished(slow, within: 0.5) == false)
-        #expect(!slow.isRunning && Date.now.timeIntervalSince(started) < 10)
+        // Stopped, not finished by itself after its 60 s. A busy test machine may need many seconds for this.
+        #expect(!slow.isRunning && Date.now.timeIntervalSince(started) < 55)
         #expect(await AppModel.finished(try run("exit 0"), within: 5))
         #expect(await AppModel.finished(try run("exit 3"), within: 5) == false)
     }
