@@ -283,22 +283,25 @@ final class DealListings {
         return (true, "Queued \(sub.appName) pitch for \(dir.name) in Log → Needs your OK.", jobID)
     }
 
-    func executeApprovedEmailJob(_ job: Job) async -> (ok: Bool, note: String) {
+    func executeApprovedEmailJob(_ job: Job) async -> MailSendResult {
         guard case .object(let p) = job.payload,
               let to = p["to"]?.string,
               let subject = p["subject"]?.string,
               let body = p["body"]?.string else {
-            return (false, "Deal pitch job is missing email fields.")
+            return .init(false, "none", "Deal pitch job is missing email fields.")
         }
-        let res = await MailSender.send(to: to, subject: subject, body: body)
-        if res.ok, let subID = p["submission_id"]?.string,
+        return await MailSender.send(to: to, subject: subject, body: body)
+    }
+
+    /// Marks the listing as pitched once its email went out.
+    func noteEmailSent(_ job: Job, via: String) {
+        if let subID = job.payload[path: "submission_id"]?.string,
            let idx = book.submissions.firstIndex(where: { $0.id == subID }) {
             book.submissions[idx].status = .submitted
             book.submissions[idx].lastCheckedAt = DealPreflightValidator.todayISO()
-            book.submissions[idx].lastNote = "Sent via \(res.via)"
+            book.submissions[idx].lastNote = "Sent via \(via)"
             persist()
         }
-        return (res.ok, res.note)
     }
 
     // MARK: - Zero-Lag Background PR Watcher (URLSession + ETag)

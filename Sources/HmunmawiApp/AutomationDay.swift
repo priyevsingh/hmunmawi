@@ -63,22 +63,28 @@ struct AutomationDay: View {
     /// makes all but the first ask free (Instruments, Nov 2026: the repeated rebuild was a third of scroll time).
     static func cacheKey(_ model: AppModel) -> Int {
         var h = Hasher()
+        // The picked project too: its jobs must not stay on screen after switching to another one.
+        h.combine(ProjectStore.shared.selectedID); h.combine(ProjectStore.shared.projects)
         h.combine(Int(Date.now.timeIntervalSince1970 / 15))
         for j in MacAutomations.shared.jobs { h.combine(j.label); h.combine(j.state); h.combine(j.lastLog); h.combine(j.times.count) }
         h.combine(AutomationNotes.shared.file.notes.count)
-        h.combine((try? FileManager.default.attributesOfItem(atPath: JobLists.folder.path))?[.modificationDate] as? Date)
+        // The only slow part, a look at the disk: at most once a second.
+        if Date.now.timeIntervalSince(listsLookedAt) >= 1 {
+            listsLookedAt = .now
+            listsChanged = (try? FileManager.default.attributesOfItem(atPath: JobLists.folder.path))?[.modificationDate] as? Date
+        }
+        h.combine(listsChanged)
         h.combine(model.audit.count); h.combine(model.events.count)
         return h.finalize()
     }
 
-    private static var checkedAt = Date.distantPast
+    private static var listsLookedAt = Date.distantPast, listsChanged: Date?
 
     static func runs(_ model: AppModel, on date: Date = .now) -> [Run] {
         guard abs(date.timeIntervalSinceNow) < 60 else { return computeRuns(model, on: date) }   // only "now" is remembered
-        // Asked many times per frame while drawing: within one second the answer is simply reused.
-        if let m = memo, Date.now.timeIntervalSince(checkedAt) < 1 { return m.runs }
+        // Asked many times per frame while drawing. The key is always worked out, because reading what it is made of is
+        // also what makes the screen redraw when one of those changes.
         let key = cacheKey(model)
-        checkedAt = .now
         if let m = memo, m.key == key { return m.runs }
         let out = computeRuns(model, on: date)
         memo = (key, out)

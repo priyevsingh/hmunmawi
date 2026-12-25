@@ -83,6 +83,11 @@ final class WorldWatch {
         return out
     }
 
+    /// Apple writes game and app names in Markdown ("*Name*"); the list shows plain text.
+    nonisolated static func plain(_ s: String) -> String {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { String($0.characters) } ?? s
+    }
+
     /// Apple developer news (RSS). Items about requirements, deadlines or guidelines are flagged.
     nonisolated static func appleNews() async -> [News]? {
         guard let u = URL(string: "https://developer.apple.com/news/rss/news.rss"), let (d, _) = try? await URLSession.shared.data(from: u) else { return nil }
@@ -95,7 +100,7 @@ final class WorldWatch {
                 return String(chunk[a.upperBound..<b.lowerBound]).replacingOccurrences(of: "<![CDATA[", with: "").replacingOccurrences(of: "]]>", with: "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            guard let title = tag("title") else { continue }
+            guard let title = tag("title").map(Self.plain) else { continue }
             let low = title.lowercased()
             let deadline = ["requirement", "deadline", "upcoming", "guideline", "must", "starting", "beginning", "sdk", "age rating"].contains { low.contains($0) }
             out.append(News(id: tag("link") ?? title, title: title, link: tag("link").flatMap(URL.init(string:)), date: tag("pubDate").flatMap { f.date(from: $0) }, deadline: deadline))

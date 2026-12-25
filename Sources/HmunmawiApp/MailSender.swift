@@ -21,6 +21,14 @@ enum MailSendTransport: String, CaseIterable, Identifiable {
     }
 }
 
+/// How one send ended. `maySent`: it was handed over but nothing confirmed it, so it is never offered as "not sent".
+struct MailSendResult: Sendable {
+    let ok: Bool, via: String, note: String, maySent: Bool
+    init(_ ok: Bool, _ via: String, _ note: String, maySent: Bool = false) {
+        self.ok = ok; self.via = via; self.note = note; self.maySent = maySent
+    }
+}
+
 @MainActor
 enum MailSender {
     static let transportKey = "HMMailSendTransport"
@@ -90,31 +98,31 @@ enum MailSender {
     }
 
     /// Sends one owner-approved outreach email. Never sends without a valid recipient pinned from the outreach list.
-    static func send(to: String, subject: String, body: String, inReplyTo: String? = nil) async -> (ok: Bool, via: String, note: String) {
+    static func send(to: String, subject: String, body: String, inReplyTo: String? = nil) async -> MailSendResult {
         let cleanTo = to.trimmingCharacters(in: .whitespacesAndNewlines)
         guard SMTPConfig.isSingleEmail(cleanTo) else {
-            return (false, "none", "Recipient address is missing or invalid; nothing was sent.")
+            return .init(false, "none", "Recipient address is missing or invalid; nothing was sent.")
         }
         let msg = SMTPMessage(to: cleanTo, subject: subject, body: body, inReplyTo: inReplyTo)
         if let problem = msg.problem {
-            return (false, "none", problem)
+            return .init(false, "none", problem)
         }
         guard !body.contains(ReleaseNotifyTemplate.signOffToken) else {
-            return (false, "none", ReleaseNotifyTemplate.signOffMissing)
+            return .init(false, "none", ReleaseNotifyTemplate.signOffMissing)
         }
 
         let chosen = transport
         let cfg = smtpConfig
         if chosen == .smtp || (chosen == .auto && cfg.problem == nil) {
-            if let problem = cfg.problem { return (false, "smtp", problem) }
+            if let problem = cfg.problem { return .init(false, "smtp", problem) }
             do {
                 let net = SMTPStreamTransport(host: cfg.host.trimmingCharacters(in: .whitespaces), port: cfg.port)
                 try await SMTPClient.send(msg, config: cfg, transport: net)
-                return (true, "smtp", "Sent via SMTP (\(cfg.host)).")
+                return .init(true, "smtp", "Sent via SMTP (\(cfg.host)).")
             } catch let e as SMTPError {
-                return (false, "smtp", e.message)
+                return .init(false, "smtp", e.message, maySent: e.maySent)
             } catch {
-                return (false, "smtp", error.localizedDescription)
+                return .init(false, "smtp", error.localizedDescription)
             }
         }
 
@@ -122,23 +130,24 @@ enum MailSender {
         var mcpNote = ""
         if route == .zohoMCP {
             let from = UserDefaults.standard.string(forKey: Outreach.ownKey).flatMap { SMTPConfig.isSingleEmail($0) ? $0 : nil }
-            guard let from else { return (false, "zoho-mcp", "Add your own address (Settings → Connections → Outreach) so Zoho knows which address sends.") }
+            guard let from else { return .init(false, "zoho-mcp", "Add your own address (Settings → Connections → Outreach) so Zoho knows which address sends.") }
             switch await ZohoMCP.send(to: cleanTo, subject: subject, body: body, from: from, inReplyTo: inReplyTo) {
-            case .success: return (true, "zoho-mcp", "Sent via Zoho Mail (Claude + Zoho MCP).")
-            case .failure(let f) where !f.allowsFallback: return (false, "zoho-mcp", f.reason)
+            case .success: return .init(true, "zoho-mcp", "Sent via Zoho Mail (Claude + Zoho MCP).")
+            case .failure(let f) where !f.allowsFallback: return .init(false, "zoho-mcp", f.reason, maySent: true)
             case .failure(let f): mcpNote = f.reason + " "   // nothing was sent: the Safari login sends it instead
             }
         }
         if route == .zohoMCP || route == .zohoSafari {
             if let deferNote = Permissions.shared.deferIfNeeded([.safari]) {
-                return (false, "zoho", mcpNote + deferNote)
+                return .init(false, "zoho", mcpNote + deferNote)
             }
             let zohoHost = UserDefaults.standard.string(forKey: MailWatch.zohoHostKey) ?? "mail.zoho.com"
             do {
                 try await ZohoSafariSender.send(host: zohoHost, to: cleanTo, subject: subject, body: body)
-                return (true, "zoho", mcpNote.isEmpty ? "Sent via Zoho Mail (Safari)." : mcpNote + "Sent via your Safari login instead.")
+                return .init(true, "zoho", mcpNote.isEmpty ? "Sent via Zoho Mail (Safari)." : mcpNote + "Sent via your Safari login instead.")
             } catch {
-                return (false, "zoho", mcpNote + ((error as? WireError)?.message ?? error.localizedDescription))
+                let e = error as? WireError
+                return .init(false, "zoho", mcpNote + (e?.message ?? error.localizedDescription), maySent: e?.code == ZohoSafariSender.unsure)
             }
         }
 
@@ -148,9 +157,9 @@ enum MailSender {
         c.path = cleanTo
         c.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body)]
         if let u = c.url, NSWorkspace.shared.open(u) {
-            return (false, "mailto", "Opened the draft in your Mail app (no SMTP or Zoho Safari sender configured). Send it there, then mark it done.")
+            return .init(false, "mailto", "Opened the draft in your Mail app (no SMTP or Zoho Safari sender configured). Send it there, then mark it done.")
         }
-        return (false, "none", "No outbound mail sender is configured (Settings → Connections → Outbound mail).")
+        return .init(false, "none", "No outbound mail sender is configured (Settings → Connections → Outbound mail).")
     }
 }
 
@@ -260,6 +269,9 @@ enum ZohoSafariAuth {
 /// Sends an owner-approved email through Zoho Webmail inside a dedicated SafariAuto tab.
 /// Fails loudly if Zoho's compose DOM changed rather than claiming sent.
 enum ZohoSafariSender {
+    /// The error code for "Send was pressed but nothing confirmed it".
+    nonisolated static let unsure = "mail_unsure"
+
     /// Encodes a Swift string as a safe JSON/JS string literal (never raw interpolation).
     nonisolated static func jsLiteral(_ value: String) -> String? {
         guard let d = try? JSONSerialization.data(withJSONObject: [value], options: [.withoutEscapingSlashes]),
@@ -386,15 +398,18 @@ enum ZohoSafariSender {
             })()
             """
             let sendResult = (try? await tab.js(sendJS)) ?? ""
+            // No answer at all: Send may have been pressed.
+            guard !sendResult.isEmpty else { throw WireError(unsure, "Zoho Mail didn't answer after Send. \(Job.maySentNote)") }
             guard sendResult == "sent" else {
-                throw WireError("mail_send", "Zoho Mail send didn't complete (\(sendResult.isEmpty ? "no response" : sendResult)); nothing was marked sent.")
+                throw WireError("mail_send", "Zoho Mail send didn't complete (\(sendResult)); nothing was sent.")
             }
-            // Wait until the compose Send button closes (or settle 5s) before closing the tab.
-            for _ in 0..<8 {
+            // Sent only once Zoho closes the compose window (up to 14 s): a window still open is not a sent email.
+            for _ in 0..<20 {
                 try? await Task.sleep(for: .seconds(0.7))
                 let stillOpen = (try? await tab.js("!!document.querySelector('button[data-testid=\"com_send\"]')")) ?? ""
-                if stillOpen == "false" { break }
+                if stillOpen == "false" { return }
             }
+            throw WireError(unsure, "Zoho Mail's window stayed open after Send. \(Job.maySentNote)")
         }.value
     }
 }

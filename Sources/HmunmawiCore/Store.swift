@@ -377,6 +377,24 @@ public actor Store {
             """, [.text(try payload.canonicalText()), .integer(now()), .integer(jobID)])
     }
 
+    /// Marks a waiting email as handed over, before the send (see `Job.sendStarted`). Throws when it isn't waiting any
+    /// more, or was already handed over once and the owner didn't choose to send it again.
+    public func startSend(_ jobID: Int64, again: Bool = false) throws {
+        try db.transaction {
+            try db.execute("""
+                UPDATE jobs SET last_error = ?, updated_at = ?
+                WHERE id = ? AND state = 'waiting_approval' AND (? = 1 OR last_error IS NULL OR last_error != ?)
+                """, [.text(Job.sendStarted), .integer(now()), .integer(jobID), .integer(again ? 1 : 0), .text(Job.sendStarted)])
+            guard db.changes == 1 else { throw StoreError.invalidTransition(jobID: jobID, to: .waitingApproval) }
+        }
+    }
+
+    /// The send surely didn't go out: the card can offer Send again.
+    public func clearSend(_ jobID: Int64) throws {
+        try db.execute("UPDATE jobs SET last_error = NULL, updated_at = ? WHERE id = ? AND state = 'waiting_approval' AND last_error = ?",
+                       [.integer(now()), .integer(jobID), .text(Job.sendStarted)])
+    }
+
     /// An approved request the app ran itself (an agent's request): straight from waiting to done or failed,
     /// with the result in the audit log, so it never sits under "waiting" after it ran.
     public func resolveApproved(_ jobID: Int64, ok: Bool, by person: String, detail: JSONValue) throws {
@@ -526,26 +544,33 @@ public actor Store {
         var expectedPrev = try db.query("SELECT prev_hash FROM audit_anchor WHERE id = 1").first?.string("prev_hash") ?? Self.genesisHash
         var sawCurrent = false
         var sawSigned = false, lastID: Int64?, lastSigned = false
-        for row in try db.query("SELECT * FROM audit ORDER BY id") {
-            let id = row.int("id") ?? 0
-            let stored = row.string("hash") ?? ""
-            let signed = stored.hasPrefix("h:")
-            if sawSigned && !signed { return id }
-            let fields = (prev: row.string("prev_hash") ?? "", at: row.int("at") ?? 0, actor: row.string("actor") ?? "",
-                          action: row.string("action") ?? "", subject: row.string("subject"), detail: row.string("detail") ?? "")
-            if row.string("prev_hash") != expectedPrev { return id }
-            if let u = unreadableThrough, id == u.id, stored != u.hash { return id }
-            if !signed || (trustKey != nil && id > (unreadableThrough?.id ?? 0)) {
-                func matches(_ key: SymmetricKey?) throws -> Bool {
-                    try Self.auditHash(prev: fields.prev, at: fields.at, actor: fields.actor, action: fields.action,
-                                       subject: fields.subject, detail: fields.detail, key: key) == stored
+        // A few thousand rows at a time: the whole log at once took hundreds of megabytes at every launch.
+        let pageSize = 5000
+        var page = try db.query("SELECT * FROM audit ORDER BY id LIMIT ?", [.integer(Int64(pageSize))])
+        while !page.isEmpty {
+            for row in page {
+                let id = row.int("id") ?? 0
+                let stored = row.string("hash") ?? ""
+                let signed = stored.hasPrefix("h:")
+                if sawSigned && !signed { return id }
+                let fields = (prev: row.string("prev_hash") ?? "", at: row.int("at") ?? 0, actor: row.string("actor") ?? "",
+                              action: row.string("action") ?? "", subject: row.string("subject"), detail: row.string("detail") ?? "")
+                if row.string("prev_hash") != expectedPrev { return id }
+                if let u = unreadableThrough, id == u.id, stored != u.hash { return id }
+                if !signed || (trustKey != nil && id > (unreadableThrough?.id ?? 0)) {
+                    func matches(_ key: SymmetricKey?) throws -> Bool {
+                        try Self.auditHash(prev: fields.prev, at: fields.at, actor: fields.actor, action: fields.action,
+                                           subject: fields.subject, detail: fields.detail, key: key) == stored
+                    }
+                    if try matches(signed ? trustKey : nil) { sawCurrent = sawCurrent || signed }
+                    else if signed, !sawCurrent, let earlierTrustKey, try matches(earlierTrustKey) {}
+                    else { return id }
                 }
-                if try matches(signed ? trustKey : nil) { sawCurrent = sawCurrent || signed }
-                else if signed, !sawCurrent, let earlierTrustKey, try matches(earlierTrustKey) {}
-                else { return id }
+                sawSigned = sawSigned || signed
+                expectedPrev = stored; lastID = id; lastSigned = signed
             }
-            sawSigned = sawSigned || signed
-            expectedPrev = stored; lastID = id; lastSigned = signed
+            guard page.count == pageSize, let after = lastID else { break }
+            page = try db.query("SELECT * FROM audit WHERE id > ? ORDER BY id LIMIT ?", [.integer(after), .integer(Int64(pageSize))])
         }
         if requireSigned, let lastID, !lastSigned { return lastID }
         return nil

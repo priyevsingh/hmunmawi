@@ -33,6 +33,30 @@ func walk(_ element: AXUIElement, depth: Int = 0, visit: (AXUIElement, String, I
     return false
 }
 
+func rect(_ e: AXUIElement) -> CGRect {
+    var p = CGPoint.zero, s = CGSize.zero
+    if let v: AXValue = attribute(e, kAXPositionAttribute) { AXValueGetValue(v, .cgPoint, &p) }
+    if let v: AXValue = attribute(e, kAXSizeAttribute) { AXValueGetValue(v, .cgSize, &s) }
+    return CGRect(origin: p, size: s)
+}
+
+/// Scrolls until the element is in view, as a person would before clicking (macOS opens no tooltip out of view).
+func bringIntoView(_ element: AXUIElement) {
+    var up: AXUIElement? = attribute(element, kAXParentAttribute)
+    while let e = up, (attribute(e, kAXRoleAttribute) as String?) != kAXScrollAreaRole { up = attribute(e, kAXParentAttribute) }
+    guard let area = up, let bar: AXUIElement = attribute(area, kAXVerticalScrollBarAttribute) else { return }
+    let view = rect(area)
+    var low = 0.0, high = 1.0
+    for _ in 0..<12 {
+        let y = rect(element).midY
+        if y > view.minY + 70, y < view.maxY - 30 { return }
+        let now = (attribute(bar, kAXValueAttribute) as NSNumber?)?.doubleValue ?? 0
+        if y >= view.maxY - 30 { low = now } else { high = now }
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: (low + high) / 2))
+        usleep(60_000)
+    }
+}
+
 guard AXIsProcessTrusted() else {
     FileHandle.standardError.write(Data("This process needs Accessibility permission.\n".utf8))
     exit(2)
@@ -42,7 +66,11 @@ guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: P
     exit(1)
 }
 let root = AXUIElementCreateApplication(app.processIdentifier)
-let windows: [AXUIElement] = attribute(root, kAXWindowsAttribute) ?? []
+let allWindows: [AXUIElement] = attribute(root, kAXWindowsAttribute) ?? []
+// HM_AX_WINDOW=<identifier> looks only at that window, e.g. "settings" and not the main window behind it.
+let windows = ProcessInfo.processInfo.environment["HM_AX_WINDOW"].map { id in
+    allWindows.filter { (attribute($0, "AXIdentifier") as String?) == id }
+} ?? allWindows
 let args = CommandLine.arguments.dropFirst()
 
 switch args.first {
@@ -125,6 +153,7 @@ case "press":
                       exact ? names.contains(where: { $0.caseInsensitiveCompare(title) == .orderedSame }) : text.localizedCaseInsensitiveContains(title),
                       (attribute(element, kAXEnabledAttribute) as Bool?) ?? true else { return false }
                 if left > 0 { left -= 1; return false }
+                bringIntoView(element)
                 return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
             }
         }
@@ -132,13 +161,13 @@ case "press":
     print(pressed ? "pressed \(title)" : "no enabled button titled \(title)")
     exit(pressed ? 0 : 1)
 case "choose":
-    // ax choose "<picker label>" "<item>"  — opens the pop-up menu with that label and picks the item with that title.
+    // ax choose "<picker label>" "<item>"  — opens the pop-up or toolbar menu with that label and picks the item with that title.
     let rest = Array(args.dropFirst())
     guard rest.count == 2 else { print("usage: ax choose <picker label> <item>"); exit(2) }
     var popup: AXUIElement?
     for window in windows where popup == nil {
         _ = walk(window) { element, role, _ in
-            guard role == "AXPopUpButton", label(element).localizedCaseInsensitiveContains(rest[0]) else { return false }
+            guard role == "AXPopUpButton" || role == "AXMenuButton", label(element).localizedCaseInsensitiveContains(rest[0]) else { return false }
             popup = element; return true
         }
     }
@@ -203,7 +232,7 @@ case "fill":
 case "scroll-to":
     // ax scroll-to "<static text>"  — scrolls Hmunmawi's main scroll view so that text is near the top (AX only:
     // sets the vertical scroll bar value; no clicks or key events). Used to screenshot cards below the fold.
-    guard let title = args.dropFirst().first else { print("usage: ax scroll-to <text>"); exit(2) }
+    guard let title = args.dropFirst().first else { print("usage: ax scroll-to <text> | ax open | ax escape | ax select <row>"); exit(2) }
     var target: AXUIElement?
     var area: AXUIElement?
     for window in windows where target == nil {
@@ -232,6 +261,45 @@ case "scroll-to":
         if offset > 80 { lo = mid } else if offset < 20 { hi = mid } else { break }
     }
     print("scrolled to \(title)")
+case "open":
+    // ax open  — one line for everything open on top of the main window: tooltip, sheet, card (it has a Close button), window.
+    for window in windows {
+        if (attribute(window, "AXIdentifier") as String?) != "main" { print("window \((attribute(window, kAXTitleAttribute) as String?) ?? "")") }
+        _ = walk(window) { element, role, _ in
+            if role == "AXPopover" { print("tooltip") }
+            if role == kAXSheetRole { print("sheet") }
+            if role == kAXButtonRole, label(element).components(separatedBy: " | ").contains("Close") { print("card") }
+            return false
+        }
+    }
+case "front":
+    // ax front [pid]  — brings the copy (or the app with that pid) to the front and prints the pid that was in front before.
+    print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
+    let target = args.dropFirst().first.flatMap { pid_t($0) }.map(AXUIElementCreateApplication) ?? root
+    AXUIElementSetAttributeValue(target, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+case "close-windows":
+    // ax close-windows  — presses the red button of every window except the main one.
+    for window in allWindows where (attribute(window, "AXIdentifier") as String?) != "main" {
+        if let button: AXUIElement = attribute(window, kAXCloseButtonAttribute) { AXUIElementPerformAction(button, kAXPressAction as CFString) }
+    }
+case "escape":
+    // ax escape  — sends the Escape key to this copy only, never to the app in front.
+    for down in [true, false] {
+        CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: 53, keyDown: down)?.postToPid(app.processIdentifier)
+    }
+case "select":
+    // ax select "<row>"  — selects the sidebar or list row with that text.
+    guard let title = args.dropFirst().first else { print("usage: ax select <row>"); exit(2) }
+    var selected = false
+    for window in windows where !selected {
+        _ = walk(window) { element, role, _ in
+            guard role == kAXRowRole, walk(element, visit: { e, _, _ in label(e).components(separatedBy: " | ").contains(title) }) else { return false }
+            selected = AXUIElementSetAttributeValue(element, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success
+            return true
+        }
+    }
+    print(selected ? "selected \(title)" : "no row \(title)")
+    exit(selected ? 0 : 1)
 default:
-    print("usage: ax list | ax press <title> [nth] | ax fill <label> < file | ax scroll-to <text>")
+    print("usage: ax list | ax press <title> [nth] | ax fill <label> < file | ax scroll-to <text> | ax open | ax escape | ax select <row>")
 }

@@ -104,7 +104,8 @@ enum PortalPublisher {
         sections.append(S(id: "today", title: "Today",
                           meaning: MenuBarFacts.headline(t, money: { Money.shared.format($0, from: Money.shared.target, decimals: 0) })))
 
-        if let w = model.weeklyStats() {
+        // The picked project only, like the rest of the page: another project's money is never published with it.
+        if let w = model.weeklyStats(apps: { ProjectStore.shared.shows($0) }) {
             var stats: [St] = []
             if let m = w.mrrUSD, m > 0 { stats.append(St(money(m), "Monthly recurring revenue", money: true)) }
             if let p = w.paying { stats.append(St(p.formatted(), "Paying subscribers")) }

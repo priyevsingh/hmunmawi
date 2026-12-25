@@ -20,9 +20,11 @@ final class ReleaseSubscribers {
         book = ReleaseSubscribersStore.load(url)
     }
 
-    private func persist() {
-        ReleaseSubscribersStore.save(book, to: url)
-    }
+    /// The list is there but can't be read: nothing is saved over it (see `OwnFile`).
+    var unreadable: Bool { OwnFile.read(ReleaseSubscribersBook.self, from: url).isUnreadable }
+
+    @discardableResult
+    private func persist() -> Bool { ReleaseSubscribersStore.save(book, to: url) }
 
     // MARK: - Subscribers & Per-App Config
 
@@ -268,6 +270,9 @@ final class ReleaseSubscribers {
         )
         if recipients.isEmpty {
             if let targets = normalizedTargets, targets.count == 1 {
+                if ReleaseSubscribersStore.maySent(in: book, app: app, version: ver, email: targets[0]) {
+                    return (false, "\(app) \(ver) to \(targets[0]): \(Job.maySentNote)", nil)
+                }
                 if let sentOn = ReleaseSubscribersStore.sentDate(in: book, app: app, version: ver, email: targets[0]) {
                     let when = sentOn.isEmpty ? "earlier" : "on \(sentOn)"
                     return (false, "\(targets[0]) was already sent \(app) \(ver) \(when).", nil)
@@ -548,6 +553,9 @@ final class ReleaseSubscribers {
         let today = Date.now.localDay
 
         for (index, item) in prepared.enumerated() {
+            // Noted before the send: if the app stops right now, this person is not written to twice.
+            ReleaseSubscribersStore.recordFailure(book: &book, app: app, version: version, email: item.sub.email, error: Job.maySentNote)
+            guard persist() else { return (sent > 0, OwnFile.problem("subscriber list") + " Sending stopped.", sent, skipped, prepared.count - sent) }
             let res = await MailSender.send(to: item.sub.email, subject: item.subject, body: item.body)
             lastVia = res.via
             if res.ok {
@@ -557,7 +565,8 @@ final class ReleaseSubscribers {
             } else {
                 failed += 1
                 lastError = res.note
-                ReleaseSubscribersStore.recordFailure(book: &book, app: app, version: version, email: item.sub.email, error: res.note)
+                ReleaseSubscribersStore.recordFailure(book: &book, app: app, version: version, email: item.sub.email,
+                                                      error: res.maySent ? Job.maySentNote : res.note)
                 persist()
             }
             let remaining = prepared.count - index - 1

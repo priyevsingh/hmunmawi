@@ -56,9 +56,9 @@ final class AIPolicyService {
         return obj["defer"] as? Bool != true
     }
 
-    private static func scriptURL() -> URL? {
+    static func scriptURL() -> URL? {
         if AIPolicyPaths.usesHubAdapter { return AIPolicyPaths.hubScript }
-        return Bundle.main.url(forResource: "ai_policy", withExtension: "py")
+        return BundledFile.url("ai_policy.py")
     }
 
     nonisolated static func run(_ args: [String]) async -> (Int, String) {

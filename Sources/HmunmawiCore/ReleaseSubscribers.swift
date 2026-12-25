@@ -563,20 +563,17 @@ public enum ReleaseSubscribersStore {
         return b[0] == a[0] && b[1] == a[1] && a[2] > 0 && a[2] != b[2]
     }
 
-    /// Loads `release-subscribers.json` (ignoring missing, empty, invalid, or >= 5 MB files).
+    /// Loads `release-subscribers.json` (an empty book when it is missing, empty or unreadable; `save` never replaces
+    /// an unreadable one, see `OwnFile`).
     public static func load(_ url: URL) -> ReleaseSubscribersBook {
-        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        if let size = attrs?[.size] as? NSNumber, size.int64Value >= 5_000_000 {
-            return ReleaseSubscribersBook()
-        }
-        guard let data = try? Data(contentsOf: url), data.count < 5_000_000, !data.isEmpty else {
-            return ReleaseSubscribersBook()
-        }
-        return (try? JSONDecoder().decode(ReleaseSubscribersBook.self, from: data)) ?? ReleaseSubscribersBook()
+        OwnFile.read(ReleaseSubscribersBook.self, from: url).value ?? ReleaseSubscribersBook()
     }
 
     /// Saves `book` atomically with `.completeFileProtection` and `0o600` permissions, capping audit logs.
-    public static func save(_ book: ReleaseSubscribersBook, to url: URL) {
+    /// Returns false, and changes nothing, when the file there can't be read.
+    @discardableResult
+    public static func save(_ book: ReleaseSubscribersBook, to url: URL) -> Bool {
+        guard !OwnFile.read(ReleaseSubscribersBook.self, from: url).isUnreadable else { return false }
         var trimmed = book
         if let ids = trimmed.processedMailIDs, ids.count > 2000 {
             trimmed.processedMailIDs = Array(ids.suffix(2000))
@@ -587,9 +584,10 @@ public enum ReleaseSubscribersStore {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? enc.encode(trimmed) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+        guard let data = try? enc.encode(trimmed),
+              (try? data.write(to: url, options: [.atomic, .completeFileProtection])) != nil else { return false }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        return true
     }
 
     /// Imports subscribers from `raw`, merging apps and names without ever auto-resubscribing opted-out addresses.
@@ -710,7 +708,10 @@ public enum ReleaseSubscribersStore {
         allowResend: Bool = false
     ) -> [ReleaseSubscriber] {
         let key = deliveryKey(app: app, version: version)
-        let alreadySent = Set((book.deliveries[key]?.sentEmails ?? []).map { $0.lowercased() })
+        // Handed over without an answer (a crash or a lost connection mid-send) counts as sent: only a resend you
+        // choose for that one person writes to them again.
+        let unsure = (book.deliveries[key]?.failedEmails ?? [:]).filter { $0.value == Job.maySentNote }.keys
+        let alreadySent = Set(((book.deliveries[key]?.sentEmails ?? []) + unsure).map { $0.lowercased() })
         let filterSet: Set<String>? = onlyEmails.flatMap { list in
             let cleaned = list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
             return cleaned.isEmpty ? nil : Set(cleaned)
@@ -729,8 +730,15 @@ public enum ReleaseSubscribersStore {
         let key = deliveryKey(app: app, version: version)
         guard let log = book.deliveries[key] else { return nil }
         let lower = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if maySent(in: book, app: app, version: version, email: email) { return "" }
         guard log.sentEmails.contains(where: { $0.lowercased() == lower }) else { return nil }
         return log.lastSentAt ?? ""
+    }
+
+    /// Handed over to the mail server but never confirmed (the app stopped, or no answer came).
+    public static func maySent(in book: ReleaseSubscribersBook, app: String, version: String, email: String) -> Bool {
+        let lower = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return book.deliveries[deliveryKey(app: app, version: version)]?.failedEmails?[lower] == Job.maySentNote
     }
 
     /// Per-recipient draft override inside a `release.notify` job payload.

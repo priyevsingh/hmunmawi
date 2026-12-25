@@ -302,7 +302,8 @@ public struct URLSessionTransport: HTTPTransport {
                                let continuation: CheckedContinuation<(Data, HTTPURLResponse), any Error> }
         private let lock = NSLock()
         private var entries: [Int: Entry] = [:]
-        private(set) lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        /// No web cache: every answer is used once, and the cache kept about a thousand old ones in memory.
+        private(set) lazy var session = URLSession(configuration: NetworkGate.sessionConfiguration, delegate: self, delegateQueue: nil)
 
         func track(_ task: URLSessionDataTask, limit: Int, continuation: CheckedContinuation<(Data, HTTPURLResponse), any Error>) {
             lock.withLock { entries[task.taskIdentifier] = Entry(limit: limit, continuation: continuation) }
@@ -354,6 +355,12 @@ public struct URLSessionTransport: HTTPTransport {
 /// and secrets filled in by the app so the add-on never holds them.
 public struct NetworkGate: Sendable {
     static let maxResponseBytes = 20 * 1024 * 1024
+    static var sessionConfiguration: URLSessionConfiguration {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return c
+    }
     static let allowedMethods: Set<String> = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 
     let secrets: any SecretStore

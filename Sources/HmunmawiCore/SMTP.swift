@@ -72,7 +72,10 @@ public struct SMTPMessage: Sendable, Equatable {
 
 public struct SMTPError: Error, Sendable, Equatable {
     public let message: String
-    public init(_ m: String) { message = m }
+    /// The whole message was handed over but the server's answer never came: it may have gone out, so it must not
+    /// be sent again without a look in the Sent folder.
+    public let maySent: Bool
+    public init(_ m: String, maySent: Bool = false) { message = m; self.maySent = maySent }
 }
 
 public protocol SMTPTransport: Sendable {
@@ -176,8 +179,14 @@ public enum SMTPClient {
         _ = try await session.command("RCPT TO:<\(message.to)>", expect: [250, 251])
         _ = try await session.command("DATA", expect: [354])
         let wire = buildPayload(message: message, from: config.from, now: now)
-        try await transport.send(Data(wire.utf8))
-        let dataReply = try await session.readReply()
+        // From here on the server may already have the message: a lost answer means "not sure", never "not sent".
+        let dataReply: (code: Int, lines: [String])
+        do {
+            try await transport.send(Data(wire.utf8))
+            dataReply = try await session.readReply()
+        } catch {
+            throw SMTPError("The mail server didn't confirm the message. \(Job.maySentNote)", maySent: true)
+        }
         guard dataReply.code == 250 else {
             throw SMTPError("The SMTP server didn't accept the message: \(String((dataReply.lines.last ?? "").prefix(120)))")
         }

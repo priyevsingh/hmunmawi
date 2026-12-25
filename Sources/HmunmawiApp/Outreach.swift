@@ -254,12 +254,31 @@ enum Outreach {
     static let sideURL = URL.hmSupport.appending(path: "outreach-extra.json")
 
     static func side() -> Side {
-        guard let d = try? Data(contentsOf: sideURL), d.count < 5_000_000, let s = try? JSONDecoder().decode(Side.self, from: d) else { return Side() }
-        return s
+        OwnFile.read(Side.self, from: sideURL).value ?? Side()
+    }
+
+    /// Your marks (with "Don't contact again") are there but can't be read: nothing is sent and nothing is saved over them.
+    static var sideUnreadable: Bool { OwnFile.read(Side.self, from: sideURL).isUnreadable }
+
+    /// Why a mail to this entry must not go out now, checked again right before a send: you may have marked it
+    /// "Don't contact again" while the draft was waiting.
+    static func sendBlock(for item: OItem, side: Side, unreadable: Bool, inReview: Bool) -> String? {
+        if unreadable { return OwnFile.problem("outreach notes") + " Nothing was sent." }
+        let extra = side.extras[item.id]
+        if extra?.dnc == true { return "\(item.outlet) is marked “Don't contact again”, so nothing was sent." }
+        if extra?.embargo == true, inReview { return "\(item.outlet) got this under embargo and the app is still in review, so nothing was sent." }
+        return nil
+    }
+
+    @MainActor static func inReview(_ item: OItem, model: AppModel) -> Bool {
+        model.snapshots("release.check").contains {
+            $0.app?.localizedCaseInsensitiveContains(item.app) == true && ($0.payload[path: "state"]?.string ?? "").contains("REVIEW")
+        }
     }
 
     /// One change to the file as it is now (the routine and the screen may both write).
     static func changeSide(_ edit: (inout Side) -> Void) {
+        guard !sideUnreadable else { return }
         var s = side()
         edit(&s)
         s.suggestions = Array(s.suggestions.suffix(2000))
@@ -268,6 +287,7 @@ enum Outreach {
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try? FileManager.default.createDirectory(at: sideURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? enc.encode(s).write(to: sideURL, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: sideURL.path)
     }
 
     // MARK: Sure bookkeeping & 1-click Undo

@@ -91,7 +91,7 @@ struct AppsPager: View {
                 let empty = Self.emptyState(project)
                 ContentUnavailableView(empty.title, systemImage: project.kind == .website ? "globe" : "app.badge",
                                        description: Text(empty.detail))
-                    .padding(.top, 40)
+                    .padding(.top, 40).frame(maxWidth: .infinity)
             } else if apps.isEmpty, ComingSoon.releases(model).isEmpty {
                 let empty = Self.emptyState(ascConnected: SetupState.ascConnected(model), isSample: model.isDemo)
                 ContentUnavailableView {
@@ -110,7 +110,7 @@ struct AppsPager: View {
                         .buttonStyle(.pillProminent)
                     }
                 }
-                .padding(.top, 40)
+                .padding(.top, 40).frame(maxWidth: .infinity)
             }
             if apps.count > 1 || model.isDemo {
                 HStack(spacing: 10) {

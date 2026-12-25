@@ -97,7 +97,8 @@ struct FlowMap: View {
     }
 
     private var note: String {
-        (model.snapshots("flow.snapshot").first?.payload[path: "notes"]?.array?.compactMap(\.string) ?? []).joined(separator: " ")
+        ((model.snapshots("flow.snapshot").first?.payload[path: "notes"]?.array?.compactMap(\.string) ?? [])
+            + [ReachTotal.leftOut(model)].compactMap { $0 }).joined(separator: " ")
     }
 
     static func pct(_ r: Double) -> String {

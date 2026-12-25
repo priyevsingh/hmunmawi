@@ -113,6 +113,7 @@ struct MonthBars: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 CardHeader(symbol: "calendar", title: "Earned by month", tint: Brand.Category.money,
+                           caption: ProjectStore.shared.selected == nil ? nil : "All your apps, not only this project",
                            info: CardInfo.facts(model, "What your apps earned after Apple's cut, per month." + Self.barsNote(reported),
                                                 ["earnings.months", "finance.month", "revenue.daily"],
                                                 period: "\(months.first?.label ?? "") to \(months.last?.label ?? "")"))

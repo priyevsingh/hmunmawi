@@ -9,7 +9,8 @@ public enum Resilience {
     public static let keepDaysLarge = 2
     /// The app's own files in its support folder (settings, lists you made). A restore puts back only these names.
     public static let ownFiles = ["config.json", "projects.json", "offercodes.json", "costs.json", "credits.json",
-                                  "competitors.json", "automations.json", "joblists", "payouts.json", "banks", "outreach.json", "changes.json", "routines-deleted.json"]
+                                  "competitors.json", "automations.json", "joblists", "payouts.json", "banks", "outreach.json", "changes.json", "routines-deleted.json",
+                                  "outreach-extra.json", "release-subscribers.json", "wording-rules.json", "deal-listings.json"]
 
     public enum StartupResult: Equatable, Sendable {
         case healthy
@@ -310,6 +311,10 @@ extension Resilience {
                 let staged = support.appending(path: "." + f.lastPathComponent + ".restoring")
                 try? fm.removeItem(at: staged)
                 guard (try? fm.copyItem(at: f, to: staged)) != nil else { continue }
+                // A list that was already damaged when it was backed up never replaces one that still reads.
+                if damaged(staged), fm.fileExists(atPath: dest.path), !damaged(dest) { try? fm.removeItem(at: staged); continue }
+                keepOptOuts(from: dest, into: staged)
+                if privateFiles.contains(f.lastPathComponent) { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path) }
                 if fm.fileExists(atPath: dest.path) { _ = try? fm.replaceItemAt(dest, withItemAt: staged) }
                 else { try? fm.moveItem(at: staged, to: dest) }
                 try? fm.removeItem(at: staged)
@@ -326,6 +331,69 @@ extension Resilience {
         return Restored(file: URL(fileURLWithPath: path).lastPathComponent, state: true, preferences: prefs, madeAt: made, kept: kept)
     }
 
+    /// Files with other people's addresses: readable only by you.
+    static let privateFiles: Set<String> = ["release-subscribers.json", "outreach-extra.json", "deal-listings.json"]
+
+    /// A list that is there but isn't readable JSON. Folders and missing files are never "damaged".
+    static func damaged(_ url: URL) -> Bool {
+        guard url.lastPathComponent.contains(".json") else { return false }
+        if case .unreadable = OwnFile.read(JSONValue.self, from: url) { return true }
+        return false
+    }
+
+    /// A restore never undoes someone's "stop": people who unsubscribed, bounced or were removed since the backup, and
+    /// contacts marked "Don't contact again", stay that way; and who already got which update stays known, so nobody
+    /// gets it twice. People and marks added since the backup are kept too. `backup` is the staged copy about to replace `live`. Anything unreadable is left as it is.
+    static func keepOptOuts(from live: URL, into backup: URL) {
+        switch live.lastPathComponent {
+        case "release-subscribers.json":
+            guard let now = OwnFile.read(ReleaseSubscribersBook.self, from: live).value,
+                  var old = OwnFile.read(ReleaseSubscribersBook.self, from: backup).value else { return }
+            for s in now.subscribers {
+                if let i = old.subscribers.firstIndex(where: { $0.email.caseInsensitiveCompare(s.email) == .orderedSame }) {
+                    old.subscribers[i].unsubscribedAt = old.subscribers[i].unsubscribedAt ?? s.unsubscribedAt
+                    old.subscribers[i].bouncedAt = old.subscribers[i].bouncedAt ?? s.bouncedAt
+                    old.subscribers[i].removedAt = old.subscribers[i].removedAt ?? s.removedAt
+                    let except = Set(old.subscribers[i].exceptApps ?? []).union(s.exceptApps ?? [])
+                    old.subscribers[i].exceptApps = except.isEmpty ? nil : except.sorted()
+                } else { old.subscribers.append(s) }
+            }
+            for (key, log) in now.deliveries {
+                guard var was = old.deliveries[key] else { old.deliveries[key] = log; continue }
+                let known = Set(was.sentEmails.map { $0.lowercased() })
+                was.sentEmails += log.sentEmails.filter { !known.contains($0.lowercased()) }
+                was.failedEmails = (was.failedEmails ?? [:]).merging(log.failedEmails ?? [:]) { _, new in new }
+                old.deliveries[key] = was
+            }
+            ReleaseSubscribersStore.save(old, to: backup)
+        case "outreach-extra.json":
+            func object(_ u: URL) -> [String: Any]? {
+                (try? Data(contentsOf: u)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            }
+            guard let now = object(live)?["extras"] as? [String: [String: Any]], var old = object(backup) else { return }
+            var extras = old["extras"] as? [String: [String: Any]] ?? [:]
+            for (id, x) in now {
+                extras[id] = (extras[id] ?? [:]).merging(x) { was, _ in was }   // the backup's words, plus what's new since
+                if x["dnc"] as? Bool == true { extras[id]?["dnc"] = true }
+            }
+            old["extras"] = extras
+            if let d = try? JSONSerialization.data(withJSONObject: old, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: backup, options: .atomic) }
+        default: break
+        }
+    }
+
+    /// Emails waiting in a restored backup may have been sent after it was made: they ask before they go out again.
+    static func markWaitingMail(_ path: String) {
+        guard let db = try? SQLiteConnection(path: path) else { return }
+        try? db.execute("UPDATE jobs SET last_error = ? WHERE state = 'waiting_approval' AND kind IN ('outreach.send', 'deal.email')",
+                        [.text(Job.sendStarted)])
+        // The same email asked for by an agent waits as a request with the command inside.
+        try? db.execute("""
+            UPDATE jobs SET last_error = ? WHERE state = 'waiting_approval' AND kind = 'agent.request'
+            AND json_valid(payload) AND json_extract(payload, '$.command') = 'outreach-send'
+            """, [.text(Job.sendStarted)])
+    }
+
     /// Replaces the live database with `source`: copied beside first (a failed copy leaves the live one untouched),
     /// the live file's journal folded in and removed before the swap (never replayed onto the restored file).
     /// With `keepNewer`, rows the backup can't have (irreplaceable ones recorded after it) and your newest add-on
@@ -337,8 +405,9 @@ extension Resilience {
         try? fm.removeItem(atPath: staged)
         do { try fm.copyItem(atPath: source, toPath: staged) } catch { try? fm.removeItem(atPath: staged); throw error }
         let kept = keepNewer && fm.fileExists(atPath: live) ? keepNewerRows(from: live, into: staged) : 0
+        markWaitingMail(staged)
         // The merge opened the copy: fold its journal in so the swapped file is complete on its own.
-        if keepNewer { checkpoint(staged); for side in ["-wal", "-shm"] { try? fm.removeItem(atPath: staged + side) } }
+        do { checkpoint(staged); for side in ["-wal", "-shm"] { try? fm.removeItem(atPath: staged + side) } }
         if fm.fileExists(atPath: live) {
             checkpoint(live)
             for side in ["-wal", "-shm"] { try? fm.removeItem(atPath: live + side) }

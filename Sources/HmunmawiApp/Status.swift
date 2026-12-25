@@ -16,7 +16,11 @@ struct SystemStatus {
         let id: Int64
         let at: Date
         let text: String
+        /// Something that did not work (a backup that never reached iCloud): never listed as healed.
+        var open = false
     }
+    /// What went wrong and wasn't put right by Hmunmawi itself.
+    static let notHealed: Set<String> = ["backup.failed", "backup.icloud_failed", "backup.icloud_late", "app.crash_report", "app.hang_report"]
 
     var level: Level = .good
     var connections: [Connection] = []
@@ -118,10 +122,11 @@ struct SystemStatus {
             let key = entry.action + "|" + name
             if let g = grouped[key] { grouped[key] = (g.heal, g.count + 1); continue }
             let detail = entry.action.hasPrefix("heal.") ? (entry.subject.map { " · \($0)" } ?? "") : ""
-            grouped[key] = (Heal(id: entry.id, at: Date(timeIntervalSince1970: Double(entry.at) / 1000), text: text + detail), 1)
+            grouped[key] = (Heal(id: entry.id, at: Date(timeIntervalSince1970: Double(entry.at) / 1000), text: text + detail,
+                                      open: Self.notHealed.contains(entry.action)), 1)
         }
         status.heals = grouped.values.map { g in
-            Heal(id: g.heal.id, at: g.heal.at, text: g.count > 1 ? "\(g.heal.text) (×\(g.count))" : g.heal.text)
+            Heal(id: g.heal.id, at: g.heal.at, text: g.count > 1 ? "\(g.heal.text) (×\(g.count))" : g.heal.text, open: g.heal.open)
         }.sorted { $0.at > $1.at }
         status.lastBackup = lastBackup ?? Self.latestBackup(in: backups)
 
@@ -283,18 +288,25 @@ private struct StatusDetail: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Healed automatically, last 24 hours").font(.callout).foregroundStyle(.secondary)
+                let healed = status.heals.filter { !$0.open }, open = status.heals.filter(\.open)
                 if status.heals.isEmpty {
                     Text("Nothing broke. Not even a tiny bit. Show-off.").font(.callout).foregroundStyle(.secondary)
                 }
-                ForEach(status.heals.prefix(8)) { heal in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(heal.at, format: .dateTime.hour().minute()).font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                            .frame(width: 64, alignment: .leading)
-                        Text(heal.text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    }
+                ForEach(healed.prefix(8)) { healRow($0) }
+                if !open.isEmpty {
+                    Text("Went wrong, last 24 hours").font(.callout).foregroundStyle(.secondary).padding(.top, healed.isEmpty ? 0 : 6)
+                    ForEach(open.prefix(8)) { healRow($0) }
                 }
             }
         }
         .padding(20)
+    }
+
+    private func healRow(_ heal: SystemStatus.Heal) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(heal.at, format: .dateTime.hour().minute()).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 64, alignment: .leading)
+            Text(heal.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

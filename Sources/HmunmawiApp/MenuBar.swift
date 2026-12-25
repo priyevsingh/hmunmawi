@@ -148,6 +148,7 @@ struct MenuBarPanel: View {
             // The number beside the icon leads: clicking "3 problems" opens on those problems, "2 waiting" on what waits.
             if settings.number == .problems { connections; needsALook }
             if settings.number == .waiting { waiting }
+            let _ = model.shownDay
             let t = MenuBarFacts.today(model.events, amount: { Money.shared.amount($0) })
             Button { open(model.waiting.isEmpty ? "today" : "log") } label: {
                 VStack(alignment: .leading, spacing: 6) {

@@ -372,8 +372,9 @@ flowchart TD
   it.
 - **Backups:** once a day, on your Mac: a full copy of the database (the last 7 kept, 2 if it grows past 300 MB),
   the settings file whenever it changed, and small daily snapshots (the last 30, plus the first of each month
-  for a year). Optionally an encrypted copy in iCloud Drive. A damaged database is restored from the newest
-  good copy automatically.
+  for a year). Your subscriber, outreach, wording and listing files are included, and bringing back an older copy
+  never undoes an unsubscribe. Optionally an encrypted copy in iCloud Drive. A damaged database is restored from
+  the newest good copy automatically.
 
 </details>
 <details>

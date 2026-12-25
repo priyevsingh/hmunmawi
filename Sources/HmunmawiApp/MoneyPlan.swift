@@ -195,7 +195,8 @@ struct MoneyPlanCard: View {
         KitCard {
             HStack {
                 CardHeader(symbol: "banknote.fill", title: "Payday & profit", tint: Brand.Category.money,
-                           caption: official != nil ? "Apple's finance report + forecasts" : "Forecasts from Apple's daily sales reports",
+                           caption: (official != nil ? "Apple's finance report + forecasts" : "Forecasts from Apple's daily sales reports")
+                               + (ProjectStore.shared.selected == nil ? "" : " · your whole Apple account, not only this project"),
                            info: CardInfo.facts(model, "Next Apple payday is Apple's own finance report for its last finished month, at today's exchange rate, so it moves a little every day and can differ from what your bank received. This month is a forecast from sales so far. Really yours is that forecast minus your costs, before tax.",
                                                 ["finance.month", "revenue.daily"], period: "Apple's fiscal months, not calendar months"))
                 Button { exporting = true } label: { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)

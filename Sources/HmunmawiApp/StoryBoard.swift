@@ -200,11 +200,12 @@ private struct NextRow: View {
     let rank: Int
 
     var body: some View {
+        let step = Plain.readable(item.action ?? item.title), why = Plain.readable(item.outcome ?? item.title)
         HStack(spacing: 10) {
             AppIcon(app: item.app, size: 28, badge: item.symbol, badgeTint: item.tint)
             VStack(alignment: .leading, spacing: 3) {
-                Text(Plain.readable(item.action ?? item.title)).font(.body).fixedSize(horizontal: false, vertical: true)
-                Text(Plain.readable(item.outcome ?? item.title)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(step).font(.body).fixedSize(horizontal: false, vertical: true)
+                if why != step { Text(why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 4)
             Image(systemName: "chevron.right")

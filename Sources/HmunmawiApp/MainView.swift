@@ -184,6 +184,10 @@ struct MainView: View {
             visited.insert(page)
             if model.requestedApp != nil { page = .apps }
         }
+        .onChange(of: page, initial: true) { _, new in
+            Doing.page(new.rawValue)
+            Doing.step("opening a page")
+        }
         .onChange(of: page) { _, new in
             visited.insert(new)
             detail.closeAll()

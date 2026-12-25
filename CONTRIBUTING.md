@@ -67,7 +67,7 @@ open build/Hmunmawi.app --args -HMScrollY 0.8         # start the Today page scr
 open build/Hmunmawi.app --args -HMStyleBoard YES      # developer design boards (never shown to users)
 ```
 
-`scripts/uitest/ax.swift` lists and presses the app's buttons through the Accessibility API, and `scripts/uitest/allow-prompts.swift` answers Hmunmawi's own permission prompts after a rebuild. Both need Accessibility permission for your terminal.
+`scripts/uitest/ax.swift` lists and presses the app's buttons through the Accessibility API, and `scripts/uitest/allow-prompts.swift` answers Hmunmawi's own permission prompts after a rebuild. `python3 scripts/uitest/run.py` clicks through a sealed copy with sample data and measures it (about two minutes). All three need Accessibility permission for your terminal.
 
 ## Sign your commits (DCO)
 

@@ -187,6 +187,14 @@ users. Never rename the service or bundle id for an existing install without add
 keys in memory only). `scripts/launch_smoke.sh` does the same for a 60-second crash check. Neither touches your real
 app, Keychain, preferences, database or live stream.
 
+A fresh copy always opens with the setup sheet. Press **Skip for now** before testing anything else; otherwise you are
+testing pages behind it.
+
+`python3 scripts/uitest/run.py` does this by itself: it launches a sealed copy, skips setup, visits every page in every
+project, opens the big cards, presses the safe buttons, and fails on a crash, an empty or stuck page, a total that
+doesn't match the stored sample data, or a speed limit passed. Run it on a release build before each release, with the
+screen unlocked and no build running (a busy Mac makes the timings wrong).
+
 ## Signing and saved keys
 
 - Saved keys are Keychain items whose access list trusts the app's **designated requirement**: its bundle id,

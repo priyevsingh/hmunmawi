@@ -41,8 +41,7 @@ enum ZohoMCP {
     static var scriptURL: URL? {
         if let hub = OwnerConfig.current.hubURL?.appending(path: "scripts/zoho_mcp.py", directoryHint: .notDirectory),
            FileManager.default.fileExists(atPath: hub.path) { return hub }
-        return Bundle.module.url(forResource: "zoho_mcp", withExtension: "py")
-            ?? Bundle.main.url(forResource: "zoho_mcp", withExtension: "py")
+        return BundledFile.url("zoho_mcp.py")
     }
 
     /// Nil when Claude may run now, else why not (the AI pause policy: session or weekly limit, or a manual pause).

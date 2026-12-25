@@ -381,6 +381,7 @@ struct StoryColumn<Detail: View>: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Open \(title)")
                 .accessibilityAddTraits(.isButton)
+                .accessibilityAction { open() }   // VoiceOver reads it as a button, so pressing it must open the card
             Kit.glow(sentence, tint: tint).font(Kit.outcome).fixedSize(horizontal: false, vertical: true)
             if let number { number }
             if trend.count > 2 {
@@ -524,12 +525,31 @@ private struct MoneyStory: View {
     }
 }
 
+/// How often you were seen, and what that total leaves out.
+@MainActor enum ReachTotal {
+    /// The script feed's own flow when there is one, else what your connections measured (28 days). nil when nothing
+    /// measured it: never a 0 that reads as "nobody".
+    nonisolated static func seen(flow: JSONValue?, google: [JSONValue], bing: [JSONValue], youtube: [JSONValue]) -> Double? {
+        let parts = flow?[path: "sources"]?.array.map { $0.compactMap { $0[path: "value"]?.number } }
+            ?? (google + bing).compactMap { $0[path: "impressions_28d"]?.number } + youtube.compactMap { $0[path: "views_28d"]?.number }
+        return parts.isEmpty ? nil : parts.reduce(0, +)
+    }
+
+    /// Your websites with their own weekly count, which can't be added to a 28-day total: named, so nobody thinks they're in it.
+    static func leftOut(_ model: AppModel) -> String? {
+        guard ProjectStore.shared.selected == nil else { return nil }
+        let sites = Set(model.snapshots("growth.site").compactMap { $0.payload[path: "name"]?.string ?? $0.app }).sorted()
+        return sites.isEmpty ? nil : "Not counted here: \(sites.formatted(.list(type: .and))), which \(sites.count == 1 ? "has its" : "have their") own page."
+    }
+}
+
 private struct ReachStory: View {
     let model: AppModel
 
     var body: some View {
         let flow = model.snapshots("flow.snapshot").first?.payload
-        let seen = (flow?[path: "sources"]?.array ?? []).compactMap { $0[path: "value"]?.number }.reduce(0, +)
+        let seen = ReachTotal.seen(flow: flow, google: model.snapshots("growth.search").map(\.payload),
+                                   bing: model.snapshots("growth.bing").map(\.payload), youtube: model.snapshots("growth.youtube").map(\.payload))
         // First downloads, all apps, day by day.
         let downloads = StoryWords.last(28, of: DailyDownloads.allApps(model))
         // Nothing that measures how people find you is connected: say so instead of showing a 0 that reads as "nobody".
@@ -550,9 +570,9 @@ private struct ReachStory: View {
                                   : "Connect Search Console, Bing or YouTube (Settings → Connections) to see how people find you.")
                                : fastest.map { "\($0.0) is growing fastest: \(Int(($0.1 * 100).rounded()))% of its month came this week." }
                                ?? StoryWords.reachSentence,
-                           number: anyReach ? RollingNumber(key: "reach.seen", value: seen, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) : nil,
+                           number: seen.map { RollingNumber(key: "reach.seen", value: $0, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) },
                            trend: downloads, trendLabel: "First-time downloads a day (all apps)",
-                           footer: anyReach ? StoryWords.reachFooter : nil,
+                           footer: seen != nil ? [StoryWords.reachFooter, ReachTotal.leftOut(model)].compactMap { $0 }.joined(separator: ". ") : nil,
                            info: anyReach ? reachInfo : nil) {
             CardHeader(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web, info: reachInfo)
             GrowthPage(model: model)
@@ -564,16 +584,21 @@ private struct ReachStory: View {
 
 private struct HealthStory: View {
     let model: AppModel
+    private struct Problem { let title: String, value: String }
 
     var body: some View {
         let checks = model.healthChecks
         // With sample data the Mac permissions belong to the setup checklist, not to the sample's health.
-        let problems = checks.filter { $0.level != .good && !(model.isDemo && $0.id == "permissions") }
+        // A connection that isn't working counts too: "everything else runs fine" must be true.
+        let problems = checks.filter { $0.level != .good && !(model.isDemo && $0.id == "permissions") }.map { Problem(title: $0.title, value: $0.value) }
+            + (model.isDemo ? [] : model.status.connections.filter { !$0.healthy }.map { Problem(title: $0.name, value: "isn't working") })
         let trend = model.crashTrend
         let releases = ComingSoon.releases(model).prefix(2)
+        // The big number is one day's; the check inside covers 7 days. Both say so.
+        let crashFree = "Crash-free" + (trend.last.map { " on \($0.0.formatted(.dateTime.day().month(.abbreviated)))" } ?? "")
         StoryColumn(symbol: "heart.text.square.fill", title: "Health", tint: Brand.Category.users,
                     // The sentence says what the big number is; anything that needs a look goes in the footnote.
-                    sentence: trend.last != nil ? (problems.isEmpty ? "Crash-free sessions; everything else runs fine." : (problems.count == 1 ? "Crash-free sessions; 1 thing to look at: \(problems[0].title.prefix(1).lowercased() + problems[0].title.dropFirst())." : "Crash-free sessions; \(problems.count) things to look at, listed below."))
+                    sentence: trend.last != nil ? (problems.isEmpty ? "\(crashFree); the rest runs fine." : (problems.count == 1 ? "\(crashFree); 1 thing to look at: \(problems[0].title)." : "\(crashFree); \(problems.count) things to look at, listed below."))
                         : model.truth.dot == .good || (model.isDemo && problems.isEmpty) ? "Everything is running fine." : problems.isEmpty ? model.truth.sentence : problemLine(problems),
                     number: trend.last.map { RollingNumber(key: "health.crashfree", value: ($0.1 * 10).rounded() / 10,
                                                            format: { String(format: "%.1f%%", $0) }, tint: Brand.Category.users) },
@@ -587,11 +612,11 @@ private struct HealthStory: View {
         }
     }
 
-    private func problemLine(_ problems: [HealthCheck.Check]) -> String {
+    private func problemLine(_ problems: [Problem]) -> String {
         problems.prefix(2).map { "\($0.title): \($0.value)" }.joined(separator: " · ") + (problems.count > 2 ? " · +\(problems.count - 2) more" : "")
     }
 
-    private func footer(problems: [HealthCheck.Check], releases: [ComingSoon.Release]) -> String? {
+    private func footer(problems: [Problem], releases: [ComingSoon.Release]) -> String? {
         var parts: [String] = []
         if !problems.isEmpty { parts.append(problemLine(problems) + ".") }
         if !releases.isEmpty {
@@ -639,29 +664,29 @@ private struct WebsiteStories: View {
 
     var body: some View {
         let search = SearchSites.merge(model.snapshots("growth.search").map(\.payload)) ?? SiteFeed.current(model)?.payload
-        let seen = search?[path: "impressions_28d"]?.number ?? search?[path: "impressions"]?.number ?? 0
-        let clicks = search?[path: "clicks_28d"]?.number ?? search?[path: "clicks"]?.number ?? 0
+        let seen = search?[path: "impressions_28d"]?.number ?? search?[path: "impressions"]?.number
+        let clicks = search?[path: "clicks_28d"]?.number ?? search?[path: "clicks"]?.number
         let position = search?[path: "position_28d"]?.number ?? search?[path: "position"]?.number
-        let visitors = figure("Visitors") ?? 0
+        let visitors = figure("Visitors")   // nil = no source counts it, which is not the same as nobody
         let taps = figure("WhatsApp") ?? figure("Contact") ?? figure("Enquir")
         let posts = SiteFeed.current(model)?.payload[path: "posts"]?.number
         VStack(alignment: .leading, spacing: 26) {
             EqualRowsGrid(minWidth: 300) {
                 StoryColumn(symbol: "magnifyingglass", title: "Search", tint: Brand.Category.web,
-                            sentence: (Int(safe: clicks) == 1 ? "1 person clicked" : "\(Int(safe: clicks)) people clicked") + " through from Google" + (position.map { ", average position \(String(format: "%.1f", $0))." } ?? "."),
-                            number: RollingNumber(key: "web.seen", value: seen, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web),
+                            sentence: clicks == nil ? "How often people find the site on Google." : (Int(safe: clicks!) == 1 ? "1 person clicked" : "\(Int(safe: clicks!)) people clicked") + " through from Google" + (position.map { ", average position \(String(format: "%.1f", $0))." } ?? "."),
+                            number: seen.map { RollingNumber(key: "web.seen", value: $0, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) },
                             trend: [], trendLabel: "", footer: SiteFeed.seenFooter(search),
                             info: CardInfo.facts(model, "Times your pages were shown in search results (impressions), the clicks through to the site, and the average position.",
                                                  model.snapshots("growth.search").isEmpty ? ["growth.site"] : ["growth.search"], period: SiteFeed.seenFooter(search))) {
                     GrowthPage(model: model)
                 }
                 StoryColumn(symbol: "person.2.fill", title: "Visitors", tint: Brand.Category.users,
-                            sentence: visitors > 0 ? "\(Int(safe: visitors)) \(Int(safe: visitors) == 1 ? "person" : "people") visited the site this week\(upDown(figureChange("Visitors")))." : "People who came to the site.",
-                            number: RollingNumber(key: "web.visitors", value: visitors, format: { Int(safe: $0).formatted() }, tint: Brand.Category.users),
-                            trend: [], trendLabel: "", footer: "Visitors in the last 7 days.",
+                            sentence: visitors.map { "\(Int(safe: $0)) \(Int(safe: $0) == 1 ? "person" : "people") visited the site this week\(upDown(figureChange("Visitors")))." } ?? "People who came to the site.",
+                            number: visitors.map { RollingNumber(key: "web.visitors", value: $0, format: { Int(safe: $0).formatted() }, tint: Brand.Category.users) },
+                            trend: [], trendLabel: "", footer: visitors == nil ? "Connect a source that counts visitors." : "Visitors in the last 7 days.",
                             info: CardInfo.facts(model, "People who came to the site, as your site's analytics counts them.", ["section.snapshot"], period: "last 7 days")) {
                     FigureDetail(model: model, symbol: "person.2.fill", title: "Visitors", tint: Brand.Category.users,
-                                 caption: "People who came to the site, last 7 days", value: visitors > 0 ? visitors : nil,
+                                 caption: "People who came to the site, last 7 days", value: visitors,
                                  change: figureChange("Visitors"), prefixes: ["Visitors", "Visits", "Users", "Sessions"],
                                  noSource: "No source counts visitors yet. Connect your site's analytics (PostHog or a script feed section with a \"Visitors\" figure) and they show here.")
                 }
