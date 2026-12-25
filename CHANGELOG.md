@@ -33,6 +33,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - YouTube watch time is left out when YouTube didn't send it (it showed "0 minutes watched"). The crash-free number names its day, and the check inside says "last 7 days".
 - When your workspace keeps page titles as they are, next steps no longer advise rewriting them.
 - One-time offer codes from batches with different end dates show each date, on the Offer codes card and in the Expiry watchdog (both showed the earliest).
+- Zoho Mail through Claude Code no longer says "Claude is paused" on every Mac without a workspace folder: the app now finds its own pause check.
 
 ## 1.9.19 (build 234), 24 Dec 2026
 

@@ -59,4 +59,12 @@ import Testing
         #expect(OfferCodes.endsLine([("2027-01-05", 1), ("2027-01-05T00:00:00Z", 1)]) == "expire \(jan)")
         #expect(OfferCodes.endsLine([]) == nil)
     }
+
+    /// The pause check comes with the app: without it, every Zoho Mail send answered "Claude is paused".
+    @Test func theBundledPauseCheckIsFound() throws {
+        let url = try #require(AIPolicyService.scriptURL())
+        #expect(FileManager.default.isReadableFile(atPath: url.path))
+        #expect(BundledFile.url("zoho_mcp.py") != nil)
+        #expect(BundledFile.url("not-there.py") == nil)   // a missing file is an answer, not a crash
+    }
 }
