@@ -936,7 +936,8 @@ final class AppModel {
                     p.arguments = [path]
                     p.standardInput = FileHandle.nullDevice
                     p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-                    do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
+                    do { try p.run() } catch { return false }
+                    return await Self.finished(p, within: 1800)
                 }.value
                 let after = Self.freeGB()
                 let freed = max(0, after - before)
@@ -948,6 +949,17 @@ final class AppModel {
                 try? await store?.appendAudit(actor: "app", action: "heal.\(kind)", subject: text)
             }
         }
+    }
+
+    /// Waits for a script, at most this long: one that hangs is stopped and counts as not finished.
+    nonisolated static func finished(_ p: Process, within seconds: Double) async -> Bool {
+        let end = Date.now.addingTimeInterval(seconds)
+        while p.isRunning, Date.now < end { try? await Task.sleep(for: .milliseconds(200)) }
+        guard p.isRunning else { return p.terminationStatus == 0 }
+        p.terminate()
+        try? await Task.sleep(for: .seconds(2))
+        if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+        return false
     }
 
     nonisolated static func freeGB() -> Double {

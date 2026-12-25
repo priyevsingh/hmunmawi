@@ -145,7 +145,7 @@ struct HealthCheck: View {
     }
 
     private static func dateCheck(_ id: String, _ symbol: String, _ title: String, date d: Date, note: String?) -> Check? {
-        let days = Calendar.current.dateComponents([.day], from: .now, to: d).day ?? 999
+        let days = ExpiryWatch.daysLeft(d) ?? 999
         var info = InfoModel(icon: .symbol(symbol), tint: Brand.Category.users, title: title, subtitle: d.dayText)
         let when = days < 0 ? ("Expired", "\(-days) \(days == -1 ? "day" : "days") ago") : ("In", "\(days) \(days == 1 ? "day" : "days")")
         info.facts = [info.fact("calendar", "Date", d.dayText), info.fact("hourglass", when.0, when.1), info.fact("info.circle", "Note", note)].compactMap { $0 }

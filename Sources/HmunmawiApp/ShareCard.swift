@@ -373,7 +373,7 @@ struct ShareCard: View {
         case .earned:
             return o.exact ? (money(s.earnedUSD, o), "earned this \(unit(s))") : (pct(s.earnedChange) ?? "New", pct(s.earnedChange) == nil ? "earnings this \(unit(s))" : "earnings vs last \(unit(s))")
         case .mrr:
-            return o.exact ? (money(s.mrrUSD ?? 0, o), "monthly recurring revenue") : (pct(s.mrrChange) ?? "New", "MRR this \(unit(s))")
+            return o.exact ? (money(s.mrrUSD ?? 0, o), "monthly recurring revenue") : (pct(s.mrrChange) ?? "First reading", "MRR this \(unit(s))")
         case .downloads:
             return (Int(safe: s.downloads).formatted(), "downloads this \(unit(s))")
         case .paying:
@@ -404,8 +404,9 @@ struct ShareCard: View {
     static func tiles(_ s: PeriodStats, _ o: CardOptions) -> [Tile] {
         let hero = heroKind(s, o)
         var t: [Tile] = []
-        if hero != .mrr, s.mrrUSD != nil {
-            t.append(Tile(value: o.exact ? money(s.mrrUSD ?? 0, o) : (pct(s.mrrChange) ?? "steady"), label: "MRR"))
+        // No earlier reading to compare with: left out, never called "steady".
+        if hero != .mrr, let mrr = s.mrrUSD, let v = o.exact ? money(mrr, o) : pct(s.mrrChange) {
+            t.append(Tile(value: v, label: "MRR"))
         }
         if hero != .paying, let p = s.paying {
             let d = s.payingBefore.map { p - $0 } ?? 0
@@ -423,7 +424,7 @@ struct ShareCard: View {
     /// Ready-to-post text for X (matches the card's money choice).
     static func caption(_ s: PeriodStats, _ o: CardOptions) -> String {
         var parts: [String] = []
-        if let mrr = s.mrrUSD { parts.append("MRR " + (o.exact ? captionMoney(mrr, o) + (pct(s.mrrChange).map { " (\($0))" } ?? "") : (pct(s.mrrChange) ?? "steady"))) }
+        if let mrr = s.mrrUSD, let v = o.exact ? captionMoney(mrr, o) + (pct(s.mrrChange).map { " (\($0))" } ?? "") : pct(s.mrrChange) { parts.append("MRR " + v) }
         parts.append("\(Int(safe: s.downloads).formatted()) downloads" + (pct(s.downloadsChange).map { " (\($0))" } ?? ""))
         if let p = s.paying { parts.append("\(p) paying") }
         if o.exact, s.earnedUSD > 0 { parts.append(captionMoney(s.earnedUSD, o) + " earned") }

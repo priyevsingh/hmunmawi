@@ -218,7 +218,7 @@ final class ScriptedIMAP: IMAPTransport, @unchecked Sendable {
 
     @Test func theFirstSnapshotIsNotAGoLiveButAChangeIs() throws {
         let history = [snap(t0.addingTimeInterval(-9 * 86_400), live: "4.1.6"), snap(t0.addingTimeInterval(-3 * 86_400), live: "4.1.6"), snap(t0, live: "4.1.7")]
-        let entries = ReleaseTimeline.build(versions: versions, history: history, daily: [], now: t0.addingTimeInterval(3_600))
+        let entries = ReleaseTimeline.build(versions: versions, history: history, daily: [])
         #expect(entries.map(\.version) == ["4.1.7", "4.1.6"])               // newest first
         #expect(entries[0].liveSeenAt == t0 && entries[1].liveSeenAt == nil)  // 4.1.6 was already live when watching began: no guess
     }
@@ -226,15 +226,15 @@ final class ScriptedIMAP: IMAPTransport, @unchecked Sendable {
     @Test func numbersAroundAGoLive() throws {
         let history = [snap(t0.addingTimeInterval(-9 * 86_400), live: "4.1.6"), snap(t0, live: "4.1.7")]
         let daily = (-7 ... -1).map { day($0, units: 3, usd: 1) } + (0 ... 6).map { day($0, units: 5, usd: 2) }
-        let done = ReleaseTimeline.build(versions: versions, history: history, daily: daily, now: t0.addingTimeInterval(8 * 86_400))
+        let done = ReleaseTimeline.build(versions: versions, history: history, daily: daily)
         let e = try #require(done[0].effect)
         #expect(e.downloadsBefore == 3 && e.downloadsAfter == 5 && e.complete)
         #expect(done[0].effectLine() == "First-time downloads a day 3.0 → 5.0 · proceeds a day $1.00 → $2.00 (7 days after; Apple's sales report)")
         // Too little data on one side: no line rather than a made-up one.
-        let thin = ReleaseTimeline.build(versions: versions, history: history, daily: [day(-1, units: 3, usd: 1)], now: t0.addingTimeInterval(8 * 86_400))
+        let thin = ReleaseTimeline.build(versions: versions, history: history, daily: [day(-1, units: 3, usd: 1)])
         #expect(thin[0].effect == nil)
         // Still inside the window: shown as "so far".
-        let partial = ReleaseTimeline.build(versions: versions, history: history, daily: (-7 ... -1).map { day($0, units: 3, usd: 1) } + (0 ... 3).map { day($0, units: 4, usd: 1) }, now: t0.addingTimeInterval(3.5 * 86_400))
+        let partial = ReleaseTimeline.build(versions: versions, history: history, daily: (-7 ... -1).map { day($0, units: 3, usd: 1) } + (0 ... 3).map { day($0, units: 4, usd: 1) })
         #expect(partial[0].effect?.complete == false && partial[0].effectLine()?.contains("so far") == true)
     }
 

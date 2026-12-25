@@ -400,8 +400,12 @@ public enum InsightEngine {
         let before = mean(pts[..<best.i].map(\.value)), after = mean(pts[best.i...].map(\.value))
         guard abs(after - before) / max(abs(before), 1e-9) >= 0.15 else { return nil }
         let up = after > before
-        let pct = before > 0 ? Int((((after - before) / abs(before)) * 100).rounded()) : nil
         let last = pts.last!
+        // A rolling total ("…, 7 days") is told by its newest value, so the figure beside the sentence and its percent
+        // use that same value; one that has already turned back isn't a new level.
+        let told = rollingTitle(m, up: up, last: last.value, before: before) == nil ? after : last.value
+        guard (told > before) == up else { return nil }
+        let pct = before > 0 ? Int((((told - before) / abs(before)) * 100).rounded()) : nil
         var f = finding(m, .newLevel, up: up, significance: min(1, abs(best.t) / 10),
                         title: {
                             if let t = rollingTitle(m, up: up, last: last.value, before: before) { return t }
@@ -414,7 +418,7 @@ public enum InsightEngine {
                             if after.rounded() == 0 { return "No \(lower(m.name)) since \(since) (\(approx(fmt(before, m))) before)" }
                             return "\(plainName(m.name)) \(up ? "up" : "down") since \(since): averaging \(approx(fmtRate(after, m))), \(latest), \(up ? "from" : "down from") \(fmtRate(before, m))"
                         }(),
-                        evidence: "\(up ? "up" : "down") to \(fmt(after, m))",
+                        evidence: "\(up ? "up" : "down") to \(fmt(told, m))",
                         why: "The days since \(pts[best.i].day.formatted(.dateTime.day().month(.abbreviated))) sit clearly apart from the days before, not a one-day blip.",
                         effect: after - before)
         f.deltaPercent = pct

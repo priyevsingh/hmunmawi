@@ -17,7 +17,12 @@ final class ExpiryWatch {
         let expires: Date?
         let note: String?     // why there's no date (couldn't read it)
         var id: String { kind + "|" + name }
-        var days: Int? { expires.map { Int(($0.timeIntervalSinceNow / 86_400).rounded(.down)) } }
+        var days: Int? { expires.flatMap { ExpiryWatch.daysLeft($0) } }
+    }
+
+    /// Calendar days until a date, the way you would count them: tomorrow is 1 at any hour.
+    nonisolated static func daysLeft(_ d: Date, now: Date = .now, calendar cal: Calendar = .current) -> Int? {
+        cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day
     }
 
     /// Plans and trials you type in (a vendor's trial end, a plan that renews or changes price): reminded like
@@ -34,6 +39,7 @@ final class ExpiryWatch {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(Array(newValue.prefix(50))), forKey: Self.plansKey) }
     }
 
+    static let offerKind = "Offer code"
     static let domainsKey = "HMWatchDomains"
     static let membershipKey = "HMMembershipRenews"
     private(set) var web: [Item] = []
@@ -61,6 +67,11 @@ final class ExpiryWatch {
             guard let p = rows.first?.payload, let name = p[path: "name"]?.string,
                   let exp = p[path: "expires"]?.string, let date = iso.date(from: exp) ?? (try? Date(exp, strategy: .iso8601)) else { continue }
             out.append(Item(kind: "Login", name: name, expires: date, note: nil))
+        }
+        // Offer codes: Apple stops them on this day, whoever still holds one. (Their own rule warns you; see statusEvents.)
+        for e in OfferCodes.shared.ending(model) {
+            guard let date = try? Date(e.expires.prefix(10) + "T12:00:00Z", strategy: .iso8601) else { continue }
+            out.append(Item(kind: Self.offerKind, name: e.name, expires: date, note: nil))
         }
         out += web
         if let m = membership { out.append(Item(kind: "Membership", name: "Apple Developer Program", expires: m, note: nil)) }
@@ -90,7 +101,7 @@ final class ExpiryWatch {
         let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())   // your day, not UTC's
         let now = Millis(Date.now.timeIntervalSince1970 * 1000)
         return items(model).compactMap { i in
-            guard let days = i.days else { return nil }
+            guard i.kind != Self.offerKind, let days = i.days else { return nil }   // "offercodes.status" already covers these
             return Event(source: "hmunmawi", kind: "expiry.status", app: nil,
                          payload: .object(["kind": .string(i.kind), "name": .string(i.name), "days_left": .number(Double(days))]),
                          occurredAt: now, dedupeKey: "expiry-\(i.id)-\(day)")

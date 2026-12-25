@@ -159,7 +159,8 @@ final class SearchHealthStore {
         }
         return await MainActor.run {
             var error: NSDictionary?
-            guard let s = NSAppleScript(source: source) else { return .failure(OSAError(message: "couldn't prepare the script")) }
+            // AppleScript runs on the main thread, so Safari gets 15 seconds to answer, not Apple's two minutes.
+            guard let s = NSAppleScript(source: "with timeout of 15 seconds\n\(source)\nend timeout") else { return .failure(OSAError(message: "couldn't prepare the script")) }
             let d = s.executeAndReturnError(&error)
             if let error {
                 let code = error[NSAppleScript.errorNumber] as? Int ?? 0

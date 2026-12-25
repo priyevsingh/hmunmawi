@@ -15,6 +15,15 @@ struct OfferCodesPart: View {
     @State private var webImport = false
     @State private var showDeals = false
     @State private var campaign = ""
+    @State private var showEmails = false
+
+    /// Someone's address stays covered on screen until you ask for it (a shared screen, a screenshot).
+    static func tag(_ name: String, showEmails: Bool) -> String {
+        guard !showEmails, let at = name.firstIndex(of: "@") else { return name }
+        let start = name[..<at].lastIndex(where: { " <(,;".contains($0) }).map(name.index(after:)) ?? name.startIndex
+        let end = name[at...].firstIndex(where: { " >),;".contains($0) }) ?? name.endIndex
+        return name[..<start] + String(name[start..<at].prefix(1)) + "•••" + name[end...]
+    }
 
     /// The App Store id for this app name (from App Store Connect snapshots).
     static func appID(_ app: String, model: AppModel) -> String? {
@@ -124,8 +133,14 @@ struct OfferCodesPart: View {
                 }
                 let tags = codes.campaigns(app: appID).filter { $0.name != "No tag" }
                 if !tags.isEmpty {
-                    Text("Campaigns: " + tags.prefix(6).map { "\($0.name) \($0.count)" }.joined(separator: " · "))
+                    let people = tags.filter { $0.name.contains("@") }.count
+                    HStack(alignment: .firstTextBaseline) {
+                    Text("Campaigns: " + tags.prefix(6).map { "\(Self.tag($0.name, showEmails: showEmails)) \($0.count)" }.joined(separator: " · "))
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if people > 0 {
+                        Button(showEmails ? "Hide emails" : "Show emails") { showEmails.toggle() }.buttonStyle(.borderless).font(.callout)
+                    }
+                    }
                 }
                 let recent = codes.recent(app: appID, limit: 3)
                 if !recent.isEmpty {
@@ -133,7 +148,7 @@ struct OfferCodesPart: View {
                         ForEach(recent) { s in
                             HStack {
                                 Text(s.code).font(.callout.monospaced())
-                                if let tag = s.campaign { Text(tag).font(.callout) }
+                                if let tag = s.campaign { Text(Self.tag(tag, showEmails: showEmails)).font(.callout) }
                                 Text(Ago.text(s.at)).font(.callout).foregroundStyle(.secondary)
                                 Spacer()
                                 Button("Undo") { codes.undo(s) }.buttonStyle(.borderless)

@@ -25,7 +25,7 @@ struct ShieldView: View {
                                  ? (warns.isEmpty ? Quips.pick(["Bulletproof. Apple's reviewers will be bored.", "All clear. Nothing to nitpick, not even a comma.", "Spotless. Ship it like you mean it."])
                                     : Quips.pick(["No blockers, just \(warns.count) bit\(warns.count == 1 ? "" : "s") of polish left.", "Shippable. \(warns.count) optional glow-up\(warns.count == 1 ? "" : "s") if you're feeling fancy."]))
                                  : Quips.pick(["\(blocking.count) rejection magnet\(blocking.count == 1 ? "" : "s") spotted. Let's defuse them.",
-                                               "\(blocking.count) thing\(blocking.count == 1 ? "" : "s") Apple would bounce this for. Dodge incoming.",
+                                               "\(blocking.count) thing\(blocking.count == 1 ? "" : "s") Apple may ask about. Worth a look first.",
                                                "\(blocking.count) banana peel\(blocking.count == 1 ? "" : "s") on the road to review."]),
                                  tint: blocking.isEmpty ? Brand.good : Brand.caution)
                         Spacer()

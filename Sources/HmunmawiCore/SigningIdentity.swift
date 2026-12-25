@@ -42,7 +42,7 @@ public enum SigningIdentity {
     /// What to tell the person when the signature differs from the last launch; nil when it is the same or first run.
     public static func changeNote(previous: String?, current: String?) -> String? {
         guard let previous, !previous.isEmpty, let current, !current.isEmpty, tidy(previous) != tidy(current) else { return nil }
-        return "Hmunmawi is now signed as \(tidy(current)) (before: \(tidy(previous))). Saved keys carry over by themselves, but macOS asks again for each privacy permission. Switch these on again if a connection or routine says it can't reach something:\n"
+        return "This copy of Hmunmawi is signed differently from the last one. Saved keys carry over by themselves, but macOS asks again for each privacy permission. Switch these on again if a connection or routine says it can't reach something:\n"
             + regrantList.map { "• " + $0 }.joined(separator: "\n")
     }
 }

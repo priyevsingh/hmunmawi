@@ -623,9 +623,9 @@ struct InboxPage: View {
                 } right: {
                     GlassPanel(title: "Mail replies", count: mail.count, symbol: "envelope.fill", tint: Brand.Category.web) {
                         if mail.isEmpty { LogRow(title: "No replies in the last 8 days") }
-                        // When the inbox was last read, so an old reply never looks like the latest news.
+                        // How old the newest mail is, so an old reply never looks like the latest news.
                         if let seen = model.events.filter({ $0.kind == "mail.seen" || $0.kind == "mail.reply" }).map(\.occurredAt).max() {
-                            Text("Mail checked \(Ago.text(millis: seen))")
+                            Text("Newest mail \(Ago.text(millis: seen))")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         ForEach(Array(mail.prefix(12).enumerated()), id: \.element.id) { i, event in
@@ -931,10 +931,24 @@ struct EqualRowsGrid: Layout {
     var minWidth: CGFloat = 400
     var spacing: CGFloat = 14
 
-    private struct Row { let range: Range<Int>; let cell: CGFloat; let height: CGFloat }
+    struct Row { let range: Range<Int>; let cell: CGFloat; let height: CGFloat }
 
-    private func rows(_ width: CGFloat, _ subviews: Subviews) -> [Row] {
+    /// The rows already measured, by width. Sizing and placing ask for the same ones, and a grid inside a grid doubled
+    /// that at every level: opening Reach measured the same cards hundreds of times. SwiftUI empties it (the default
+    /// `updateCache`) whenever a card changes, so a card is never cut off by an old height.
+    struct Measured { var rows: [CGFloat: [Row]] = [:] }
+
+    func makeCache(subviews: Subviews) -> Measured { Measured() }
+
+    private func rows(_ width: CGFloat, _ subviews: Subviews, _ cache: inout Measured) -> [Row] {
         let w = EqualRowsPlanning.saneWidth(width)
+        if let known = cache.rows[w] { return known }
+        let made = measure(w, subviews)
+        cache.rows[w] = made
+        return made
+    }
+
+    private func measure(_ w: CGFloat, _ subviews: Subviews) -> [Row] {
         let cols = EqualRowsPlanning.columnCount(width: w, minWidth: minWidth, spacing: spacing)
         let flags = subviews.map { $0[GridFullWidthKey.self] }
         return EqualRowsPlanning.rows(count: subviews.count, fullWidth: flags, columns: cols).compactMap { range in
@@ -947,17 +961,17 @@ struct EqualRowsGrid: Layout {
         }
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) -> CGSize {
         let width = EqualRowsPlanning.saneWidth(proposal.width)
-        let r = rows(width, subviews)
+        let r = rows(width, subviews, &cache)
         let height = r.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, r.count - 1))
         let safeHeight = height.isFinite ? max(0, height) : 0
         return CGSize(width: width, height: safeHeight)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Measured) {
         var y = bounds.minY
-        for row in rows(bounds.width, subviews) {
+        for row in rows(bounds.width, subviews, &cache) {
             for (col, i) in row.range.enumerated() {
                 guard subviews.indices.contains(i) else { continue }
                 let x = bounds.minX + CGFloat(col) * (row.cell + spacing)
