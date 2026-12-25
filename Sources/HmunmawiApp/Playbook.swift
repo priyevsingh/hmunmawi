@@ -143,6 +143,10 @@ enum Playbook {
 
     /// Countries where many people open the App Store page but few download: the page doesn't speak to them.
 
+    /// Your workspace answered that page titles stay as they are: the numbers are still shown, without advice or
+    /// buttons to rewrite a title.
+    static func titlesHeld(_ kind: Suggestion.Kind, phase: String?) -> Bool { kind == .pageTitle && phase == "advice" }
+
     static let pageTitleAction = "Rewrite its title and description so they answer the search directly (keep the address). Clicks are compared 14 days after the new title is live."
 
     /// India stays English: never suggest Hindi or Indian-language screenshot or store localisation.
@@ -405,15 +409,16 @@ struct NextSteps: View {
 
     @ViewBuilder private func row(_ s: Suggestion) -> some View {
         let recorded = actions.action(for: s.id)
+        let titlesHeld = Playbook.titlesHeld(s.kind, phase: recorded?.phase)
         HStack(alignment: .top, spacing: 12) {
             IconBadge(symbol: s.symbol, tint: s.tint, size: 30)
             VStack(alignment: .leading, spacing: 5) {
-                if let worded = wording[s.id] {
+                if let worded = wording[s.id], !titlesHeld {
                     Kit.glow(worded, tint: Brand.caution).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Kit.glow(s.title, tint: Brand.caution).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                     Text(s.why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Text(s.action).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if !titlesHeld { Text(s.action).font(.callout).fixedSize(horizontal: false, vertical: true) }
                 }
                 if s.kind == .storePage {
                     Text("Suggestion only · no changes in App Store Connect")
@@ -444,13 +449,15 @@ struct NextSteps: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                Button(copiedBriefID == s.id ? "Copied" : "Copy prompt") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(Playbook.taskBrief(for: s), forType: .string)
-                    copiedBriefID = s.id
+                if !titlesHeld {
+                    Button(copiedBriefID == s.id ? "Copied" : "Copy prompt") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Playbook.taskBrief(for: s), forType: .string)
+                        copiedBriefID = s.id
+                    }
+                    .buttonStyle(.pill)
+                    .help("Copy a task prompt for an AI agent or your notes.")
                 }
-                .buttonStyle(.pill)
-                .help("Copy a task prompt for an AI agent or your notes.")
                 if PlaybookMode.mode(for: s.kind) == .ask && !PlaybookMode.isAdviceOnly(s.kind)
                     && recorded == nil {
                     Button("Do this") { Task { await PlaybookRunner.enqueueAsk(s, model: model) } }
@@ -459,7 +466,7 @@ struct NextSteps: View {
                 Button("Hide 30d") { withAnimation(.smooth) { store.notUseful(s) } }
                     .buttonStyle(.pill)
                     .help("Hide for 30 days and show fewer like it.")
-                if !PlaybookMode.isAdviceOnly(s.kind) {
+                if !PlaybookMode.isAdviceOnly(s.kind) && !titlesHeld {
                     Button("Done") { doneChoice = "live"; doneNote = ""; doneDate = .now; doneItem = s }
                         .buttonStyle(.pillProminent)
                         .help("Mark as already live or scheduled.")

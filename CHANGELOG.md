@@ -30,6 +30,8 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - VoiceOver can open the Today cards; empty Today pages are centred; Apple news titles no longer show Markdown marks.
 - A freeze of a second or more says in the log what the app was on and whether it was busy or waiting for the Mac, and a short freeze no longer hides a long one in the same minute.
 - Answers from connected services are no longer kept in a web cache, and a year of sales is read again only when something changed, not every 20 seconds.
+- YouTube watch time is left out when YouTube didn't send it (it showed "0 minutes watched"). The crash-free number names its day, and the check inside says "last 7 days".
+- When your workspace keeps page titles as they are, next steps no longer advise rewriting them.
 
 ## 1.9.19 (build 234), 24 Dec 2026
 

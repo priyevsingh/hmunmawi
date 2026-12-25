@@ -224,7 +224,7 @@ struct HealthCheck: View {
             else if rates.count > 1 { crash.paragraphs += zip(rates, rates.map { Stability.liveLine(app: $0.app, events: model.events) }).compactMap { r, l in l.map { "\(r.app): \($0.prefix(1).lowercased() + $0.dropFirst())." } } }
             crash.points = trend
             out.append(Check(id: "crash", symbol: crashing.isEmpty ? "checkmark.shield.fill" : "bolt.trianglebadge.exclamationmark.fill",
-                             title: "Crash-free",
+                             title: "Crash-free, last 7 days",
                              value: (crashing.first?.percent ?? overallRate).map { String(format: "%.1f%%", $0) } ?? "All apps",
                              apps: rates.map(\.app), level: crashing.isEmpty ? .good : .bad, detail: crash))
         }

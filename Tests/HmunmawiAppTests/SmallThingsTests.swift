@@ -26,4 +26,17 @@ import Testing
         #expect(s.heals.filter(\.open).map(\.text) == ["Today's backup didn't reach iCloud Drive"])
         #expect(s.heals.filter { !$0.open }.map(\.text) == ["Daily backup saved"])
     }
+
+    /// Watch time YouTube never sent is left out, not shown as 0 minutes.
+    @Test func watchTimeIsOnlyShownWhenYouTubeSentIt() {
+        #expect(GrowthPage.youtubeLine(subscribers: 8, videos: 53, minutes: nil) == "8 subscribers, 53 videos.")
+        #expect(GrowthPage.youtubeLine(subscribers: 1, videos: 1, minutes: 45) == "1 subscriber, 45 minutes watched across 1 video.")
+    }
+
+    /// "Titles stay as they are" and "rewrite its title" never stand together.
+    @Test func heldTitlesGetNoRewriteAdvice() {
+        #expect(Playbook.titlesHeld(.pageTitle, phase: "advice"))
+        #expect(!Playbook.titlesHeld(.pageTitle, phase: "planned") && !Playbook.titlesHeld(.pageTitle, phase: nil))
+        #expect(!Playbook.titlesHeld(.channel, phase: "advice"))
+    }
 }

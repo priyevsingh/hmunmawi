@@ -652,7 +652,7 @@ struct GrowthPage: View {
                             hero: p[path: "views_28d"]?.number ?? n(p[path: "views"]),
                             heroLabel: p[path: "views_28d"] == nil ? "views, all time" : "views",
                             sentence: (p[path: "best_video_7d.title"]?.string.map { "Best this week: \u{201C}\($0)\u{201D} (\(Int(n(p[path: "best_video_7d.views"]))) views). " } ?? "")
-                                + "\(Int(n(p[path: "subscribers"]))) subscribers, \(Self.watched(n(p[path: "watch_minutes_28d"]))) watched across \(Int(n(p[path: "videos"]))) videos.",
+                                + Self.youtubeLine(subscribers: Int(n(p[path: "subscribers"])), videos: Int(n(p[path: "videos"])), minutes: p[path: "watch_minutes_28d"]?.number),
                             figures: [("Subscribers", n(p[path: "subscribers"])), ("Videos", n(p[path: "videos"]))],
                             recent: p[path: "views_7d"]?.number, points: trend("youtube_subscribers"), index: 1,
                             detail: InfoModel.from(.make("YouTube", "play.rectangle.fill", Brand.Category.video, model: model, kinds: [("growth.youtube", "Channel")])))
@@ -820,6 +820,12 @@ extension GrowthPage {
 /// One channel's shot: icon and name, the hero number counting up, one sentence, two figures, and the share of
 /// the 28 days that came in the last 7 (only when the channel reports both).
 extension GrowthPage {
+    /// Watch time only when YouTube sent it: a channel without that access says nothing, never "0 minutes".
+    static func youtubeLine(subscribers: Int, videos: Int, minutes: Double?) -> String {
+        let people = "\(subscribers) \(subscribers == 1 ? "subscriber" : "subscribers")", clips = "\(videos) \(videos == 1 ? "video" : "videos")"
+        return minutes.map { "\(people), \(watched($0)) watched across \(clips)." } ?? "\(people), \(clips)."
+    }
+
     /// "45 minutes", "1 hour", "12 hours".
     static func watched(_ minutes: Double) -> String {
         if minutes < 60 { return "\(Int(minutes.rounded())) \(Int(minutes.rounded()) == 1 ? "minute" : "minutes")" }

@@ -572,7 +572,7 @@ private struct ReachStory: View {
                                ?? StoryWords.reachSentence,
                            number: seen.map { RollingNumber(key: "reach.seen", value: $0, format: { Int(safe: $0).formatted() }, tint: Brand.Category.web) },
                            trend: downloads, trendLabel: "First-time downloads a day (all apps)",
-                           footer: seen != nil ? [StoryWords.reachFooter, ReachTotal.leftOut(model)].compactMap { $0 }.joined(separator: " ") : nil,
+                           footer: seen != nil ? [StoryWords.reachFooter, ReachTotal.leftOut(model)].compactMap { $0 }.joined(separator: ". ") : nil,
                            info: anyReach ? reachInfo : nil) {
             CardHeader(symbol: "chart.line.uptrend.xyaxis", title: "Reach", tint: Brand.Category.web, info: reachInfo)
             GrowthPage(model: model)
@@ -594,9 +594,11 @@ private struct HealthStory: View {
             + (model.isDemo ? [] : model.status.connections.filter { !$0.healthy }.map { Problem(title: $0.name, value: "isn't working") })
         let trend = model.crashTrend
         let releases = ComingSoon.releases(model).prefix(2)
+        // The big number is one day's; the check inside covers 7 days. Both say so.
+        let crashFree = "Crash-free sessions" + (trend.last.map { " on \($0.0.formatted(.dateTime.day().month(.abbreviated)))" } ?? "")
         StoryColumn(symbol: "heart.text.square.fill", title: "Health", tint: Brand.Category.users,
                     // The sentence says what the big number is; anything that needs a look goes in the footnote.
-                    sentence: trend.last != nil ? (problems.isEmpty ? "Crash-free sessions; everything else runs fine." : (problems.count == 1 ? "Crash-free sessions; 1 thing to look at: \(problems[0].title)." : "Crash-free sessions; \(problems.count) things to look at, listed below."))
+                    sentence: trend.last != nil ? (problems.isEmpty ? "\(crashFree); everything else runs fine." : (problems.count == 1 ? "\(crashFree); 1 thing to look at: \(problems[0].title)." : "\(crashFree); \(problems.count) things to look at, listed below."))
                         : model.truth.dot == .good || (model.isDemo && problems.isEmpty) ? "Everything is running fine." : problems.isEmpty ? model.truth.sentence : problemLine(problems),
                     number: trend.last.map { RollingNumber(key: "health.crashfree", value: ($0.1 * 10).rounded() / 10,
                                                            format: { String(format: "%.1f%%", $0) }, tint: Brand.Category.users) },
