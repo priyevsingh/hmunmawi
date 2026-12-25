@@ -345,20 +345,14 @@ public struct DealListingsBook: Codable, Sendable, Equatable {
 
 public enum DealListingsStore {
     public static let fileName = "deal-listings.json"
-    private static let maxBytes = 5_000_000
 
     public static func load(_ url: URL) -> DealListingsBook {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let sz = (attrs[.size] as? NSNumber)?.intValue,
-              sz > 0, sz < maxBytes,
-              let data = try? Data(contentsOf: url),
-              let book = try? JSONDecoder().decode(DealListingsBook.self, from: data) else {
-            return DealListingsBook()
-        }
-        return book
+        OwnFile.read(DealListingsBook.self, from: url).value ?? DealListingsBook()
     }
 
+    /// Never replaces a file it can't read (see `OwnFile`).
     public static func save(_ book: DealListingsBook, to url: URL) {
+        guard !OwnFile.read(DealListingsBook.self, from: url).isUnreadable else { return }
         let dir = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let enc = JSONEncoder()

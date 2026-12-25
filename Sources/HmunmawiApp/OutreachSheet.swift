@@ -516,6 +516,10 @@ struct OutreachDetail: View {
         if let p = Wording.rules.problem(draftSubject + "\n" + draft) {
             note = "Blocked by Words I never use: \(p)"; return
         }
+        if let block = Outreach.sendBlock(for: item, side: Outreach.side(), unreadable: Outreach.sideUnreadable,
+                                          inReview: Outreach.inReview(item, model: model)) {
+            note = block; return
+        }
         busy = true; defer { busy = false }
         let r = await MailSender.send(to: to, subject: draftSubject, body: draft)
         note = r.note

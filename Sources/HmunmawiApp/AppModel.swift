@@ -36,7 +36,11 @@ final class AppModel {
     /// Newest daily snapshot per kind (one per app), built once per refresh so views never scan all events.
     private(set) var snapshotCache: [String: [StoredEvent]] = [:]
     private(set) var overviewFacts: OverviewFacts?
-    @ObservationIgnored private var snapshotRevision: Int = 0
+    /// Goes up when the snapshots or the day really changed. Observed on purpose: a screen that got its rows from the
+    /// memo below still has to redraw when newer ones arrive (Dec 2026: Today kept showing an earlier visitor count).
+    private(set) var snapshotRevision: Int = 0
+    /// The local day the screens were last built for, so "today" starts again at midnight even with no new event.
+    private(set) var shownDay = ""
     @ObservationIgnored private var visibleSnapshotMemo: (sig: String, map: [String: [StoredEvent]])?
 
     /// O(1) cached visible snapshots per kind; only re-filters if snapshotRevision, selected project, addOns, or DisconnectedConnections changed.
@@ -44,7 +48,7 @@ final class AppModel {
         let disconnected = DisconnectedConnections.all()
         let addOnSig = addOns.map { "\($0.id):\($0.approved):\($0.missing.count)" }.joined(separator: ",")
         let projectID = ProjectStore.shared.selectedID ?? "all"
-        let sig = "\(snapshotRevision)|\(projectID)|\(disconnected.sorted().joined(separator: ","))|\(addOnSig)"
+        let sig = "\(snapshotRevision)|\(projectID)|\(ProjectStore.shared.projects.hashValue)|\(disconnected.sorted().joined(separator: ","))|\(addOnSig)"
         if let memo = visibleSnapshotMemo, memo.sig == sig { return memo.map }
         let filtered = visibleSnapshots(snapshotCache).mapValues { rows in
             rows.filter { ProjectStore.shared.shows($0.app) }
@@ -69,7 +73,6 @@ final class AppModel {
         return out
     }
 
-    /// Drop snapshots from add-ons that are disconnected or not connected; keep core, built-in and sample sources.
     /// Drop snapshots from add-ons that are disconnected or not connected; keep core, built-in and sample sources.
     func visibleSnapshots(_ cache: [String: [StoredEvent]]) -> [String: [StoredEvent]] {
         let disconnected = DisconnectedConnections.all()
@@ -277,8 +280,17 @@ final class AppModel {
         await refresh()
     }
 
+    /// The day and time backups were last looked at. Looked at once a day, then hourly: a backup that failed or had no
+    /// room is tried again, but not (with its Keychain and iCloud reads) every 20 seconds.
+    @ObservationIgnored private var backupLook: (day: String, at: Date)?
+    nonisolated static func backupLookDue(_ last: (day: String, at: Date)?, today: String, now: Date) -> Bool {
+        guard let last else { return true }
+        return last.day != today || now.timeIntervalSince(last.at) >= 3600
+    }
+
     func backUpIfDue() async {
-        guard let liveStore else { return }
+        guard let liveStore, Self.backupLookDue(backupLook, today: Resilience.today(), now: .now) else { return }
+        backupLook = (Resilience.today(), .now)
         _ = try? await Resilience.backUpIfDue(store: liveStore, settings: configURL, backups: backupsDirectory)
         await Backups.shared.runIfDue(store: liveStore)
     }
@@ -698,7 +710,8 @@ final class AppModel {
             }
             let failingJobs = jobStates.filter { $0.value == "failed" }.keys.sorted().joined(separator: ",")
             let webhookAt = LivePurchases.shared.ascWebhookReport?.at.timeIntervalSince1970 ?? 0
-            let signature = "\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
+            let day = Date.now.localDay
+            let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
             var iw = insightWindow
@@ -732,9 +745,13 @@ final class AppModel {
             let native = NativeApps.snapshots(events: fresh + salesRowsForProjects, short: { ComingSoon.shortName($0) })
             if !native.isEmpty { cache["app.snapshot"] = (cache["app.snapshot"] ?? []) + native }
             events = fresh
-            snapshotCache = visibleSnapshots(cache)
-            snapshotRevision &+= 1
-            visibleSnapshotMemo = nil
+            let visible = visibleSnapshots(cache)
+            if visible != snapshotCache || day != shownDay {
+                snapshotCache = visible
+                snapshotRevision &+= 1
+                visibleSnapshotMemo = nil
+            }
+            shownDay = day
             overviewFacts = OverviewFacts(model: self)
             APPName.known = (cache["app.snapshot"] ?? []).compactMap(\.app)
             WorldWatch.developerSites = ProjectStore.shared.projects.flatMap(\.members).filter { $0.contains(".") && !$0.contains(" ") }
@@ -1788,7 +1805,8 @@ final class AppModel {
 
     /// A short note while the app does something slow at launch (e.g. "Upgrading database…").
     var busyNote: String?
-    func approve(_ initialJob: Job) async {
+    /// `sendAgain`: you saw that this email may already have gone out and chose to send it again.
+    func approve(_ initialJob: Job, sendAgain: Bool = false) async {
         // One approval per item: a double click (or owner and agent at once) must not run it twice. Checked and
         // claimed before any await, so the main actor can't interleave two runs.
         guard !approving.contains(initialJob.id), !skipping.contains(initialJob.id) else { return }
@@ -1796,8 +1814,16 @@ final class AppModel {
         approving.insert(initialJob.id); defer { approving.remove(initialJob.id) }
         // Always read the latest waiting payload from the store (or refreshed waiting list) by ID so a SwiftUI closure
         // holding a pre-edit Job value never sends stale draft text.
-        let storeJob = try? await currentStore?.jobs(in: .waitingApproval).first(where: { $0.id == initialJob.id })
-        let job = storeJob ?? waiting.first(where: { $0.job.id == initialJob.id })?.job ?? initialJob
+        guard let currentStore, let job = try? await currentStore.job(initialJob.id), job.state == .waitingApproval else {
+            // Handled elsewhere in the meantime (another window, an agent): never run from an old copy of the card.
+            setJobError("This was already handled, so nothing was done.", for: initialJob.id)
+            await refresh()
+            return
+        }
+        if job.maySent, !sendAgain {
+            setJobError("Open Log → Needs OK. \(Job.maySentNote)", for: job.id)
+            return
+        }
         // An agent's request you approved: the app runs it itself, then marks it done.
         if job.kind == "agent.request", case .object(let p) = job.payload {
             var args: [String: String] = [:]
@@ -1809,6 +1835,7 @@ final class AppModel {
                 args["value"] = (try? secrets.secret(plugin: "agent-pending", name: pendingName)) ?? nil
                 secrets.deleteSecret(plugin: "agent-pending", name: pendingName)
             }
+            if p["command"]?.string == "outreach-send", await !startSend(job, again: sendAgain) { return }
             let answer = await AgentBridge.shared.handle(p["command"]?.string ?? "", args, agent: p["agent"]?.string ?? "an agent",
                                                          reason: "", approved: true)
             let ok = answer["ok"] as? Bool ?? false
@@ -1828,10 +1855,7 @@ final class AppModel {
             let entryID = p["entry"]?.string ?? ""
             let subject = p["subject"]?.string ?? ""
             let body = p["body"]?.string ?? ""
-            let kind = p["kind"]?.string ?? "follow-up"
             let inReplyTo = p["in_reply_to"]?.string
-            let offerCode = p["offer_code"]?.string
-            let suggestionID = p["suggestion_id"]?.string
             let items = Outreach.items()
             let item = items.first(where: { $0.id == entryID })
             // Pin recipient strictly from stored outreach entry (never from reply bodies or payload tampering if entry exists).
@@ -1840,35 +1864,18 @@ final class AppModel {
                 setJobError("Outreach entry or stored contact email is missing; nothing was sent.", for: job.id)
                 return
             }
-            let sendRes = await MailSender.send(to: recipient, subject: subject, body: body, inReplyTo: inReplyTo)
-            if !sendRes.ok {
-                setJobError(sendRes.note, for: job.id)
+            if let block = Outreach.sendBlock(for: itemForCheck, side: Outreach.side(), unreadable: Outreach.sideUnreadable,
+                                              inReview: Outreach.inReview(itemForCheck, model: self)) {
+                setJobError(block, for: job.id)
                 return
             }
-            // Update outreach status/marks and mark any attached offer code as shared only after successful send.
-            if kind == "follow-up" {
-                _ = await Outreach.apply(itemForCheck, status: nil, followUp: nil, markFollowedUp: true)
+            guard await startSend(job, again: sendAgain) else { return }
+            let sendRes = await MailSender.send(to: recipient, subject: subject, body: body, inReplyTo: inReplyTo)
+            if !sendRes.ok {
+                await sendFailed(job, sendRes)
+                return
             }
-            Outreach.changeSide { side in
-                if kind == "thank" {
-                    side.extras[entryID, default: OutreachExtra()].thankedOn = Date.now.localDay
-                }
-                if ["answer", "check in"].contains(kind), var th = side.threads?[entryID] {
-                    th.checkedIn = true
-                    side.threads?[entryID] = th
-                }
-                if let sid = suggestionID, let idx = side.suggestions.firstIndex(where: { $0.id == sid }) {
-                    side.suggestions[idx].state = "done"
-                }
-            }
-            if let code = offerCode, !code.isEmpty {
-                _ = OfferCodes.shared.markShared(code: code, by: "outreach", campaign: itemForCheck.outlet)
-            }
-            try? await liveStore?.appendAudit(
-                actor: "you", action: "outreach.sent", subject: "\(itemForCheck.outlet) · \(kind)",
-                detail: .object(["via": .string(sendRes.via), "to": .string(recipient), "subject": .string(String(subject.prefix(200)))]))
-            await act { try await $0.resolveApproved(job.id, ok: true, by: "you", detail: .object([
-                "ok": .bool(true), "via": .string(sendRes.via), "note": .string(sendRes.note)])) }
+            await finishSentMail(job, via: sendRes.via, note: sendRes.note)
             return
         }
         // Customer release update batch approved by the owner: send individually with per-recipient checkpointing.
@@ -1899,13 +1906,13 @@ final class AppModel {
         }
         // Deal directory email pitch approved by the owner.
         if job.kind == "deal.email" {
+            guard await startSend(job, again: sendAgain) else { return }
             let res = await DealListings.shared.executeApprovedEmailJob(job)
             if !res.ok {
-                setJobError(res.note, for: job.id)
+                await sendFailed(job, res)
                 return
             }
-            await act { try await $0.resolveApproved(job.id, ok: true, by: "you", detail: .object([
-                "ok": .bool(true), "note": .string(String(res.note.prefix(500)))])) }
+            await finishSentMail(job, via: res.via, note: res.note)
             return
         }
         // Next step Ask-me start: run the step. Never used to submit to Apple.
@@ -1939,6 +1946,65 @@ final class AppModel {
             return
         }
         await act { try await $0.approve(job.id, by: "you") }
+    }
+
+    /// Notes on the waiting card that this email is being handed over, before it is: a quit or crash mid-send can then
+    /// never offer a plain Send again. No note, no send.
+    private func startSend(_ job: Job, again: Bool) async -> Bool {
+        do { try await currentStore?.startSend(job.id, again: again); return true }
+        catch {
+            setJobError("Hmunmawi couldn't note that this is being sent, so nothing was sent. Try again.", for: job.id)
+            return false
+        }
+    }
+
+    /// Not sent: the card offers Send again. Not sure: the note stays, and the card says to look in Sent first.
+    private func sendFailed(_ job: Job, _ r: MailSendResult) async {
+        if !r.maySent { try? await currentStore?.clearSend(job.id) }
+        setJobError(r.note, for: job.id)
+        await refresh()
+    }
+
+    /// You looked in your Sent folder and it did go out: finish the card without sending anything.
+    func confirmSent(_ initialJob: Job) async {
+        guard !approving.contains(initialJob.id), !skipping.contains(initialJob.id) else { return }
+        approving.insert(initialJob.id); defer { approving.remove(initialJob.id) }
+        guard let job = try? await currentStore?.job(initialJob.id), job.maySent else { return }
+        jobErrors.removeValue(forKey: job.id)
+        await finishSentMail(job, via: "confirmed by you", note: "You found it in your Sent folder.")
+    }
+
+    /// The bookkeeping after an email went out: the outreach entry, its offer code, the activity log, and the card.
+    private func finishSentMail(_ job: Job, via: String, note: String) async {
+        if job.kind == "outreach.send", case .object(let p) = job.payload {
+            let entryID = p["entry"]?.string ?? "", kind = p["kind"]?.string ?? "follow-up"
+            let item = Outreach.items().first { $0.id == entryID }
+            if kind == "follow-up", let item {
+                _ = await Outreach.apply(item, status: nil, followUp: nil, markFollowedUp: true)
+            }
+            Outreach.changeSide { side in
+                if kind == "thank" {
+                    side.extras[entryID, default: OutreachExtra()].thankedOn = Date.now.localDay
+                }
+                if ["answer", "check in"].contains(kind), var th = side.threads?[entryID] {
+                    th.checkedIn = true
+                    side.threads?[entryID] = th
+                }
+                if let sid = p["suggestion_id"]?.string, let idx = side.suggestions.firstIndex(where: { $0.id == sid }) {
+                    side.suggestions[idx].state = "done"
+                }
+            }
+            if let code = p["offer_code"]?.string, !code.isEmpty {
+                _ = OfferCodes.shared.markShared(code: code, by: "outreach", campaign: item?.outlet ?? "")
+            }
+            try? await liveStore?.appendAudit(
+                actor: "you", action: "outreach.sent", subject: "\(item?.outlet ?? entryID) · \(kind)",
+                detail: .object(["via": .string(via), "to": .string(item.flatMap(Outreach.pinnedRecipient(for:)) ?? ""),
+                                 "subject": .string(String((p["subject"]?.string ?? "").prefix(200)))]))
+        }
+        if job.kind == "deal.email" { DealListings.shared.noteEmailSent(job, via: via) }
+        await act { try await $0.resolveApproved(job.id, ok: true, by: "you", detail: .object([
+            "ok": .bool(true), "via": .string(via), "note": .string(String(note.prefix(500)))])) }
     }
 
     /// Saves edits to a waiting `review.reply` draft before posting.

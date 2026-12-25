@@ -78,7 +78,7 @@ struct AutomationsPage: View {
     }
     let workers: [Worker]
 
-    private static var memo: (key: Int, project: String?, flow: FlowModel)?
+    private static var memo: (key: Int, flow: FlowModel)?
 
     /// What the cached map depends on, the picked project included.
     static func memoKey(day: Int, live: Bool, mode: String?, project: String?) -> Int {
@@ -88,19 +88,15 @@ struct AutomationsPage: View {
     }
 
     /// The same map, built once and reused until what it is made of changes (the page asks for it for every node).
-    private static var checkedAt = Date.distantPast
-
     static func cached(_ model: AppModel) -> FlowModel {
         // Read the picked project first: it makes the page redraw on a project switch, and it is part of the key, so
         // "2 of 2 jobs" from Hill Trails never stays on screen after switching back to All projects.
         let project = ProjectStore.shared.selectedID
-        if let m = memo, Date.now.timeIntervalSince(checkedAt) < 1, m.project == project { return m.flow }
-        checkedAt = .now
         let key = memoKey(day: AutomationDay.cacheKey(model), live: LivePurchases.shared.deployed,
                           mode: UserDefaults.standard.string(forKey: "HMLiveMode"), project: project)
         if let m = memo, m.key == key { return m.flow }
         let flow = FlowModel(model)
-        memo = (key, project, flow)
+        memo = (key, flow)
         return flow
     }
 

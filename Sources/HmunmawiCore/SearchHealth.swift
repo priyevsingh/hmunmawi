@@ -291,13 +291,17 @@ public enum SafariFix {
         """
     }
 
+    /// Closes the tab this fix opened. With a tag, only the tab that carries it: when the page wiped the tag the tab is
+    /// left open, because the one at that position may be yours.
     public static func closeScript(window: Int, tab: Int, tag: String? = nil) -> String {
+        let fallback = tag?.isEmpty == false ? "if t is missing value then return \"left\""
+            : "if t is missing value then set t to tab \(tab) of window id \(window)"
         let checks = allowed.map { "u starts with \"https://\($0.host)\($0.path)\"" }.joined(separator: " or ")
         return """
         tell application "Safari"
             try
                 set t to missing value
-        \(findByTag(tag))        if t is missing value then set t to tab \(tab) of window id \(window)
+        \(findByTag(tag))        \(fallback)
                 set u to URL of t
                 if \(checks) then
                     close t

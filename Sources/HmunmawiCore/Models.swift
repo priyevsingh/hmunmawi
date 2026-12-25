@@ -33,6 +33,16 @@ public enum JobState: String, Sendable, Equatable {
     case skipped
 }
 
+extension Job {
+    /// Written on a waiting email's row right before it is handed to the mail server, and taken off only when it surely
+    /// didn't go out. A quit or crash in between leaves it there, so the card never offers a plain Send again.
+    public static let sendStarted = "send_started"
+    public static let maySentNote = "It may already have been sent: look in your Sent folder before you send it again."
+
+    /// This email may already have gone out (see `sendStarted`).
+    public var maySent: Bool { state == .waitingApproval && lastError == Self.sendStarted }
+}
+
 public struct Job: Sendable, Equatable, Identifiable {
     public var id: Int64
     public var kind: String

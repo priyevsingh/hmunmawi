@@ -953,9 +953,9 @@ final class AgentBridge {
                   let to = Outreach.pinnedRecipient(for: item) else {
                 return ["ok": false, "error": "No outreach entry with a valid stored contact email for \(outlet) (\(app))."]
             }
-            let side = Outreach.side()
-            let inReview = model.snapshots("release.check").contains {
-                $0.app?.localizedCaseInsensitiveContains(item.app) == true && ($0.payload[path: "state"]?.string ?? "").contains("REVIEW")
+            let side = Outreach.side(), inReview = Outreach.inReview(item, model: model)
+            if let block = Outreach.sendBlock(for: item, side: side, unreadable: Outreach.sideUnreadable, inReview: inReview) {
+                return ["ok": false, "error": block]
             }
             let kind = InputRule.short.clean(args["kind"] ?? "follow-up")
             guard Outreach.canDraft(for: item, allItems: Outreach.items(), side: side, inReview: inReview, kind: kind) else {
@@ -1124,10 +1124,11 @@ final class AgentBridge {
             guard let id = Int64(args["id"] ?? ""), let w = model.waiting.first(where: { $0.id == id }) else { return ["ok": false, "error": "No waiting item with that id."] }
             // An agent never approves an agent's request, an App Store Connect write, an outbound outreach email,
             // a release notification batch, or a public review reply: those are the owner's alone, even with "Approve or skip" allowed or in Full Autopilot.
-            if command == "approve", ["agent.request", "asc.fix", "outreach.send", "release.notify", "deal.pr", "deal.email", "review.reply"].contains(w.job.kind) {
+            if command == "approve", ["agent.request", "asc.fix", "outreach.send", "release.notify", "deal.pr", "deal.email", "review.reply", "playbook.act"].contains(w.job.kind) {
                 return ["ok": false, "error": "Only the owner can approve agent requests, App Store Connect changes, outbound outreach, release notifications, and review replies (Log → Waiting)."]
             }
             if command == "approve" { await model.approve(w.job) } else { await model.skip(w.job) }
+            if let problem = model.jobErrors[id] { return ["ok": false, "error": problem] }
             return ["ok": true, "result": "\(command == "approve" ? "Approved" : "Skipped"): \(w.title)"]
         case "services":
             // Sentry's open problems and each website's deploy state, as Hmunmawi last read them (read only).

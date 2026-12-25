@@ -506,11 +506,13 @@ struct InboxPage: View {
                                             Button { Task { await model.skip(action.job) } } label: {
                                                 WaitingBusyLabel(title: "Skip", busyTitle: "Skipping…", busy: isSkipping)
                                             }.buttonStyle(.pill).disabled(isBusy)
-                                            Button { Task { await model.approve(action.job) } } label: {
-                                                WaitingBusyLabel(title: "Approve", busyTitle: "Working…", busy: isApproving)
+                                            Button { Task { await model.approve(action.job, sendAgain: action.job.maySent) } } label: {
+                                                WaitingBusyLabel(title: action.job.maySent ? "Send again" : "Approve", busyTitle: "Working…", busy: isApproving)
                                             }.buttonStyle(.pillProminent).disabled(isBusy)
                                         }
-                                        if let err = model.jobErrors[action.job.id] {
+                                        if action.job.maySent {
+                                            MaybeSentNotice(action: action, model: model)
+                                        } else if let err = model.jobErrors[action.job.id] {
                                             WaitingErrorBanner(text: err)
                                         }
                                     }
@@ -996,6 +998,23 @@ struct WaitingErrorBanner: View {
     }
 }
 
+/// Above an email that may already have gone out (the app stopped mid-send, or the mail server never answered): look
+/// first, then say so or send it again. Hmunmawi never sends it again by itself.
+private struct MaybeSentNotice: View {
+    let action: WaitingAction
+    let model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(Job.maySentNote, systemImage: "questionmark.circle.fill")
+                .font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
+            Button("It was sent") { Task { await model.confirmSent(action.job) } }
+                .buttonStyle(.pill).disabled(model.isWaitingBusy(action.job.id))
+                .help("Finishes this card without sending anything")
+        }
+    }
+}
+
 /// Editable outbound outreach draft in Log → Waiting with pinned recipient and MailCheck DNS status.
 private struct OutreachWaitingRow: View {
     let action: WaitingAction
@@ -1027,6 +1046,8 @@ private struct OutreachWaitingRow: View {
                             Text("Sending via \(MailSender.modeDescription)…")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                    } else if action.job.maySent {
+                        MaybeSentNotice(action: action, model: model)
                     } else if let err = model.jobErrors[action.job.id] {
                         WaitingErrorBanner(text: err)
                     }
@@ -1050,10 +1071,10 @@ private struct OutreachWaitingRow: View {
                             savedBody = bodyText
                             savingDraft = false
                         }
-                        await model.approve(action.job)
+                        await model.approve(action.job, sendAgain: action.job.maySent)
                     }
                 } label: {
-                    WaitingBusyLabel(title: "Send", busyTitle: "Sending…", busy: isSending)
+                    WaitingBusyLabel(title: action.job.maySent ? "Send again" : "Send", busyTitle: "Sending…", busy: isSending)
                 }.buttonStyle(.pillProminent).disabled(isBusy)
             }
             if editing {
@@ -1869,6 +1890,8 @@ private struct DealEmailWaitingRow: View {
                             ProgressView().controlSize(.small)
                             Text("Sending deal pitch…").font(.caption).foregroundStyle(.secondary)
                         }
+                    } else if action.job.maySent {
+                        MaybeSentNotice(action: action, model: model)
                     } else if let err = model.jobErrors[action.job.id] {
                         WaitingErrorBanner(text: err)
                     }
@@ -1886,10 +1909,10 @@ private struct DealEmailWaitingRow: View {
                             savedSubject = subject; savedBody = bodyText
                             savingDraft = false
                         }
-                        await model.approve(action.job)
+                        await model.approve(action.job, sendAgain: action.job.maySent)
                     }
                 } label: {
-                    WaitingBusyLabel(title: "Send", busyTitle: "Sending…", busy: isSending)
+                    WaitingBusyLabel(title: action.job.maySent ? "Send again" : "Send", busyTitle: "Sending…", busy: isSending)
                 }.buttonStyle(.pillProminent).disabled(isBusy)
             }
             if editing {

@@ -377,6 +377,24 @@ public actor Store {
             """, [.text(try payload.canonicalText()), .integer(now()), .integer(jobID)])
     }
 
+    /// Marks a waiting email as handed over, before the send (see `Job.sendStarted`). Throws when it isn't waiting any
+    /// more, or was already handed over once and the owner didn't choose to send it again.
+    public func startSend(_ jobID: Int64, again: Bool = false) throws {
+        try db.transaction {
+            try db.execute("""
+                UPDATE jobs SET last_error = ?, updated_at = ?
+                WHERE id = ? AND state = 'waiting_approval' AND (? = 1 OR last_error IS NULL OR last_error != ?)
+                """, [.text(Job.sendStarted), .integer(now()), .integer(jobID), .integer(again ? 1 : 0), .text(Job.sendStarted)])
+            guard db.changes == 1 else { throw StoreError.invalidTransition(jobID: jobID, to: .waitingApproval) }
+        }
+    }
+
+    /// The send surely didn't go out: the card can offer Send again.
+    public func clearSend(_ jobID: Int64) throws {
+        try db.execute("UPDATE jobs SET last_error = NULL, updated_at = ? WHERE id = ? AND state = 'waiting_approval' AND last_error = ?",
+                       [.integer(now()), .integer(jobID), .text(Job.sendStarted)])
+    }
+
     /// An approved request the app ran itself (an agent's request): straight from waiting to done or failed,
     /// with the result in the audit log, so it never sits under "waiting" after it ran.
     public func resolveApproved(_ jobID: Int64, ok: Bool, by person: String, detail: JSONValue) throws {
