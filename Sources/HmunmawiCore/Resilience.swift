@@ -311,6 +311,8 @@ extension Resilience {
                 let staged = support.appending(path: "." + f.lastPathComponent + ".restoring")
                 try? fm.removeItem(at: staged)
                 guard (try? fm.copyItem(at: f, to: staged)) != nil else { continue }
+                // A list that was already damaged when it was backed up never replaces one that still reads.
+                if damaged(staged), fm.fileExists(atPath: dest.path), !damaged(dest) { try? fm.removeItem(at: staged); continue }
                 keepOptOuts(from: dest, into: staged)
                 if privateFiles.contains(f.lastPathComponent) { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path) }
                 if fm.fileExists(atPath: dest.path) { _ = try? fm.replaceItemAt(dest, withItemAt: staged) }
@@ -332,15 +334,22 @@ extension Resilience {
     /// Files with other people's addresses: readable only by you.
     static let privateFiles: Set<String> = ["release-subscribers.json", "outreach-extra.json", "deal-listings.json"]
 
+    /// A list that is there but isn't readable JSON. Folders and missing files are never "damaged".
+    static func damaged(_ url: URL) -> Bool {
+        guard url.lastPathComponent.contains(".json") else { return false }
+        if case .unreadable = OwnFile.read(JSONValue.self, from: url) { return true }
+        return false
+    }
+
     /// A restore never undoes someone's "stop": people who unsubscribed, bounced or were removed since the backup, and
     /// contacts marked "Don't contact again", stay that way; and who already got which update stays known, so nobody
-    /// gets it twice. `backup` is the staged copy about to replace `live`. Anything unreadable is left as it is.
+    /// gets it twice. People and marks added since the backup are kept too. `backup` is the staged copy about to replace `live`. Anything unreadable is left as it is.
     static func keepOptOuts(from live: URL, into backup: URL) {
         switch live.lastPathComponent {
         case "release-subscribers.json":
             guard let now = OwnFile.read(ReleaseSubscribersBook.self, from: live).value,
                   var old = OwnFile.read(ReleaseSubscribersBook.self, from: backup).value else { return }
-            for s in now.subscribers where !s.isActive || s.exceptApps?.isEmpty == false {
+            for s in now.subscribers {
                 if let i = old.subscribers.firstIndex(where: { $0.email.caseInsensitiveCompare(s.email) == .orderedSame }) {
                     old.subscribers[i].unsubscribedAt = old.subscribers[i].unsubscribedAt ?? s.unsubscribedAt
                     old.subscribers[i].bouncedAt = old.subscribers[i].bouncedAt ?? s.bouncedAt
@@ -363,8 +372,9 @@ extension Resilience {
             }
             guard let now = object(live)?["extras"] as? [String: [String: Any]], var old = object(backup) else { return }
             var extras = old["extras"] as? [String: [String: Any]] ?? [:]
-            for (id, x) in now where x["dnc"] as? Bool == true {
-                if extras[id] == nil { extras[id] = x } else { extras[id]?["dnc"] = true }
+            for (id, x) in now {
+                extras[id] = (extras[id] ?? [:]).merging(x) { was, _ in was }   // the backup's words, plus what's new since
+                if x["dnc"] as? Bool == true { extras[id]?["dnc"] = true }
             }
             old["extras"] = extras
             if let d = try? JSONSerialization.data(withJSONObject: old, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: backup, options: .atomic) }
@@ -377,6 +387,11 @@ extension Resilience {
         guard let db = try? SQLiteConnection(path: path) else { return }
         try? db.execute("UPDATE jobs SET last_error = ? WHERE state = 'waiting_approval' AND kind IN ('outreach.send', 'deal.email')",
                         [.text(Job.sendStarted)])
+        // The same email asked for by an agent waits as a request with the command inside.
+        try? db.execute("""
+            UPDATE jobs SET last_error = ? WHERE state = 'waiting_approval' AND kind = 'agent.request'
+            AND json_valid(payload) AND json_extract(payload, '$.command') = 'outreach-send'
+            """, [.text(Job.sendStarted)])
     }
 
     /// Replaces the live database with `source`: copied beside first (a failed copy leaves the live one untouched),

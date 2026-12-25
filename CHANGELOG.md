@@ -2,6 +2,33 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.20 (build 235), 25 Dec 2026
+
+**In plain English**
+
+- **Approved mail goes out once.** If a send ends without a clear answer, the card says it may already have been sent and asks you to look in your Sent folder. Only you can send it again.
+- **Today shows the newest numbers.** Cards no longer keep an earlier number after new ones arrive or the day changes, and a source that measured nothing no longer shows as 0.
+- **Your lists are safer.** Subscribers, outreach marks, wording rules and deal listings are in the daily backup, a damaged file is never overwritten, and bringing back an older copy never undoes an unsubscribe.
+
+**Added**
+
+- `scripts/uitest/run.py`: a click and speed test on a sealed copy. It skips setup, visits every page, project and Settings pane, closes everything it opens, and fails on a crash, an empty page, a wrong total or a passed speed limit.
+- Offer codes that end soon are part of the expiry reminders.
+- `OwnFile`: missing, readable and unreadable files are told apart.
+
+**Fixed**
+
+- Outreach, deal and release mail is marked before sending (`Job.sendStarted`); `SMTPError.maySent` covers a lost answer after the message was handed over; the Safari sender no longer reports success while the compose window is still open.
+- `AppModel.snapshotRevision` is observed and follows the day and the project; the flow, automations and menu bar caches follow it.
+- Health counts broken connections; Reach names the sites it left out; release timelines use Apple's public day and calendar windows; expiry countdowns use calendar days; whole-account money is labelled as such.
+- Reach, Money and Health lay out faster; fix scripts stop after 30 minutes; Safari helpers after 15 seconds; checking a long activity log no longer loads all of it at once.
+- The search health check closes only the Safari tab it opened.
+- An outreach email an agent asked for keeps its marked card when its send is unclear, also after bringing back a backup.
+- Bringing back a backup keeps subscribers and outreach marks added since, and a list that was already damaged in the backup never replaces a good one.
+- `playbook.act` is owner only for agents, and a failed approval is reported as failed.
+- Backups that failed are listed under "Went wrong", not as healed. Customers' email addresses in offer code campaigns stay covered until you press **Show emails**.
+- VoiceOver can open the Today cards; empty Today pages are centred; Apple news titles no longer show Markdown marks.
+
 ## 1.9.19 (build 234), 24 Dec 2026
 
 **In plain English**

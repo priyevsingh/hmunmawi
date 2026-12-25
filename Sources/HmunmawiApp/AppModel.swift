@@ -1850,16 +1850,12 @@ final class AppModel {
             if p["command"]?.string == "outreach-send", await !startSend(job, again: sendAgain) { return }
             let answer = await AgentBridge.shared.handle(p["command"]?.string ?? "", args, agent: p["agent"]?.string ?? "an agent",
                                                          reason: "", approved: true)
-            let ok = answer["ok"] as? Bool ?? false
-            let message = (answer["result"] as? String) ?? (answer["error"] as? String) ?? ""
-            await act { try await $0.resolveApproved(job.id, ok: ok, by: "you", detail: .object([
-                "ok": .bool(ok), "approved_by": .string("you"), "result": .string(String(message.prefix(500)))])) }
+            let ok = await settleAgentRequest(job, answer: answer)
             if ok, p["command"]?.string == "set-key", let conn = args["connection"], let fld = args["field"] {
                 for stale in Self.supersededSetKeyJobs(waiting: waiting, connection: conn, savedFields: [fld]) {
                     await skip(stale)
                 }
             }
-            if !ok { setJobError("The agent's request ran but didn't work: \(message)", for: job.id) }
             return
         }
         // Outbound outreach email approved by the owner: send via SMTP or Zoho Safari, then update outreach & offer code.
@@ -1977,6 +1973,23 @@ final class AppModel {
         await refresh()
     }
 
+    /// Closes an agent's request with its answer. An email that may have gone out keeps its marked card instead, so the
+    /// same email can't come back as a new, unmarked request without you seeing this one.
+    @discardableResult
+    func settleAgentRequest(_ job: Job, answer: [String: Any]) async -> Bool {
+        let ok = answer["ok"] as? Bool ?? false
+        let message = (answer["result"] as? String) ?? (answer["error"] as? String) ?? ""
+        if !ok, answer["may_have_sent"] as? Bool == true {
+            setJobError(message, for: job.id)
+            await refresh()
+            return false
+        }
+        await act { try await $0.resolveApproved(job.id, ok: ok, by: "you", detail: .object([
+            "ok": .bool(ok), "approved_by": .string("you"), "result": .string(String(message.prefix(500)))])) }
+        if !ok { setJobError("The agent's request ran but didn't work: \(message)", for: job.id) }
+        return ok
+    }
+
     /// You looked in your Sent folder and it did go out: finish the card without sending anything.
     func confirmSent(_ initialJob: Job) async {
         guard !approving.contains(initialJob.id), !skipping.contains(initialJob.id) else { return }
@@ -2013,6 +2026,16 @@ final class AppModel {
                 actor: "you", action: "outreach.sent", subject: "\(item?.outlet ?? entryID) · \(kind)",
                 detail: .object(["via": .string(via), "to": .string(item.flatMap(Outreach.pinnedRecipient(for:)) ?? ""),
                                  "subject": .string(String((p["subject"]?.string ?? "").prefix(200)))]))
+        }
+        // An agent's outreach email you confirmed: the same marks a clean send leaves (see "outreach-send").
+        if job.kind == "agent.request", case .object(let p) = job.payload, p["command"]?.string == "outreach-send", let args = p["args"] {
+            func arg(_ k: String) -> String { args[path: k]?.string ?? "" }
+            let outlet = InputRule.name.clean(arg("outlet")), app = InputRule.name.clean(arg("app"))
+            let item = Outreach.items().first { $0.outlet.caseInsensitiveCompare(outlet) == .orderedSame && $0.app.caseInsensitiveCompare(app) == .orderedSame }
+            if ["", "follow-up"].contains(arg("kind")), let item {
+                _ = await Outreach.apply(item, status: nil, followUp: nil, markFollowedUp: true)
+            }
+            if !arg("code").isEmpty { _ = OfferCodes.shared.markShared(code: arg("code"), by: "agent:\(p["agent"]?.string ?? "an agent")", campaign: outlet) }
         }
         if job.kind == "deal.email" { DealListings.shared.noteEmailSent(job, via: via) }
         await act { try await $0.resolveApproved(job.id, ok: true, by: "you", detail: .object([

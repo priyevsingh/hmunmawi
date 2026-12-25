@@ -970,7 +970,7 @@ final class AgentBridge {
                 return ["ok": false, "error": "Refused by DraftGuard: \(p)"]
             }
             let sendRes = await MailSender.send(to: to, subject: subject, body: body, inReplyTo: args["in_reply_to"])
-            guard sendRes.ok else { return ["ok": false, "error": sendRes.note] }
+            guard sendRes.ok else { return ["ok": false, "error": sendRes.note, "may_have_sent": sendRes.maySent] }
             if kind == "follow-up" { _ = await Outreach.apply(item, status: nil, followUp: nil, markFollowedUp: true) }
             if let code = args["code"], !code.isEmpty { _ = OfferCodes.shared.markShared(code: code, by: "agent:\(agent)", campaign: item.outlet) }
             return ["ok": true, "result": sendRes.note]
