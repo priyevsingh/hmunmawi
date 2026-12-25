@@ -595,10 +595,10 @@ private struct HealthStory: View {
         let trend = model.crashTrend
         let releases = ComingSoon.releases(model).prefix(2)
         // The big number is one day's; the check inside covers 7 days. Both say so.
-        let crashFree = "Crash-free sessions" + (trend.last.map { " on \($0.0.formatted(.dateTime.day().month(.abbreviated)))" } ?? "")
+        let crashFree = "Crash-free" + (trend.last.map { " on \($0.0.formatted(.dateTime.day().month(.abbreviated)))" } ?? "")
         StoryColumn(symbol: "heart.text.square.fill", title: "Health", tint: Brand.Category.users,
                     // The sentence says what the big number is; anything that needs a look goes in the footnote.
-                    sentence: trend.last != nil ? (problems.isEmpty ? "\(crashFree); everything else runs fine." : (problems.count == 1 ? "\(crashFree); 1 thing to look at: \(problems[0].title)." : "\(crashFree); \(problems.count) things to look at, listed below."))
+                    sentence: trend.last != nil ? (problems.isEmpty ? "\(crashFree); the rest runs fine." : (problems.count == 1 ? "\(crashFree); 1 thing to look at: \(problems[0].title)." : "\(crashFree); \(problems.count) things to look at, listed below."))
                         : model.truth.dot == .good || (model.isDemo && problems.isEmpty) ? "Everything is running fine." : problems.isEmpty ? model.truth.sentence : problemLine(problems),
                     number: trend.last.map { RollingNumber(key: "health.crashfree", value: ($0.1 * 10).rounded() / 10,
                                                            format: { String(format: "%.1f%%", $0) }, tint: Brand.Category.users) },

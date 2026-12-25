@@ -39,4 +39,11 @@ import Testing
         #expect(!Playbook.titlesHeld(.pageTitle, phase: "planned") && !Playbook.titlesHeld(.pageTitle, phase: nil))
         #expect(!Playbook.titlesHeld(.channel, phase: "advice"))
     }
+
+    /// One offer with two batches of codes is one reminder; another end date is its own.
+    @Test func anOfferWithTwoBatchesIsListedOnce() {
+        let list = [(name: "Pocket Garden: SPRING", expires: "2027-01-05"), (name: "Pocket Garden: SPRING", expires: "2027-01-05T00:00:00Z"),
+                    (name: "Pocket Garden: SPRING", expires: "2027-02-05")]
+        #expect(OfferCodes.oncePerOffer(list).map(\.expires) == ["2027-01-05", "2027-02-05"])
+    }
 }

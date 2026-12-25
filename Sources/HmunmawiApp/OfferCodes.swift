@@ -87,12 +87,18 @@ final class OfferCodes {
 
     /// Codes of yours that still work and end on a date: custom codes, and batches with one-time codes left to share.
     func ending(_ model: AppModel, today: String = Date.now.localDay) -> [(name: String, expires: String)] {
-        appIDs.flatMap { appID -> [(name: String, expires: String)] in
+        Self.oncePerOffer(appIDs.flatMap { appID -> [(name: String, expires: String)] in
             let app = QuickName.of(appID, model: model), info = Self.batchInfo(model, appID: appID)
             let batches = Set(codes(app: appID).filter { $0.sharedAt == nil }.compactMap(\.batch)).compactMap { info[$0] }
                 .compactMap { b in b.expires.map { (name: "\(app): \(b.name)", expires: $0) } }
             return custom(app: appID).compactMap { c in c.expires.map { (name: "\(app): \(c.code)", expires: $0) } } + batches
-        }.filter { $0.expires.prefix(10) >= today }.sorted { ($0.expires, $0.name) < ($1.expires, $1.name) }
+        }.filter { $0.expires.prefix(10) >= today }).sorted { ($0.expires, $0.name) < ($1.expires, $1.name) }
+    }
+
+    /// Two batches of one offer that end on the same day are one line, not two.
+    static func oncePerOffer(_ list: [(name: String, expires: String)]) -> [(name: String, expires: String)] {
+        var seen: Set<String> = []
+        return list.filter { seen.insert("\($0.name)|\($0.expires.prefix(10))").inserted }
     }
 
     // MARK: Sharing
