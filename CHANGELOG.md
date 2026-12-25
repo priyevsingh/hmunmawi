@@ -32,6 +32,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - Answers from connected services are no longer kept in a web cache, and a year of sales is read again only when something changed, not every 20 seconds.
 - YouTube watch time is left out when YouTube didn't send it (it showed "0 minutes watched"). The crash-free number names its day, and the check inside says "last 7 days".
 - When your workspace keeps page titles as they are, next steps no longer advise rewriting them.
+- One-time offer codes from batches with different end dates show each date, on the Offer codes card and in the Expiry watchdog (both showed the earliest).
 
 ## 1.9.19 (build 234), 24 Dec 2026
 

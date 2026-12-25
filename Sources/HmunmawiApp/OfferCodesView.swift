@@ -44,7 +44,7 @@ struct OfferCodesPart: View {
             let left = codes.left(app: appID)
             let info = OfferCodes.batchInfo(model, appID: appID)
             let offerName = all.compactMap { $0.batch.flatMap { info[$0]?.name } }.first
-            let expiry = all.filter { $0.sharedAt == nil }.compactMap { $0.batch.flatMap { info[$0]?.expires } }.min()
+            let ends = OfferCodes.endsLine(all.filter { $0.sharedAt == nil }.compactMap { $0.batch.flatMap { info[$0]?.expires } }.map { (expires: $0, count: 1) })
             VStack(alignment: .leading, spacing: 12) {
                 Divider()
                 Label { Text("Offer codes").foregroundStyle(.primary) } icon: {
@@ -79,7 +79,7 @@ struct OfferCodesPart: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(left)").font(.system(size: 30, weight: .bold)).monospacedDigit()
                                 .foregroundStyle(Kit.vibrant(left < 20 ? Brand.caution : Brand.Category.money))
-                            Text("\(offerName ?? "One-time codes") left of \(all.count.formatted())\(expiry.map { " · expire \(Self.day($0))" } ?? "")")
+                            Text("\(offerName ?? "One-time codes") left of \(all.count.formatted())\(ends.map { " · \($0)" } ?? "")")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()

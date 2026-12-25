@@ -46,4 +46,17 @@ import Testing
                     (name: "Pocket Garden: SPRING", expires: "2027-02-05")]
         #expect(OfferCodes.oncePerOffer(list).map(\.expires) == ["2027-01-05", "2027-02-05"])
     }
+
+    /// Batches with different end dates keep their own dates, in the reminder list and on the codes card.
+    @Test func eachBatchKeepsItsOwnEndDate() {
+        func item(_ kind: String, _ day: String) -> ExpiryWatch.Item {
+            .init(kind: kind, name: "Pocket Garden: SPRING", expires: try? Date(day + "T12:00:00Z", strategy: .iso8601), note: nil)
+        }
+        #expect(item(ExpiryWatch.offerKind, "2027-01-05").id != item(ExpiryWatch.offerKind, "2027-02-15").id)
+        #expect(item("Domain", "2027-01-05").id == "Domain|Pocket Garden: SPRING")   // daily reminders keep their key
+        let jan = OfferCodesPart.day("2027-01-05"), feb = OfferCodesPart.day("2027-02-15")
+        #expect(OfferCodes.endsLine([("2027-02-15", 482), ("2027-01-05", 500)]) == "500 expire \(jan), 482 on \(feb)")
+        #expect(OfferCodes.endsLine([("2027-01-05", 1), ("2027-01-05T00:00:00Z", 1)]) == "expire \(jan)")
+        #expect(OfferCodes.endsLine([]) == nil)
+    }
 }

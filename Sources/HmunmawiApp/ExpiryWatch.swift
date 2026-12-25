@@ -16,7 +16,8 @@ final class ExpiryWatch {
         let name: String
         let expires: Date?
         let note: String?     // why there's no date (couldn't read it)
-        var id: String { kind + "|" + name }
+        /// Two batches of one offer can end on different days: each is its own row with its own date.
+        var id: String { kind + "|" + name + (kind == ExpiryWatch.offerKind ? "|\(expires.map { "\($0.timeIntervalSince1970)" } ?? "")" : "") }
         var days: Int? { expires.flatMap { ExpiryWatch.daysLeft($0) } }
     }
 
@@ -39,7 +40,7 @@ final class ExpiryWatch {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(Array(newValue.prefix(50))), forKey: Self.plansKey) }
     }
 
-    static let offerKind = "Offer code"
+    nonisolated static let offerKind = "Offer code"
     static let domainsKey = "HMWatchDomains"
     static let membershipKey = "HMMembershipRenews"
     private(set) var web: [Item] = []

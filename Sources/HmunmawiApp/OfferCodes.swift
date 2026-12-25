@@ -95,6 +95,16 @@ final class OfferCodes {
         }.filter { $0.expires.prefix(10) >= today }).sorted { ($0.expires, $0.name) < ($1.expires, $1.name) }
     }
 
+    /// "expire 5 Jan 2027", or with batches that end on different days "500 expire 5 Jan 2027, 482 on 15 Feb 2027".
+    static func endsLine(_ left: [(expires: String, count: Int)]) -> String? {
+        let byDay = Dictionary(grouping: left, by: { String($0.expires.prefix(10)) }).mapValues { $0.reduce(0) { $0 + $1.count } }
+            .filter { $0.value > 0 }.sorted { $0.key < $1.key }
+        guard let first = byDay.first else { return nil }
+        guard byDay.count > 1 else { return "expire \(OfferCodesPart.day(first.key))" }
+        return "\(first.value.formatted()) expire \(OfferCodesPart.day(first.key)), "
+            + byDay.dropFirst().map { "\($0.value.formatted()) on \(OfferCodesPart.day($0.key))" }.joined(separator: ", ")
+    }
+
     /// Two batches of one offer that end on the same day are one line, not two.
     static func oncePerOffer(_ list: [(name: String, expires: String)]) -> [(name: String, expires: String)] {
         var seen: Set<String> = []
