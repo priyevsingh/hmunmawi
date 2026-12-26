@@ -413,7 +413,7 @@ struct StoryColumn<Detail: View>: View {
     }
 }
 
-private struct MoneyStory: View {
+struct MoneyStory: View {
     /// Units Apple reported per day and product in its newest report days: day -> "<product id>|<CUR>" -> units; nil until an
     /// App Store connection that sends them has run.
     static func unitsByDay(_ portals: [JSONValue]) -> [String: [String: Double]]? {

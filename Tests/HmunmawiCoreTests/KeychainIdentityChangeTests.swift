@@ -153,4 +153,68 @@ final class FakeKeychain: KeychainBackend, @unchecked Sendable {
         catalog.remove(plugin: "x", name: "tok")
         #expect(catalog.ref(plugin: "x", name: "tok") == nil)
     }
+
+    @Test func aKeyTypedOverAnOlderFileIsTheOneRecovered() throws {
+        // 26 Dec 2026: a new key was typed, but the recovery still pointed at the file with the old, archived one.
+        let dir = FileManager.default.temporaryDirectory.appending(path: "kic-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let typed = dir.appending(path: "typed", directoryHint: .isDirectory), env = dir.appending(path: "s.env")
+        try "TOK=old\n".write(to: env, atomically: true, encoding: .utf8)
+        let file = SecretSourceRef(path: env.path, kind: .envLine, field: "TOK")
+        let catalog = SecretSourceCatalog(url: dir.appending(path: "sources.json"))
+        let plugin = "typedtest\(UUID().uuidString.prefix(6).lowercased())"
+        func lost() -> String? {
+            let s = store(FakeKeychain())
+            return SecretRebinder.rebind(store: s, catalog: catalog, plugin: plugin, name: "tok") ? (try? s.peekSecret(plugin: plugin, name: "tok")) ?? nil : nil
+        }
+        // Found with Find my key: the value is the file's own, so the file stays the source (it may be renewed there).
+        catalog.record(plugin: plugin, name: "tok", ref: file)
+        SecretSourceDefaults.rememberTypedKey("old", plugin: plugin, name: "tok", catalog: catalog, keyFolder: nil, typedFolder: typed)
+        #expect(catalog.ref(plugin: plugin, name: "tok") == file)
+        SecretSourceDefaults.rememberTypedKey("new", plugin: plugin, name: "tok", catalog: catalog, keyFolder: nil, typedFolder: typed)
+        #expect(lost() == "new")
+        // A normal install keeps no typed copy: the old file is forgotten, never read back.
+        catalog.record(plugin: plugin, name: "tok", ref: file)
+        SecretSourceDefaults.rememberTypedKey("new", plugin: plugin, name: "tok", catalog: catalog, keyFolder: nil, typedFolder: nil)
+        #expect(catalog.ref(plugin: plugin, name: "tok") == nil && lost() == nil)
+    }
+
+    @Test func aKeyTypedBeforeThisVersionIsAdoptedAtLaunch() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "kic-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let typed = dir.appending(path: "typed", directoryHint: .isDirectory), env = dir.appending(path: "s.env")
+        try "TOK=old\n".write(to: env, atomically: true, encoding: .utf8)
+        let file = SecretSourceRef(path: env.path, kind: .envLine, field: "TOK")
+        let catalog = SecretSourceCatalog(url: dir.appending(path: "sources.json"))
+        catalog.record(plugin: "p", name: "tok", ref: file)
+        SecretSourceDefaults.mirrorTypedKey("new", plugin: "p", name: "tok", in: typed)
+        let s = store(FakeKeychain())
+        // The key in use came from the file (renewed since): nothing changes.
+        try s.setSecret("old", plugin: "p", name: "tok")
+        SecretRebinder.adoptTypedKey(store: s, catalog: catalog, plugin: "p", name: "tok", pass: nil, typedFolder: typed)
+        #expect(catalog.ref(plugin: "p", name: "tok") == file)
+        try s.setSecret("new", plugin: "p", name: "tok")
+        SecretRebinder.adoptTypedKey(store: s, catalog: catalog, plugin: "p", name: "tok", pass: nil, typedFolder: typed)
+        #expect(catalog.ref(plugin: "p", name: "tok")?.kind == .wholeFile)
+        #expect((try? s.peekSecret(plugin: "p", name: "tok")) == "new")
+    }
+
+    @Test func oneRemovedKeyStaysRemoved() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "kic-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let env = dir.appending(path: "s.env")
+        try "TOK=a\nTWO=b\n".write(to: env, atomically: true, encoding: .utf8)
+        let catalog = SecretSourceCatalog(url: dir.appending(path: "sources.json"))
+        let plugin = "removedtest\(UUID().uuidString.prefix(6).lowercased())"
+        catalog.record(plugin: plugin, name: "one", ref: SecretSourceRef(path: env.path, kind: .envLine, field: "TOK"))
+        catalog.record(plugin: plugin, name: "two", ref: SecretSourceRef(path: env.path, kind: .envLine, field: "TWO"))
+        DisconnectedConnections.mark("\(plugin)/one")
+        defer { DisconnectedConnections.clear("\(plugin)/one") }
+        let s = store(FakeKeychain())
+        #expect(!SecretRebinder.rebind(store: s, catalog: catalog, plugin: plugin, name: "one"))
+        #expect(SecretRebinder.rebind(store: s, catalog: catalog, plugin: plugin, name: "two"))
+    }
 }

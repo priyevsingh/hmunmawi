@@ -2,6 +2,20 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.23 (build 239), 26 Dec 2026
+
+**In plain English**
+
+- **Predict knows what is missing.** Apple's reports arrive a day or two late. Predict now tells the AI which days are missing from the month so far, with the live estimate for them.
+- **Your newest key is the one that counts.** If the app ever has to read a key again, it takes the one you typed last, not an older file. A removed AI key stays removed.
+
+**Fixed**
+
+- Money, Predict: the AI took a month on its last day for finished while the newest days were not in the total. The prompt names Apple's newest report day, the days after it, the live payments since (count and estimate) and days not read yet; without a live estimate it gives no amount. It also names the month's first and last day (Apple's months are not calendar months), and a longer answer is no longer cut off after 400 characters.
+- Key recovery: a key typed in Settings over an older one takes the older file's place as the source (`SecretSourceDefaults.rememberTypedKey`); keys typed before this version are adopted at launch. The key in use is never changed.
+- AI settings, Remove key: the key came back at once from the file it was found in. A removed key now stays removed until you save one again.
+- Guide picture "Why people stop paying": the remaining payment figures are covered.
+
 ## 1.9.22 (build 238), 26 Dec 2026
 
 **In plain English**

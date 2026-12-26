@@ -238,12 +238,19 @@ final class AISettings {
         guard !trimmed.isEmpty else { return }
         do { try keychain.setSecret(trimmed, plugin: "ai", name: provider.rawValue); lastError = nil }
         catch { lastError = "Couldn't save the key in the Keychain." }
-        SecretSourceDefaults.mirrorTypedKey(trimmed, plugin: "ai", name: provider.rawValue)
+        DisconnectedConnections.clear("ai/\(provider.rawValue)")
+        SecretSourceDefaults.rememberTypedKey(trimmed, plugin: "ai", name: provider.rawValue, catalog: Self.sources)
         refreshKeyState()
         Task { await checkKey() }
     }
 
+    private static var sources: SecretSourceCatalog { SecretSourceCatalog(url: URL.hmSupport.appending(path: SecretSourceCatalog.fileName)) }
+
+    /// Removed on purpose: the key recovery must not read it back from the file it came from.
     func removeKey() {
+        DisconnectedConnections.mark("ai/\(provider.rawValue)")
+        SecretSourceDefaults.removeTypedKey(plugin: "ai", name: provider.rawValue)
+        Self.sources.remove(plugin: "ai", name: provider.rawValue)
         keychain.deleteSecret(plugin: "ai", name: provider.rawValue)
         models = []
         refreshKeyState()

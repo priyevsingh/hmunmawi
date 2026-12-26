@@ -1593,7 +1593,7 @@ final class AppModel {
                 if setting.type.hasPrefix("secret") {
                     if !value.isEmpty {
                         try secrets.replaceSecret(value, plugin: row.id, name: setting.key)
-                        SecretSourceDefaults.mirrorTypedKey(value, plugin: row.id, name: setting.key)
+                        SecretSourceDefaults.rememberTypedKey(value, plugin: row.id, name: setting.key, catalog: secretCatalog)
                         savedNonEmpty.insert(setting.key)
                     }
                 } else {
