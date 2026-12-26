@@ -69,6 +69,37 @@ import Testing
         #expect(shown.filter { $0.title.hasPrefix("Part ") }.count == 14 && !shown.contains { $0.meaning?.hasSuffix("..") == true })
     }
 
+    @Test func aSitesSectionNamesTheSiteAndSharedOnesDoNot() {
+        func part(_ id: Int64, _ app: String, _ title: String) -> StoredEvent {
+            ev(id, "section.snapshot", app, ["id": .string("p\(id)"), "title": .string(title), "outcome": .string("Fine")])
+        }
+        let shown = PortalPublisher.page(model([part(1, "harbour.example", "Blog posts"), part(2, "Tide Clock", "Users"),
+                                                part(3, "All apps", "This week"), part(4, "Mac", "Messages")])).sections.map(\.title)
+        #expect(shown.contains("Blog posts · harbour.example") && shown.contains("Users · Tide Clock"))
+        #expect(shown.contains("This week") && shown.contains("Messages"))
+        let one = PortalPublisher.page(model([part(1, "harbour.example", "Blog posts")])).sections.map(\.title)
+        #expect(one.contains("Blog posts"))
+    }
+
+    @Test func theMostSeriousProblemComesFirstAndSaysItsDays() throws {
+        let m = model([ev(1, "attention.items", "Tide Clock", ["items": .array([
+            .object(["title": .string("One low rating"), "severity": .string("medium")]),
+            .object(["title": .string("Crashes at 97%"), "severity": .string("high"), "outcome": .string("3 of 100 sessions in 90 days"), "action": .string("Fix it")])])])])
+        let s = try #require(PortalPublisher.extraSections(m).first { $0.id == "attention" })
+        #expect(s.lines == ["Tide Clock: Crashes at 97% · 3 of 100 sessions in 90 days → Fix it", "Tide Clock: One low rating"])
+    }
+
+    @Test func crashFreeAndVideoViewsSayTheirDays() throws {
+        let day = Date.now.addingTimeInterval(-86_400).formatted(Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day())
+        let m = model([ev(2, "growth.youtube", "Example Channel", ["views": .number(500)])])
+        let search = model([ev(3, "growth.search", "harbour.example", ["impressions_28d": .number(90)])])
+        #expect(PortalPublisher.extraSections(search).contains { $0.title == "Google Search · harbour.example" })
+        let crash = ev(1, "crash.daily", "Tide Clock", ["day": .string(day), "sessions": .number(200), "crashed": .number(1)])
+        #expect(PortalPublisher.crashFreeLabel([crash]) == "Crash-free sessions, last 7 full days")
+        #expect(PortalPublisher.crashFreeLabel([]) == "Crash-free sessions")
+        #expect(PortalPublisher.extraSections(m).first { $0.id == "youtube" }?.tiles.first?.unit == "views, all time")
+    }
+
     @Test func theListOfProblemsStaysOutOfAPublicCopy() {
         let m = model([ev(1, "attention.items", "Tide Clock", ["items": .array([.object(["title": .string("Crash on launch")])])])])
         let page = PortalBuilder.publicSafe(PortalPublisher.page(m))

@@ -165,7 +165,7 @@ extension PortalPublisher {
             if let c = num(p[path: "clicks_28d"]) { st.append(St(count(c), "Clicks, 28 days")) }
             if let c = num(p[path: "clicks_7d"]) { st.append(St(count(c), "Clicks, 7 days")) }
             if let pos = num(p[path: "position_28d"]), pos > 0 { st.append(St(String(format: "%.1f", pos), "Average position, 28 days")) }
-            var sec = S(id: "google-" + PortalBuilder.anchor(site), title: searchSites.count > 1 ? "Google Search · \(site)" : "Google Search",
+            var sec = S(id: "google-" + PortalBuilder.anchor(site), title: "Google Search" + (e.app.map { " · \($0)" } ?? ""),
                         headline: count(seen), unit: "times you were seen on Google, 28 days", stats: st)
             if searchSites.count == 1, let h = history {
                 let pts = TrendChart.points(h, "google_impressions_7d").suffix(28)
@@ -202,7 +202,7 @@ extension PortalPublisher {
             var st: [St] = []
             if let s = num(p[path: "subscribers"]) { st.append(St(count(s), "Subscribers")) }
             if let u = num(p[path: "uploads_7d"]) { st.append(St(count(u), "Uploads, 7 days")) }
-            return PortalBuilder.Tile(name: e.app ?? "YouTube", headline: count(v), unit: "views", stats: st)
+            return PortalBuilder.Tile(name: e.app ?? "YouTube", headline: count(v), unit: "views, all time", stats: st)
         }
         if !yt.isEmpty { out.append(S(id: "youtube", title: "YouTube", tiles: yt)) }
 
@@ -220,16 +220,15 @@ extension PortalPublisher {
         }
 
         // Attention: what needs a look, per app, most severe first.
-        let att = model.snapshots("attention.items").flatMap { e in
-            (e.payload[path: "items"]?.array ?? []).map { (e.app ?? "", $0) }
-        }
+        // The same list and order as in the app; the outcome says which days or countries the figure covers.
+        let att = AttentionItem.all(model)
         if !att.isEmpty {
-            let order = ["urgent": 0, "important": 1]
-            let sorted = att.sorted { (order[$0.1[path: "severity"]?.string ?? ""] ?? 2) < (order[$1.1[path: "severity"]?.string ?? ""] ?? 2) }
             var s = S(id: "attention", title: "Attention", headline: att.count.formatted(),
                       unit: att.count == 1 ? "thing to look at" : "things to look at",
-                      lines: sorted.prefix(8).compactMap { app, i in
-                          i[path: "title"]?.string.map { "\(app): \($0)" + (i[path: "action"]?.string.map { " → \($0)" } ?? "") }
+                      lines: att.prefix(8).filter { !$0.title.isEmpty }.map { i in
+                          (i.app.isEmpty ? "" : "\(i.app): ") + i.title
+                              + (i.outcome.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? "")
+                              + (i.action.flatMap { $0.isEmpty ? nil : " → \($0)" } ?? "")
                       })
             s.privateLines = true          // a list of problems is never part of a public copy
             out.append(s)

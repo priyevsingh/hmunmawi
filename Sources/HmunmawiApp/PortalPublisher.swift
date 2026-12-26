@@ -132,7 +132,9 @@ enum PortalPublisher {
 
         let facts = OverviewFacts(model: model)
         var health: [St] = []
-        if let cf = facts.crashFree { health.append(St(String(format: "%.1f%%", cf), "Crash-free sessions")) }
+        if let cf = facts.crashFree {
+            health.append(St(String(format: "%.1f%%", cf), crashFreeLabel(model.events)))
+        }
         health.append(St("\(model.status.connections.filter(\.healthy).count) of \(model.status.connections.count)", "Connections working"))
         var h = S(id: "health", title: "Health", meaning: model.truth.headline, stats: health, lines: Array(model.truth.problems.prefix(5)))
         h.privateLines = true
@@ -143,12 +145,12 @@ enum PortalPublisher {
             .filter { $0.into == nil && ($0.outcome != nil || !$0.figures.isEmpty) }
             .sorted { ($0.order, $0.title) < ($1.order, $1.title) }
         // Two projects can send a section with the same title ("From website to money"): name the project then.
-        // With several apps, an app's own section always names it: "Renewals" alone reads as all of them.
+        // With several apps or sites, each section names its own: "Renewals" or "Blog posts" alone reads as all of them.
         let repeated = Set(Dictionary(grouping: custom, by: \.title).filter { $0.value.count > 1 }.keys)
-        let apps = Set(model.snapshots("app.snapshot").compactMap(\.app))
+        let names = Set(custom.map(\.app) + model.snapshots("app.snapshot").compactMap(\.app)).filter(isProjectName)
         for c in custom {
             let named = !c.app.isEmpty && !c.title.localizedCaseInsensitiveContains(c.app)
-                && (repeated.contains(c.title) || (apps.count > 1 && apps.contains(c.app)))
+                && (repeated.contains(c.title) || (names.count > 1 && names.contains(c.app)))
             let stats = c.figures.prefix(4).map { f in St(figure(f.value, f.format), f.label, money: f.format == "usd" || f.format == "inr") }
             sections.append(S(id: "s-" + c.id, title: named ? "\(c.title) · \(c.app)" : c.title, meaning: c.outcome.map(PortalBuilder.sentence), stats: Array(stats)))
         }
@@ -164,6 +166,17 @@ enum PortalPublisher {
 
         let updated = "Updated " + now.formatted(.dateTime.day().month(.abbreviated).year().hour().minute())
         return PortalBuilder.Page(product: title, updated: updated, glance: Array(glance), sections: sections)
+    }
+
+    /// The shared rule covers the last complete days; an app's own snapshot (the fallback) doesn't say its days.
+    nonisolated static func crashFreeLabel(_ events: [StoredEvent]) -> String {
+        CrashFree.overall(events) == nil ? "Crash-free sessions" : "Crash-free sessions, last \(CrashFree.windowDays) full days"
+    }
+
+    /// False for the names a sender uses for everything together ("All apps", "Website", "Mac").
+    nonisolated static func isProjectName(_ app: String) -> Bool {
+        let n = app.lowercased()
+        return !n.isEmpty && !n.hasPrefix("all ") && n != "website" && n != "mac"
     }
 
     /// Every section that has something now, for the tick list (id, title).
