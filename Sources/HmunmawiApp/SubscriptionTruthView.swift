@@ -1,7 +1,7 @@
 import HmunmawiCore
 import SwiftUI
 
-/// "Why people stop paying" on an app's page: free trials and how they ended, people turning renewal off, failed
+/// "Why people stop paying" on an app's page: free trials and how they ended, subscriptions that ended, failed
 /// payments and the ones Apple recovered, refunds, and below them renewal by plan. From Apple's Subscription Event
 /// report; replaces the script feed's rough churn figures in the same place.
 struct StopPayingSection: View {
@@ -42,7 +42,7 @@ struct StopPayingSection: View {
             }
         }
         if t.starts > 0 || t.cancels > 0 {
-            out.append(Figure(value: "\(t.cancels)", label: "turned renewal off" + (t.cancels > 0 ? " · \(t.cancelsFirst) in their first \(word)" : "")
+            out.append(Figure(value: "\(t.cancels)", label: "subscription\(t.cancels == 1 ? "" : "s") ended" + (t.cancels > 0 ? " · \(t.cancelsFirst) in their first \(word)" : "")
                               + " · \(t.starts) started paying"))
         }
         if t.billingTrouble + t.billingLost + t.recovered > 0 {

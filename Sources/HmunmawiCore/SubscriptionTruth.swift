@@ -150,13 +150,13 @@ public struct SubscriptionTruth: Sendable, Equatable {
     public var headline: String? {
         let word = Self.periodWord(mainPlan?.name)
         if trialsEnded >= 2, trialsPaid == 0 { return "None of the \(trialsEnded) free trials that ended became paid" }
-        guard leavers > 0 else { return starts > 0 ? "Nobody turned renewal off in the last \(windowDays) days" : nil }
+        guard leavers > 0 else { return starts > 0 ? "No paid subscription ended in the last \(windowDays) days" : nil }
         // "Most" needs a few people behind it; one person is not a pattern.
         if starts >= 5, cancelsFirst * 2 >= max(cancels, 2) {
-            return "Most who leave turn renewal off in their first \(word): \(cancelsFirst) of \(starts) who started paying"
+            return "Most who leave do so in their first \(word): \(cancelsFirst) of \(starts) who started paying"
         }
         if billingLost > cancels { return "More subscribers were lost to failed payments (\(billingLost)) than to cancelling (\(cancels))" }
-        return "\(cancels) turned renewal off" + (billingLost > 0 ? " and \(billingLost) left after a failed payment" : "")
+        return "\(cancels) subscription\(cancels == 1 ? "" : "s") ended" + (billingLost > 0 ? " and \(billingLost) left after a failed payment" : "")
     }
 }
 

@@ -153,7 +153,7 @@ public enum XFileNumbers {
             out["posts_7d"] = num(int(t["posts"]))
             out["impressions_7d"] = num(int(t["impressions"]))
             let e = ["likes", "replies", "reposts"].compactMap { int(t[$0]) }
-            out["engagements_7d"] = e.isEmpty ? .null : .number(Double(e.reduce(0, +)))
+            out["engagements_7d"] = int(t["engagements"]).map { .number(Double($0)) } ?? (e.isEmpty ? .null : .number(Double(e.reduce(0, +))))
         } else {
             out["posts_7d"] = .null; out["impressions_7d"] = .null; out["engagements_7d"] = .null
             out["week_reason"] = .string("The X file has no 7-day totals")

@@ -346,7 +346,7 @@ struct MenuBarPanel: View {
         let x = OwnerConfig.current.usesXFileFeed || !XFileFeed.shared.effectivePath.isEmpty ? MenuBarFacts.latest(ev, kind: "growth.x", field: "followers") : nil
         let yt = MenuBarFacts.latest(ev, kind: "growth.youtube", field: "subscribers")
         let visitors = MenuBarFacts.latest(ev, kind: "analytics.daily_users", field: "users")
-        let subs = model.isDemo ? nil : model.mrr?.total.latest.map { Double($0.active) }
+        let subs = model.isDemo ? nil : model.payingNow().map { Double($0.now) }
         let items: [(String, String, Double)] = [("Subscribers", "creditcard", subs), ("On X", "person.2", x), ("On YouTube", "play.rectangle", yt),
                                                  ("Visitors, 1 day", "person.3", visitors)].compactMap { a in a.2.map { (a.0, a.1, $0) } }
         if !items.isEmpty {

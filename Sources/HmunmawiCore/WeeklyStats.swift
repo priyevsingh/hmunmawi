@@ -17,7 +17,9 @@ public struct WeeklyStats: Sendable, Equatable {
     public let dailyDownloads: [Double]
     public let apps: [App]                    // this week, most downloads first
     public let mrrUSD: Double?, mrrWeekAgoUSD: Double?
+    /// Apple's paying count on `payingDay`, the newest report day up to the week's end (never a live figure).
     public let paying: Int?, payingWeekAgo: Int?
+    public let payingDay: String?
     /// Some amount in the week was left out (a day not fully read, or a currency without an exchange rate), per currency.
     public let partial: Bool
     public let notConverted: [String: Double]
@@ -84,7 +86,7 @@ public struct WeeklyStats: Sendable, Equatable {
                            salesUSD: optionalSum(week, "sales_usd"), salesBeforeUSD: before.isEmpty ? nil : optionalSum(before, "sales_usd"),
                            downloads: sum(week, "units"), downloadsBefore: sum(before, "units"),
                            dailyEarnedUSD: perDay("proceeds_usd"), dailyDownloads: perDay("units"), apps: apps,
-                           mrrUSD: atEnd?.mrr, mrrWeekAgoUSD: atStart?.mrr, paying: atEnd?.active, payingWeekAgo: atStart?.active,
+                           mrrUSD: atEnd?.mrr, mrrWeekAgoUSD: atStart?.mrr, paying: atEnd?.active, payingWeekAgo: atStart?.active, payingDay: atEnd?.day,
                            partial: partial || !notConverted.isEmpty, notConverted: notConverted)
     }
 }

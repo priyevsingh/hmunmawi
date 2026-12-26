@@ -165,4 +165,19 @@ import Testing
         #expect(paying.points.allSatisfy { $0.1 >= 0 })
         #expect(m.filter { $0.key.contains("mrr") }.allSatisfy { !$0.perDay })
     }
+
+    /// Two later series of the script feed: a running total and a percentage, named here even when the feed doesn't.
+    @Test func paidCustomersAndPaidConversionAreUnderstood() throws {
+        let start = DayMath.serial("2026-11-01")!, now = Date(timeIntervalSince1970: Double(start + 26) * 86_400)
+        func series(_ field: String, _ value: (Int) -> Double) -> StoredEvent {
+            StoredEvent(id: 1, source: "scriptfeed", kind: "history.series", app: "Alpha", payload: .object([
+                "days": .array((0..<26).map { .string(DayMath.day(fromSerial: start + $0)) }), field: .array((0..<26).map { .number(value($0)) })]), occurredAt: 0)
+        }
+        let customers = try #require(MetricExtractor.extract([series("paid_customers") { 20 + Double($0) }], now: now).first)
+        #expect(customers.name == "New paying customers" && customers.better == .up && customers.perDay)
+        #expect(customers.points.count == 25 && customers.points.allSatisfy { $0.1 == 1 })        // a total becomes its daily rise
+        let share = try #require(MetricExtractor.extract([series("paid_conversion") { $0 < 25 ? 5 : 9 }], now: now).first)
+        #expect(share.name == "Download to paid (%)" && share.better == .up && !share.perDay)
+        #expect(InsightEngine.fmt(5.25, share).hasSuffix("%"))
+    }
 }

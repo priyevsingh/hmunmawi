@@ -286,6 +286,14 @@ extension Store {
         try db.map("SELECT \(Self.eventColumns) FROM events WHERE id = ?", [.integer(id)], Self.readEvent).first
     }
 
+    /// The app a payment belongs to: the name inside the notification wins over the one read from its title, which cuts an app
+    /// with several words to its first word while the app isn't known yet. The stored row stays as it is.
+    static func trueApp(_ stored: String?, source: String, kind: String, payload: JSONValue) -> String? {
+        guard source == "live" || source == "scriptfeed", kind.hasPrefix("revenue."),
+              let inside = payload[path: "facts.app"]?.string, !inside.isEmpty else { return stored }
+        return inside
+    }
+
     /// The columns an event needs, in the order `readEvent` reads them.
     static let eventColumns = "id, source, kind, app, payload, occurred_at"
 
@@ -299,7 +307,9 @@ extension Store {
         } else {
             payload = (try? JSONValue.fastParse(Data("{}".utf8))) ?? .null
         }
-        return StoredEvent(id: sqlite3_column_int64(stmt, 0), source: text(1) ?? "", kind: text(2) ?? "", app: text(3),
+        let source = text(1) ?? "", kind = text(2) ?? ""
+        return StoredEvent(id: sqlite3_column_int64(stmt, 0), source: source, kind: kind,
+                           app: Self.trueApp(text(3), source: source, kind: kind, payload: payload),
                            payload: payload, occurredAt: sqlite3_column_int64(stmt, 5))
     }
 
@@ -401,8 +411,9 @@ extension Store {
     static func parsePayloads(_ raw: [(StoredEvent, Data?)]) -> [StoredEvent] {
         let empty = (try? JSONValue.fastParse(Data("{}".utf8))) ?? .null
         return raw.map { e, data in
-            StoredEvent(id: e.id, source: e.source, kind: e.kind, app: e.app,
-                        payload: data.map { (try? JSONValue.fastParse($0)) ?? .null } ?? empty, occurredAt: e.occurredAt)
+            let payload = data.map { (try? JSONValue.fastParse($0)) ?? .null } ?? empty
+            return StoredEvent(id: e.id, source: e.source, kind: e.kind, app: trueApp(e.app, source: e.source, kind: e.kind, payload: payload),
+                               payload: payload, occurredAt: e.occurredAt)
         }
     }
 

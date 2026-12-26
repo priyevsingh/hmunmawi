@@ -26,6 +26,11 @@ public enum SalesMath {
         /// Months in one billing period of each of those products ("7 Days" = 0.23, "1 Year" = 12), same keys; nil when
         /// the row names no period (a one-time purchase).
         public var unitMonths: [String: Double]?
+        /// Customer price per unit (in the customer's currency) and units sold, same keys as `unitProceeds`.
+        public var unitPrices: [String: Double]?
+        public var unitCounts: [String: Double]?
+        /// The day holds money given back (such days were stored too high before the sign rule in `summarize`).
+        public var hasRefund: Bool?
         public init(name: String, units: Double = 0, proceedsUSD: Double = 0, salesUSD: Double? = nil,
                     countries: [String: Double]? = nil, notConverted: [String: Double]? = nil,
                     notConvertedSales: [String: Double]? = nil, estimated: [String: Double]? = nil,
@@ -44,6 +49,7 @@ public enum SalesMath {
         var out: [String: Totals] = [:]
         var perUnit: [String: [String: (usd: Double, units: Double)]] = [:]     // app → "sku|CUR" → sums
         var perMonths: [String: [String: Double]] = [:]
+        var perPrice: [String: [String: Double]] = [:], perCount: [String: [String: Double]] = [:]
         for row in rows {
             let type = row["Product Type Identifier"] ?? ""
             let appleID = row["Apple Identifier"] ?? ""
@@ -67,14 +73,19 @@ public enum SalesMath {
                 let c = (row["Country Code"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
                 if c.count == 2 { t.countries?[c, default: 0] += units }
             }
+            // Apple's signs: a refund has negative units and a negative customer price; a partial refund can have 0 units, and
+            // the credit for an upgrade 1, with only the price negative. The amounts are per unit; proceeds carry no minus.
+            let listed = Double(row["Customer Price"] ?? "")
+            let moved = (units < 0 || (listed ?? 0) < 0 ? -1.0 : 1.0) * (units == 0 && (listed ?? 0) < 0 ? 1 : abs(units))
+            if moved < 0 { t.hasRefund = true }
             if let rates {
-                applyConversion(units * (Double(row["Developer Proceeds"] ?? "") ?? 0),
+                applyConversion(moved * (Double(row["Developer Proceeds"] ?? "") ?? 0),
                                 currency: row["Currency of Proceeds"] ?? "", rates: rates, estimated: estimated,
                                 intoUSD: &t.proceedsUSD, notConverted: &t.notConverted, estimatedAmounts: &t.estimated)
                 // Gross customer sales: Customer Price is in Customer Currency (not Currency of Proceeds).
-                if let price = Double(row["Customer Price"] ?? "") {
+                if let price = listed.map(abs) {
                     var sales = t.salesUSD ?? 0
-                    applyConversion(units * price, currency: row["Customer Currency"] ?? "", rates: rates, estimated: estimated,
+                    applyConversion(moved * price, currency: row["Customer Currency"] ?? "", rates: rates, estimated: estimated,
                                     intoUSD: &sales, notConverted: &t.notConvertedSales, estimatedAmounts: &t.estimated)
                     t.salesUSD = sales
                 }
@@ -84,7 +95,7 @@ public enum SalesMath {
             let customer = (row["Customer Currency"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
             let perUnitProceeds = Double(row["Developer Proceeds"] ?? "") ?? 0
             let proceedsCurrency = (row["Currency of Proceeds"] ?? "").trimmingCharacters(in: .whitespaces).uppercased()
-            if let rates, units > 0, perUnitProceeds > 0, !sku.isEmpty, customer.count == 3 {
+            if let rates, units > 0, moved > 0, perUnitProceeds > 0, !sku.isEmpty, customer.count == 3 {
                 let rate: Double? = (proceedsCurrency.isEmpty || proceedsCurrency == "USD") ? 1 : rates[proceedsCurrency].flatMap { $0 > 0 ? $0 : nil }
                 if let rate {
                     var m = perUnit[key] ?? [:]
@@ -92,6 +103,8 @@ public enum SalesMath {
                     let old = m[k] ?? (0, 0)
                     m[k] = (old.usd + units * perUnitProceeds / rate, old.units + units)
                     perUnit[key] = m
+                    perPrice[key, default: [:]][k, default: 0] += units * (Double(row["Customer Price"] ?? "") ?? 0)
+                    perCount[key, default: [:]][k, default: 0] += units
                     if let months = periodMonths(row["Period"] ?? "") { perMonths[key, default: [:]][k] = months }
                 }
             }
@@ -101,6 +114,8 @@ public enum SalesMath {
             for key in out.keys {
                 out[key]?.unitProceeds = (perUnit[key] ?? [:]).mapValues { $0.usd / $0.units }
                 out[key]?.unitMonths = perMonths[key] ?? [:]
+                out[key]?.unitCounts = perCount[key] ?? [:]
+                out[key]?.unitPrices = Dictionary(uniqueKeysWithValues: (perPrice[key] ?? [:]).map { ($0.key, $0.value / (perCount[key]?[$0.key] ?? 1)) })
             }
         }
         return out
@@ -111,7 +126,11 @@ public enum SalesMath {
         public var usd: Double; public var day: String
         /// Months in the product's billing period; nil for a product without one (or read before this was kept).
         public var months: Double?
-        public init(usd: Double, day: String, months: Double? = nil) { self.usd = usd; self.day = day; self.months = months }
+        /// The customer price that `usd` was paid for.
+        public var price: Double?
+        public init(usd: Double, day: String, months: Double? = nil, price: Double? = nil) {
+            self.usd = usd; self.day = day; self.months = months; self.price = price
+        }
     }
 
     /// Months in one billing period ("7 Days", "1 Month", "3 Months", "1 Year" …); nil when unknown. A month is
@@ -134,7 +153,7 @@ public enum SalesMath {
         for (day, totals) in days.sorted(by: { $0.day < $1.day }) {
             for t in totals.values { for (k, v) in t.unitProceeds ?? [:] where v > 0 {
                 if let have = out[k], have.day > day { continue }
-                out[k] = UnitObservation(usd: v, day: day, months: t.unitMonths?[k] ?? have(out, k)?.months)
+                out[k] = UnitObservation(usd: v, day: day, months: t.unitMonths?[k] ?? have(out, k)?.months, price: t.unitPrices?[k])
             } }
         }
         return out
@@ -166,8 +185,11 @@ public enum SalesMath {
     /// (the store ignores a second event with the same key).
     /// "sales2": the second schema. Rows stored by the first one (days cached with a currency left out) hold the same
     /// app and day under "sales-…" and the store ignores a second event with the same key, so the repaired re-read needs
-    /// its own key; being newer, it wins (DailyEvents.oneSourcePerDay).
-    public static func dedupeKey(app: String, day: String, partial: Bool) -> String { "sales2-\(app)-\(day)" + (partial ? "-partial" : "") }
+    /// its own key; being newer, it wins (DailyEvents.oneSourcePerDay). "-refund" is the same for a day with a refund, which
+    /// was stored too high up to 1.9.20; every other day keeps its key and its row.
+    public static func dedupeKey(app: String, day: String, partial: Bool, refund: Bool = false) -> String {
+        "sales2-\(app)-\(day)" + (refund ? "-refund" : "") + (partial ? "-partial" : "")
+    }
 
     /// The payload flags of a day with amounts left out; empty when the day is complete.
     public static func partialFields(_ t: Totals) -> [String: JSONValue] {
@@ -184,6 +206,21 @@ public enum SalesMath {
         }
         // Converted, but at a current rate rather than the sale day's: said, never silent.
         if let e = t.estimated, !e.isEmpty { out["estimated_currencies"] = .array(e.keys.sorted().map { .string($0) }) }
+        return out
+    }
+
+    /// How long to wait before asking again for a report Apple hasn't published. The checks run hourly: a full hour here
+    /// would skip every check that starts a few seconds early.
+    public static let retryAfter: TimeInterval = 50 * 60
+
+    public static func hasRefund(_ totals: [String: Totals]) -> Bool { totals.values.contains { $0.hasRefund == true } }
+
+    /// Units sold per "<sku>|<CUR>" on each of the newest `count` report days, all apps together.
+    public static func unitsByDay(_ days: [(day: String, totals: [String: Totals])], newest count: Int = 5) -> [String: [String: Double]] {
+        var out: [String: [String: Double]] = [:]
+        for (day, totals) in days.sorted(by: { $0.day < $1.day }).suffix(count) {
+            out[day] = totals.values.reduce(into: [:]) { sum, t in sum.merge(t.unitCounts ?? [:], uniquingKeysWith: +) }
+        }
         return out
     }
 

@@ -124,7 +124,7 @@ struct HeroSection: View {
             // Apple Health "Highlights": four equal tiles, colour on the header and sparkline, numbers black.
             EqualRowsGrid(minWidth: 280) {
                 KPITile(title: "Active subscribers", symbol: "person.2.fill", tint: Brand.Category.money,
-                        value: (facts.subscribers.last.map { Int($0.1).formatted() } ?? "Not in yet"), points: facts.subscribers, change: true, detail: subscribersCard)
+                        value: subscribersNow.map { $0.formatted() } ?? "Not in yet", points: facts.subscribers, change: true, detail: subscribersCard)
                 KPITile(title: earnedTitle, symbol: "indianrupeesign", tint: Brand.Category.money,
                         value: earnedValue, points: earnings, detail: earnedCard)
                 KPITile(title: "Crash-free", symbol: "checkmark.shield.fill", tint: Brand.Category.users,
@@ -155,17 +155,23 @@ struct HeroSection: View {
 
     private func m(_ v: Double?, _ code: String, _ d: Int? = 0) -> String? { v.map { Money.shared.format($0, from: code, decimals: d) } }
 
+    private var paying: PayingNow? { model?.payingNow() }
+    /// With the live changes when there are any, else the newest bar of the chart.
+    private var subscribersNow: Int? { paying.flatMap { $0.live ? $0.now : nil } ?? facts.subscribers.last.map { Int(safe: $0.1) } }
+
     private var subscribersCard: InfoModel {
         var c = InfoModel(icon: .symbol("person.2.fill"), tint: Brand.Category.money, title: "Active subscribers", subtitle: "All apps")
         let d = Direction(facts.subscribers.map(\.1))
-        var facts1 = [c.fact("person.2", "Now", (facts.subscribers.last.map { Int($0.1).formatted() } ?? "Not in yet")),
+        var facts1 = [c.fact("person.2", "Now", subscribersNow.map { $0.formatted() } ?? "Not in yet"),
+                      paying?.live == true ? c.fact("doc.text", "Apple's newest report", paying?.reportNote) : nil,
+                      c.fact("arrow.triangle.2.circlepath", "Auto-renew", paying?.autoRenewText),
                       c.fact("arrow.up.right", "Against the 7-day average", d.text)]
         for s in model?.snapshots("history.series") ?? [] {
             if let v = s.payload[path: "active"]?.array?.compactMap(\.number).last { facts1.append(c.fact("app", s.app ?? "", "\(Int(v))")) }
         }
         c.facts = facts1.compactMap { $0 }
         c.points = facts.subscribers
-        c.source = "App Store Connect subscription reports, daily"
+        c.source = "App Store Connect subscription reports, daily" + (paying?.live == true ? ", and live purchase notifications" : "")
         return c
     }
 
@@ -385,10 +391,12 @@ private struct KPITile: View {
 
 private struct PulseConcept: View {
     let facts: OverviewFacts
+    @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
-            PulseTile(title: "Subscribers", symbol: "person.2.fill", value: facts.subscribers.last?.1, series: facts.subscribers)
+            PulseTile(title: "Subscribers", symbol: "person.2.fill", value: model?.payingNow().flatMap { $0.live ? Double($0.now) : nil } ?? facts.subscribers.last?.1,
+                      series: facts.subscribers)
             PaymentsTile(facts: facts)
             PulseTile(title: "Daily users", symbol: "figure.walk", value: facts.users.last?.1, series: facts.users)
             CrashTile(rates: facts.crashRates)

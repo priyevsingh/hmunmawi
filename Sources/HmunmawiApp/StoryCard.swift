@@ -8,7 +8,7 @@ struct TodaysStoryCard: View {
     var body: some View {
         let summary = storySummary(model)
         let todayGross = LastSeen.earnedToday(model).sum
-        let subs = model.mrr?.total.latest.map(\.active)
+        let subs = model.payingNow()?.now
         let crashFree = model.crashTrend.last?.1
         let openReviews = OpenReview.all(model).rows.count
         VStack(alignment: .leading, spacing: 16) {

@@ -81,32 +81,34 @@ import HmunmawiPluginKit
         let trial = sub("revenue.cancelled", "DID_CHANGE_RENEWAL_STATUS", "2026-11-28T14:00:00.000Z", trial: true, status: 0, first: "2026-11-22T10:00:00.000Z")
         let expired = sub("revenue.cancelled", "DID_CHANGE_RENEWAL_STATUS", "2026-11-28T15:00:00.000Z", status: 0, first: "2026-11-23T10:00:00.000Z", expires: "2026-11-29T10:00:00.000Z")
         let sandbox = sub("revenue.cancelled", "DID_CHANGE_RENEWAL_STATUS", "2026-11-28T16:00:00.000Z", status: 0, first: "2026-11-24T10:00:00.000Z", env: "Sandbox")
-        let old = sub("revenue.cancelled", "DID_CHANGE_RENEWAL_STATUS", "2026-11-10T16:00:00.000Z", status: 0, first: "2026-11-02T10:00:00.000Z")
-        #expect(MRRNotes.lapsing([on1, off1, off2, back, trial, expired, sandbox, old], now: now) == 1)
-        #expect(MRRNotes.lapsing([off1, off1], now: now) == 1)
-        #expect(notes([off1]).sentences(money: money).contains("1 set to lapse, still active until they expire"))
+        let old = sub("revenue.cancelled", "DID_CHANGE_RENEWAL_STATUS", "2026-11-10T16:00:00.000Z", status: 0, first: "2026-11-02T10:00:00.000Z",
+                      expires: "2026-11-24T10:00:00.000Z")                                                                                     // over long ago
+        #expect(notes([on1, off1, off2, back, trial, expired, sandbox, old]).lapsing == 1)
+        #expect(notes([off1, off1]).lapsing == 1)
+        let text = notes([off1, back]).sentences(money: money)
+        #expect(text.contains("Auto-renew: 1 on, 1 off, 8 unknown") && text.contains("1 set to lapse, still active until it expires."))
     }
 
     // MARK: live nowcast
 
     @Test func newPaidSubscriptionsAndExpiriesMoveTheCountAndValuedMRR() {
         let events = [sub("revenue.purchase", "SUBSCRIBED", "2026-11-28T15:00:00.000Z"),                         // +1 weekly: 2.0 / 0.23 = 8.7 a month
-                      sub("revenue.purchase", "SUBSCRIBED", "2026-11-29T05:00:00.000Z", product: "app.yearly", price: 29.99),   // +1 yearly: 24 / 12 = 2
-                      sub("revenue.expired", "EXPIRED", "2026-11-29T06:00:00.000Z", product: "app.weekly", cur: "USD", price: nil), // -1 weekly
-                      sub("revenue.expired", "EXPIRED", "2026-11-29T07:00:00.000Z", cur: nil, price: nil)]       // -1, no currency: not valued
+                      sub("revenue.purchase", "SUBSCRIBED", "2026-11-29T05:00:00.000Z", product: "app.yearly", price: 29.99, first: "2026-11-29T05:00:00.000Z"),   // +1 yearly: 24 / 12 = 2
+                      sub("revenue.expired", "EXPIRED", "2026-11-29T06:00:00.000Z", product: "app.weekly", cur: "USD", price: nil, first: "2026-11-15T06:00:00.000Z", expires: "2026-11-29T06:00:00.000Z"), // -1 weekly
+                      sub("revenue.expired", "EXPIRED", "2026-11-29T07:00:00.000Z", cur: nil, price: nil, first: "2026-11-15T07:00:00.000Z", expires: "2026-11-29T07:00:00.000Z")]       // -1, no currency: not valued
         let n = notes(events).live!
         #expect(n.added == 2 && n.removed == 2 && n.activeDelta == 0 && n.notValued == 1)
         #expect(abs(n.mrrDeltaUSD - (2.0 / (7 / 30.4375) + 2.0 - 2.0 / (7 / 30.4375))) < 1e-9)
         let text = notes(events).sentences(money: money)
         #expect(text.contains("Live estimate since Apple's report of 27 Nov: +0 active, MRR about $102, + 1 not valued"))
-        #expect(text.contains("grace or billing-retry") && text.contains("free trials turning paid"))
+        #expect(text.contains("It misses a notification that never arrived"))
     }
 
     @Test func nothingBeforeTheReportsCutoffTrialsSandboxOrUnpaidCount() {
         let events = [sub("revenue.purchase", "SUBSCRIBED", "2026-11-28T07:59:00.000Z"),                         // the 27th in Los Angeles: in Apple's report
                       sub("revenue.purchase", "SUBSCRIBED", "2026-11-28T16:00:00.000Z", env: "Sandbox"),
                       sub("revenue.purchase", "SUBSCRIBED", "2026-11-28T17:00:00.000Z", price: 0, trial: true),
-                      sub("revenue.purchase", "DID_RENEW", "2026-11-28T18:00:00.000Z"),                           // a renewal is not a new subscriber
+                      sub("revenue.purchase", "DID_RENEW", "2026-11-28T18:00:00.000Z", first: "2026-11-07T18:00:00.000Z"),   // a renewal is not a new subscriber
                       sub("revenue.expired", "EXPIRED", "2026-11-28T19:00:00.000Z", price: nil, trial: true)]    // a trial that ran out was never paid
         #expect(notes(events).live == nil)
         let same = sub("revenue.purchase", "SUBSCRIBED", "2026-11-28T20:00:00.000Z", uuid: "u")

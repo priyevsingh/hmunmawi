@@ -2,7 +2,7 @@ import Foundation
 import HmunmawiPluginKit
 
 /// Why people start and stop paying, from Apple's daily Subscription Event report (Sales and Trends, version 1_3):
-/// trials started and how they ended, new paid subscribers, renewals by paid period, people turning renewal off,
+/// trials started and how they ended, new paid subscribers, renewals by paid period, subscriptions that ended,
 /// failed payments and the ones Apple recovered, and refunds. One read-only download per day; a published day never
 /// changes, so each is read once (a mark per day) and the year before is filled in 14 days per check.
 enum SubEvents {
@@ -13,7 +13,7 @@ enum SubEvents {
         var trials = 0, trialPaid = 0, trialCancel = 0, trialFailed = 0   // trialFailed: the payment at the trial's end failed and was never made
         var trialLengths: [String: Int] = [:]       // trial length in days -> trials started
         var newPaid = 0, reactivated = 0, renewals = 0
-        var cancels = 0, cancelsFirst = 0           // turned renewal off (voluntary); in their first paid period
+        var cancels = 0, cancelsFirst = 0           // ended by the subscriber (Apple's Cancel event); in their first paid period
         var billingTrouble = 0, recovered = 0, billingLost = 0, daysRecovered = 0
         var refunds = 0
         var paid: [String: Int] = [:]
@@ -134,7 +134,7 @@ enum SubEvents {
         let now = Date.now
         var out: [PluginEvent] = []
         var fetched = 0
-        // A recent day Apple hasn't published (or had nothing for) is asked again at most every 6 hours, not every check.
+        // A recent day Apple hasn't published (or had nothing for) is asked again on the next hourly check (`retryAfter`).
         let triesFile = State.file("subev-tries-\(vendor).json")
         var tries = (try? JSONDecoder().decode([String: Double].self, from: Data(contentsOf: triesFile))) ?? [:]
         for back in 1...365 where fetched < 14 && (back <= 3 || Budget.left) {
@@ -142,7 +142,7 @@ enum SubEvents {
             let day = f.string(from: date)
             let mark = State.file("hm-subev-\(vendor)-\(day)")
             if FileManager.default.fileExists(atPath: mark.path) { continue }
-            if back < 4, let t = tries[day], now.timeIntervalSince1970 - t < 6 * 3600 { continue }
+            if back < 4, let t = tries[day], now.timeIntervalSince1970 - t < SalesMath.retryAfter { continue }
             fetched += 1
             do {
                 guard let rows = try await Sales.report(vendor: vendor, day: day, core: core, type: "SUBSCRIPTION_EVENT", version: "1_3") else {

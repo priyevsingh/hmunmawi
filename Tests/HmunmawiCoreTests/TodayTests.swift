@@ -134,4 +134,17 @@ import Testing
         #expect(card.worry.evidence == "“Broken”")
         #expect(card.next.title == "Reply to 1 low review")
     }
+
+    /// A payment stored under a shortened name reads as the app its own facts name, in every way rows are loaded.
+    @Test func aPaymentBelongsToTheAppInsideIt() async throws {
+        let store = try Store(path: ":memory:")
+        func event(_ key: String, kind: String = "revenue.renewal", source: String = "live", facts: [String: JSONValue]) -> Event {
+            Event(source: source, kind: kind, app: "Zed", payload: .object(["facts": .object(facts)]), occurredAt: 2_000, dedupeKey: key)
+        }
+        for e in [event("a", facts: ["app": .string("Zed Planner")]), event("b", facts: [:]),
+                  event("c", source: "revenuecat", facts: ["app": .string("Zed Planner")])] { _ = try await store.ingest(e, rules: []) }
+        let want: [String?] = ["Zed Planner", "Zed", "Zed"]
+        #expect(try await store.events(since: 0).map(\.app) == want)
+        #expect(try await store.windowLoad(since: 0, lean: true).rows.sorted { $0.id < $1.id }.map(\.app) == want)
+    }
 }

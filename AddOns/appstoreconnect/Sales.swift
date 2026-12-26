@@ -29,8 +29,10 @@ struct Sales {
         func totals(for day: String, today: String) -> [String: Totals]? {
             if let hit = reports[day] { return hit }
             if let p = freshPartial(for: day) { return p }
-            // Days cached before the per-unit net was kept are read again (the live estimate needs it).
-            func current(_ t: [String: Totals]) -> Bool { t.values.allSatisfy { $0.unitProceeds != nil && $0.salesUSD != nil } }
+            // Days cached before the per-unit net, its price and the units were kept are read again (the live estimate needs them).
+            func current(_ t: [String: Totals]) -> Bool {
+                t.values.allSatisfy { $0.unitProceeds != nil && $0.salesUSD != nil && $0.unitPrices != nil && $0.unitCounts != nil }
+            }
             guard let data = try? Data(contentsOf: State.file("sales-day-\(day).json")),
                   let saved = try? JSONDecoder().decode([String: Totals].self, from: data), current(saved) else { return nil }
             reports[day] = saved
@@ -102,24 +104,29 @@ struct Sales {
 
         // Backfill: older days (up to 365 back: a year, so quarterly and yearly cards are complete) read once each, a dozen per round, so payday and the month forecast
         // use whole months. A day is marked done only after it was read with exchange rates.
+        // Days read before refunds were taken off (up to 1.9.20) are read once more, with a mark of their own. The first mark
+        // stays meanwhile: it says how far back the history reaches, and that hasn't changed.
         let recentDays = Set(byDay.map(\.day))
         var fetched = 0
         var markedNow: Set<String> = []
+        var readAgain: [(day: String, totals: [String: Totals])] = []
         for back in (days + 1)...365 where fetched < 12 && Budget.left {
             guard let date = pacific.date(byAdding: .day, value: -back, to: now) else { continue }
             let day = format.string(from: date)
-            let mark = State.file("hm-sales-\(vendor)-\(day)")
-            if FileManager.default.fileExists(atPath: mark.path) { continue }
+            let mark = State.file("hm-sales-\(vendor)-\(day)"), refundMark = State.file("hm-refund1-\(vendor)-\(day)")
+            let stored = FileManager.default.fileExists(atPath: mark.path)
+            if stored, FileManager.default.fileExists(atPath: refundMark.path) { continue }
             if await cache.freshPartial(for: day) != nil { continue }     // read an hour ago with an amount left out: its (partial) events are stored
             fetched += 1
             do {
                 guard let rows = try await report(vendor: vendor, day: day, core: core) else {
-                    Pending.note(mark, "")               // Apple has no report for that day (nothing sold)
+                    Pending.note(mark, ""); Pending.note(refundMark, "")     // Apple has no report for that day (nothing sold)
                     continue
                 }
                 let totals = SalesMath.summarize(rows, names: names, bySKU: bySKU, rates: rates, estimated: estimatedCodes)
-                byDay.append((day, totals))
-                if SalesMath.mayKeep(rates: rates, totals: totals) { Pending.note(mark, ""); markedNow.insert(day) }
+                // A stored day without a refund was right: it isn't sent again, only its prices are learned.
+                if !stored || SalesMath.hasRefund(totals) { byDay.append((day, totals)) } else { readAgain.append((day, totals)) }
+                if SalesMath.mayKeep(rates: rates, totals: totals) { Pending.note(mark, ""); Pending.note(refundMark, ""); markedNow.insert(day) }
                 else if rates != nil { await cache.storePartial(totals, for: day) }
             } catch {
                 core.log("sales backfill \(day): \(error)")
@@ -129,7 +136,7 @@ struct Sales {
         // Per-unit net per product, kept across polls (a product not sold in this window keeps its last observation).
         let unitFile = State.file("unit-proceeds.json")
         let known = (try? JSONDecoder().decode([String: SalesMath.UnitObservation].self, from: Data(contentsOf: unitFile))) ?? [:]
-        let unitTable = SalesMath.mergeUnitProceeds(known, days: byDay)
+        let unitTable = SalesMath.mergeUnitProceeds(known, days: byDay + readAgain)
         if unitTable != known, let data = try? JSONEncoder().encode(unitTable) { StateFile.write(data, to: unitFile) }
 
         // How far back every report has been read completely (the marks, plus this round's): older months are partial.
@@ -179,7 +186,7 @@ struct Sales {
                 // a rate-less event would take the dedupe key and the day would stay at zero for good.
                 guard rates != nil else { continue }
                 events.append(PluginEvent(kind: "revenue.daily", app: t.name, payload: .object(payload),
-                                          occurredAt: endOfDay, dedupeKey: SalesMath.dedupeKey(app: key, day: day, partial: t.isPartial)))
+                                          occurredAt: endOfDay, dedupeKey: SalesMath.dedupeKey(app: key, day: day, partial: t.isPartial, refund: t.hasRefund == true)))
             }
         }
 
@@ -189,9 +196,10 @@ struct Sales {
             let salesUSD: Double? = salesMissing == 0 && salesKnown > 0 ? salesTotal : nil
             events.append(PluginEvent(
                 kind: "money.portal", app: "All apps",
-                payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom, unitProceeds: unitTable, salesUSD: salesUSD)),
+                payload: .object(portalFields(total: total, list: list, notConverted: recentNotConverted, historyFrom: historyFrom, unitProceeds: unitTable, salesUSD: salesUSD,
+                                              unitCounts: SalesMath.unitsByDay(byDay))),
                 occurredAt: Int64(now.timeIntervalSince1970 * 1000),
-                dedupeKey: "money-portal-\(AppStoreConnect.hour().replacingOccurrences(of: "T", with: "-"))-\(Int((total * 100).rounded()))-\(unitTable.count)"))
+                dedupeKey: "money-portal-\(AppStoreConnect.hour().replacingOccurrences(of: "T", with: "-"))-\(Int((total * 100).rounded()))-\(unitTable.count)-\(unitTable.values.filter { $0.price != nil }.count)"))
         }
         if let landed = reportLandedEvent(today: today, byDay: byDay, freshlyFetched: freshlyFetched, ratesAvailable: rates != nil, now: now) {
             events.append(landed)
@@ -290,7 +298,8 @@ struct Sales {
 
     /// The 7-day money summary's payload (the 7-day window is the sender's own; the Money card works out 14 days from the daily rows).
     static func portalFields(total: Double, list: [JSONValue], notConverted: [String: Double], historyFrom: String?,
-                             unitProceeds: [String: SalesMath.UnitObservation] = [:], salesUSD: Double? = nil) -> [String: JSONValue] {
+                             unitProceeds: [String: SalesMath.UnitObservation] = [:], salesUSD: Double? = nil,
+                             unitCounts: [String: [String: Double]] = [:]) -> [String: JSONValue] {
         var f: [String: JSONValue] = ["proceeds_usd": .number(round2(total)), "window": .string("USD · 7 days"),
                                       "meaning": .string("Money Apple estimates you keep over the last 7 days, in US dollars. Sales are what customers were billed (gross); proceeds are your cut."),
                                       "shares": .array(list)]
@@ -305,6 +314,11 @@ struct Sales {
         if !unitProceeds.isEmpty { f["unit_proceeds"] = .object(unitProceeds.mapValues { .number(($0.usd * 1_000_000).rounded() / 1_000_000) }) }
         let months = unitProceeds.compactMapValues { $0.months }
         if !months.isEmpty { f["unit_months"] = .object(months.mapValues { .number(($0 * 10_000).rounded() / 10_000) }) }
+        // The customer price each of those was paid for (scales another price of the same product), and the units of the newest
+        // report days (a payment Apple filed a day early or late is then neither counted twice nor lost).
+        let prices = unitProceeds.compactMapValues { $0.price }
+        if !prices.isEmpty { f["unit_prices"] = .object(prices.mapValues { .number($0) }) }
+        if !unitCounts.isEmpty { f["unit_counts"] = .object(unitCounts.mapValues { .object($0.mapValues { .number($0) }) }) }
         return f
     }
 

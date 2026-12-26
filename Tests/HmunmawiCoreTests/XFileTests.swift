@@ -32,6 +32,14 @@ import Testing
         #expect(r[path: "as_of"] == .string("2026-11-10T04:20:12Z"))
     }
 
+    @Test func theWeeksEngagementsAreXsOwnTotal() throws {
+        // X counts more than likes, replies and reposts; adding those up is only for a file without the total.
+        let (_, with) = try write(native.replacingOccurrences(of: #""likes":10,"#, with: #""engagements":45,"likes":10,"#))
+        #expect(XFileNumbers.load(file: with, digest: nil, now: at)[path: "engagements_7d"] == .number(45))
+        let (_, without) = try write(native)
+        #expect(XFileNumbers.load(file: without, digest: nil, now: at)[path: "engagements_7d"] == .number(19))
+    }
+
     @Test func unreadableViewsAreSaidNotCountedAsZero() throws {
         let posts = (1...3).map { #"{"url":"https://x.com/a/status/\#($0)","created_at":"2026-11-10T02:27:26.000Z","text":"p","type":"post","impressions":0,"likes":2}"# }
         let (_, file) = try write(#"{"generated":"2026-11-10T04:20:12Z","account":{"followers":129},"posts":[\#(posts.joined(separator: ","))],"totals_7d":{"posts":36,"impressions":2899}}"#)
