@@ -102,6 +102,48 @@ import SwiftUI
                     nextPaydayUSD: nextPaydayUSD)
     }
 
+    /// The whole account's money since Apple's newest daily report, worked out as on the Money card.
+    static func liveSinceReport(_ model: AppModel) -> MoneyWindow.Result {
+        let portals = model.snapshots("money.portal").map(\.payload)
+        return MoneyWindow.earnings(
+            dailyRows: model.revenueDailyRows(), portalWindow: nil, portalUSD: nil,
+            live: MoneyWindow.LiveInput(events: model.events.filter { LiveEarnings.kinds.contains($0.kind) },
+                                        unitProceeds: MoneyStory.table("unit_proceeds", portals), now: .now,
+                                        unitPrices: MoneyStory.table("unit_prices", portals), reportedByDay: MoneyStory.unitsByDay(portals)))
+    }
+
+    /// What the total so far leaves out: the days after Apple's newest report, with the live estimate for them, and days
+    /// not read yet. Without it the AI took a month on its last day for finished while two days of sales were missing.
+    static func gapFacts(plan: Plan, live: MoneyWindow.Result, money: (Double) -> String) -> String {
+        var out: [String] = []
+        let start = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1, to: plan.lastMonthEnd)!.localDay
+        // A report from before this month began would mix last month's days into the estimate: say only that days are missing.
+        if let end = live.endDay, let label = DayMath.short(end), DayMath.shift(end, by: 1).map({ $0 >= start }) == true {
+            if live.liveApplied {
+                let n = live.liveDays
+                out.append("Apple's daily reports reach \(label). The \(n == 1 ? "day" : "\(n) days") after it, today included, \(n == 1 ? "is" : "are") NOT in the total so far: "
+                           + "live payments put \(n == 1 ? "it" : "them") at about \(money(live.liveUSD)) up to now (\(live.liveCounted) payment\(live.liveCounted == 1 ? "" : "s"), an estimate).")
+            } else {
+                out.append("Apple's daily reports reach \(label). The days after it, today included, are NOT in the total so far.")
+            }
+            if live.pendingCount > 0 { out.append("\(live.pendingCount) more payment\(live.pendingCount == 1 ? "" : "s") or refunds can't be valued yet.") }
+        } else {
+            out.append("The newest days, today included, are NOT in the total so far: Apple reports each day about a day late.")
+        }
+        if plan.unknownDays > 0 { out.append("\(plan.unknownDays) earlier day\(plan.unknownDays == 1 ? "" : "s") of this month \(plan.unknownDays == 1 ? "isn't" : "aren't") read yet, so the total is partial.") }
+        return out.joined(separator: " ")
+    }
+
+    static func aiPrompt(plan p: Plan, currency: String, history: String, payout: String, soFar: String, forecast: String, gap: String) -> String {
+        """
+        An indie iOS developer's Apple App Store proceeds, in \(currency). Official monthly finance reports: \(history).
+        Next payout (month to \(p.nextPaydayEnd.formatted(date: .abbreviated, time: .omitted))): \(payout).
+        This fiscal month: day \(p.dayOfMonth) of \(p.daysTotal), \(soFar) so far; simple forecast \(forecast).
+        \(gap)
+        In 2 short sentences: a likely range for this month, counting the days that are missing from the total so far, and the main reason (trend, seasonality, subscriptions renewing). Use the currency symbol. No hedging boilerplate.
+        """
+    }
+
     /// "This month, if it keeps up" in the target currency.
     /// Early in a fiscal month this is the previous fiscal month's pace. Apple's official
     /// report is used only when it is actually for that previous month — never the unpaid
@@ -358,13 +400,12 @@ struct MoneyPlanCard: View {
         aiBusy = true
         defer { aiBusy = false }
         let money = Money.shared
-        let history = months.map { "\($0.month): \(money.format($0.total, from: money.target, decimals: 0))" }.joined(separator: ", ")
-        let prompt = """
-        An indie iOS developer's Apple App Store proceeds, in \(money.target). Official monthly finance reports: \(history).
-        Next payout (month to \(p.lastMonthEnd.formatted(date: .abbreviated, time: .omitted))): \(money.format(pay, from: money.target, decimals: 0)).
-        This fiscal month: day \(p.dayOfMonth) of \(p.daysTotal), \(money.format(money.convert(p.monthSoFarUSD, from: "USD") ?? 0, from: money.target, decimals: 0)) so far; simple forecast \(money.format(forecast, from: money.target, decimals: 0)).
-        In 2 short sentences: a likely range for this month and the main reason (trend, seasonality, subscriptions renewing). Use the currency symbol. No hedging boilerplate.
-        """
+        let show = { (v: Double) in money.format(v, from: money.target, decimals: 0) }
+        let live = MoneyPlan.liveSinceReport(model)
+        let prompt = MoneyPlan.aiPrompt(
+            plan: p, currency: money.target, history: months.map { "\($0.month): \(show($0.total))" }.joined(separator: ", "),
+            payout: show(pay), soFar: show(money.convert(p.monthSoFarUSD, from: "USD") ?? 0), forecast: show(forecast),
+            gap: MoneyPlan.gapFacts(plan: p, live: live, money: { show(money.convert($0, from: "USD") ?? 0) }))
         do {
             let text = try await AIWriter.draft(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
             aiRead = String(text.prefix(400))
