@@ -11,7 +11,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 
 **Fixed**
 
-- Money, Predict: the AI took a month on its last day for finished while the newest days were not in the total. The prompt names Apple's newest report day, the days after it, the live payments since (count and estimate) and days not read yet; without a live estimate it gives no amount.
+- Money, Predict: the AI took a month on its last day for finished while the newest days were not in the total. The prompt names Apple's newest report day, the days after it, the live payments since (count and estimate) and days not read yet; without a live estimate it gives no amount. It also names the month's first and last day (Apple's months are not calendar months), and a longer answer is no longer cut off after 400 characters.
 - Key recovery: a key typed in Settings over an older one takes the older file's place as the source (`SecretSourceDefaults.rememberTypedKey`); keys typed before this version are adopted at launch. The key in use is never changed.
 - AI settings, Remove key: the key came back at once from the file it was found in. A removed key now stays removed until you save one again.
 - Guide picture "Why people stop paying": the remaining payment figures are covered.

@@ -124,7 +124,8 @@ import SwiftUI
                 out.append("Apple's daily reports reach \(label). The \(n == 1 ? "day" : "\(n) days") after it, today included, \(n == 1 ? "is" : "are") NOT in the total so far: "
                            + "live payments put \(n == 1 ? "it" : "them") at about \(money(live.liveUSD)) up to now (\(live.liveCounted) payment\(live.liveCounted == 1 ? "" : "s"), an estimate).")
             } else {
-                out.append("Apple's daily reports reach \(label). The days after it, today included, are NOT in the total so far.")
+                let n = max(plan.dayOfMonth - (DayMath.between(start, end) ?? 0) - 1, 1)
+                out.append("Apple's daily reports reach \(label). The \(n == 1 ? "day" : "\(n) days") after it, today included, \(n == 1 ? "is" : "are") NOT in the total so far, and there is no estimate for \(n == 1 ? "it" : "them") yet.")
             }
             if live.pendingCount > 0 { out.append("\(live.pendingCount) more payment\(live.pendingCount == 1 ? "" : "s") or refunds can't be valued yet.") }
         } else {
@@ -135,12 +136,14 @@ import SwiftUI
     }
 
     static func aiPrompt(plan p: Plan, currency: String, history: String, payout: String, soFar: String, forecast: String, gap: String) -> String {
-        """
+        let first = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1, to: p.lastMonthEnd)!.localDay
+        let dates = [first, DayMath.shift(first, by: p.daysTotal - 1) ?? ""].compactMap(DayMath.short).joined(separator: " to ")
+        return """
         An indie iOS developer's Apple App Store proceeds, in \(currency). Official monthly finance reports: \(history).
         Next payout (month to \(p.nextPaydayEnd.formatted(date: .abbreviated, time: .omitted))): \(payout).
-        This fiscal month: day \(p.dayOfMonth) of \(p.daysTotal), \(soFar) so far; simple forecast \(forecast).
+        This fiscal month (\(dates), nothing after that counts): today is day \(p.dayOfMonth) of \(p.daysTotal), \(soFar) so far; simple forecast \(forecast).
         \(gap)
-        In 2 short sentences: a likely range for this month, counting the days that are missing from the total so far, and the main reason (trend, seasonality, subscriptions renewing). Use the currency symbol. No hedging boilerplate.
+        In 2 short sentences: a likely range for this month, counting the days that are missing from the total so far, and the main reason (trend, seasonality, subscriptions renewing). Use the currency symbol. At most 60 words. No hedging boilerplate.
         """
     }
 
@@ -408,7 +411,7 @@ struct MoneyPlanCard: View {
             gap: MoneyPlan.gapFacts(plan: p, live: live, money: { show(money.convert($0, from: "USD") ?? 0) }))
         do {
             let text = try await AIWriter.draft(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
-            aiRead = String(text.prefix(400))
+            aiRead = String(text.prefix(900))
             UserDefaults.standard.set(aiRead, forKey: "HMForecastAI-" + Date.now.localDay)
         } catch {
             aiRead = "Couldn't ask the AI: " + ((error as? WireError)?.message ?? "\(error)")

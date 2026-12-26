@@ -169,10 +169,10 @@ private final class Calls: @unchecked Sendable {
         #expect(gap.contains("reach 24 Dec") && gap.contains("2 days after it, today included, are NOT in the total"))
         #expect(gap.contains("$13") && gap.contains("6 payments") && gap.contains("1 more payment"))
         let text = MoneyPlan.aiPrompt(plan: p, currency: "USD", history: "", payout: "$1", soFar: "$240", forecast: "$260", gap: gap)
-        #expect(text.contains(gap) && text.contains("day 28 of 28"))
+        #expect(text.contains(gap) && text.contains("day 28 of 28") && text.contains("29 Nov to 26 Dec"))
         // Without a live estimate, only that the days are missing; never an amount.
         let none = MoneyPlan.gapFacts(plan: p, live: MoneyWindow.Result(usd: 140, days: 14, endDay: "2026-12-24", source: .dailyReports), money: usd)
-        #expect(none.contains("NOT in the total") && !none.contains("$"))
+        #expect(none.contains("2 days after it, today included, are NOT in the total") && !none.contains("$"))
         // The newest report is from before this month: its live estimate holds last month's days, so no amount.
         let old = MoneyWindow.Result(usd: 1, days: 14, endDay: "2026-11-20", source: .dailyReports, liveUSD: 13, liveApplied: true, windowEndDay: "2026-11-30")
         #expect(!MoneyPlan.gapFacts(plan: MoneyPlan.plan(daily, now: date("2026-11-30")), live: old, money: usd).contains("$"))
