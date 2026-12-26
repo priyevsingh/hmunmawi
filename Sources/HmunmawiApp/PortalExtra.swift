@@ -77,7 +77,10 @@ extension PortalPublisher {
         for e in apps(model, "subs.snapshot") {
             let p = e.payload
             guard let paid = num(p[path: "active_paid"]), paid > 0 else { continue }
-            var st = [St(count(paid), "Paying now")]
+            let now = model.payingNow(app: e.app)
+            var st = [now?.live == true ? St(count(Double(now?.now ?? 0)), "Paying now")
+                      : St(count(paid), "Paying" + (now?.reportDay.flatMap(MoneyWindow.asOfText).map { ", \($0)" } ?? ""))]
+            if now?.live == true, let renew = now?.autoRenewText { st.append(St(renew, "Auto-renew")) }
             if let c = num(p[path: "churn_28d"]) { st.append(St(pct(c), "Of subscribers stopped in 28 days")) }
             if let f = num(p[path: "first_to_second"]) { st.append(St(pct(f), "Renewed after the first period")) }
             let plans = ["weekly", "monthly", "yearly", "lifetime"].compactMap { k -> String? in

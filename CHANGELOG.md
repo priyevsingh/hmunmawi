@@ -2,6 +2,26 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.21 (build 236), 26 Dec 2026
+
+**In plain English**
+
+- **Subscribers, up to date.** When live payments reach Hmunmawi with full details, your paying count includes today's starts, stops and refunds, with Apple's last count and its day beside it. Without them you see Apple's count with its day.
+- **Refunds count as refunds.** Days with a refund showed too much money. They are read from Apple once more and put right on their own; this can take a day or two.
+- **A closer live estimate.** Earnings since Apple's last report follow the price each customer paid and the day Apple files the payment under.
+
+**Fixed**
+
+- `PayingNow`: one rule for the paying count (Apple's newest report plus later notifications: starts, first payments after a trial, failed and recovered payments, expiries, refunds and reversed refunds), used by Today, the menu bar, the app pages and the portal. Notifications without type and environment make no live claim. The weekly digest, share cards and the portal's report figure name the day of Apple's count. `MRRNowcast` replaces `SubscriberNowcast` and values the same changes.
+- Auto-renew on, off and unknown come from one source and are shown in the Money card's MRR note.
+- `SalesMath.summarize` takes refunds, partial refunds and upgrade credits off whatever sign Apple puts on the units. Older days are read once more (12 per hourly check, newest first, with their own mark); only days with money given back are stored again, under a `-refund` key. An old day never sends an alert.
+- `LiveEarnings`: renewals count on their purchase date, a payment Apple files a day early or late is neither counted twice nor lost, another price of the same product is scaled, and a refund whose size isn't known waits for Apple's report. `money.portal` carries `unit_prices` and `unit_counts` for this.
+- A payment for an app with several words in its name no longer lands under its first word.
+- Apple's subscription events are asked for again on every hourly check until the day is published, not every 6 hours.
+- "Turned renewal off" now reads "ended" where the figure is Apple's Cancel event.
+- X engagements for the week use X's own total when the X file has it.
+- The script feed may send `paid_customers` and `paid_conversion` in `history.series`; they are named, compared day by day and shown in percent.
+
 ## 1.9.20 (build 235), 25 Dec 2026
 
 **In plain English**

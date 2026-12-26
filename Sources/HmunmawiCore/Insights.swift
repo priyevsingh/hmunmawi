@@ -64,7 +64,14 @@ public enum MetricExtractor {
 
     /// The script feed's history series that are running totals since it started counting (they only ever go up), not
     /// values per day. Trends and records must use their day-to-day changes, or they "climb" every day.
-    public static let runningTotalFields: Set<String> = ["downloads", "new_subs", "paying"]
+    public static let runningTotalFields: Set<String> = ["downloads", "new_subs", "paying", "paid_customers"]
+
+    /// Names for the feed's series that must be right even when its own `labels` say something else or nothing.
+    /// "paying" is new paying customers in its report window (new subscribers + lifetime buyers), not people paying right
+    /// now; its "Paying subscribers" label would clash with the active-subscriber count. "paid_customers" and
+    /// "paid_conversion" are the same two measures without purchases that cost nothing.
+    static let historyLabels = ["paying": "New paying customers", "paid_customers": "New paying customers", "paid_conversion": "Download to paid (%)"]
+    static let historyDirection: [String: Metric.Better] = ["paid_customers": .up, "paid_conversion": .up]
 
     /// Per-day changes of a running total: each point becomes how much it rose since the previous known point (a
     /// day with no figure leaves its rise to the next one). Never negative; the first point has nothing before it.
@@ -101,13 +108,10 @@ public enum MetricExtractor {
                 if e.kind == "history.series", runningTotalFields.contains(field) { pts = daily(fromRunningTotal: pts) }
                 guard pts.count >= 7 else { continue }
                 let key = "\(e.kind)|\(e.app ?? "")|\(field)"
-                // The script feed's "paying" series is new paying customers in its report window (new subscribers +
-                // lifetime buyers), not people paying right now; its "Paying subscribers" label would clash
-                // with the active-subscriber count, so it gets an honest name here.
-                let label = e.kind == "history.series" && field == "paying" ? "New paying customers"
-                    : e.payload[path: "labels.\(field)"]?.string ?? readable(field)
+                let history = e.kind == "history.series"
+                let label = (history ? historyLabels[field] : nil) ?? e.payload[path: "labels.\(field)"]?.string ?? readable(field)
                 var m = Metric(key: key, name: label, app: e.app,
-                               better: better(e.payload, field, kind: e.kind), isCount: false,
+                               better: better(e.payload, field, kind: e.kind) ?? (history ? historyDirection[field] : nil), isCount: false,
                                isMoney: isMoney(field), points: pts)
                 m.perDay = e.kind == "history.series" && isPerDay(kind: e.kind, field: field)
                 m.family = "\(e.kind)|\(field)"
@@ -486,7 +490,7 @@ public enum InsightEngine {
 
     static func businessWeight(for m: Metric, lane: Finding.Lane) -> Double {
         let k = (m.key + "|" + m.family).lowercased()
-        if m.isMoney || k.contains("mrr") || k.contains("active_subs") || k.contains("paying") || k.contains("crashed") || k.contains("crash_free") {
+        if m.isMoney || k.contains("mrr") || k.contains("active_subs") || k.contains("paying") || k.contains("paid_customers") || k.contains("crashed") || k.contains("crash_free") {
             return lane == .worry ? 1.55 : 1.30
         }
         if k.contains("new_subs") || k.contains("conversion") || k.contains("downloads") {
@@ -588,7 +592,7 @@ public enum InsightEngine {
     static func fmt(_ v: Double, _ m: Metric) -> String {
         if m.isMoney { return money(v) }
         // The script feed's conversion series is already in percent (15.79 = 15.79%).
-        if m.key.hasSuffix("|conversion") { return v.formatted(.number.precision(.fractionLength(1))) + "%" }
+        if m.key.hasSuffix("|conversion") || m.key.hasSuffix("|paid_conversion") { return v.formatted(.number.precision(.fractionLength(1))) + "%" }
         return v.formatted(.number.precision(.fractionLength(abs(v) < 10 && v != v.rounded() ? 1 : 0)))
     }
 

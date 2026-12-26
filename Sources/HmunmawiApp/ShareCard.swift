@@ -377,11 +377,14 @@ struct ShareCard: View {
         case .downloads:
             return (Int(safe: s.downloads).formatted(), "downloads this \(unit(s))")
         case .paying:
-            return (s.paying.map { $0.formatted() } ?? "None yet", "paying subscribers")
+            return (s.paying.map { $0.formatted() } ?? "None yet", "paying subscribers" + payingDay(s))
         case .auto:
             return ("", "")
         }
     }
+
+    /// ", 24 Nov": the day of Apple's report the paying count comes from.
+    static func payingDay(_ s: PeriodStats) -> String { s.paying == nil ? "" : s.payingDay.flatMap(DayMath.short).map { ", \($0)" } ?? "" }
 
     /// The hero's amount in dollars, when the hero is money.
     static func heroUSD(_ s: PeriodStats, _ o: CardOptions) -> Double? {
@@ -410,7 +413,7 @@ struct ShareCard: View {
         }
         if hero != .paying, let p = s.paying {
             let d = s.payingBefore.map { p - $0 } ?? 0
-            t.append(Tile(value: "\(p)" + (d != 0 ? " (\(d > 0 ? "+" : "−")\(abs(d)))" : ""), label: "paying"))
+            t.append(Tile(value: "\(p)" + (d != 0 ? " (\(d > 0 ? "+" : "−")\(abs(d)))" : ""), label: "paying" + payingDay(s)))
         }
         if hero != .downloads {
             t.append(Tile(value: Int(safe: s.downloads).formatted() + (pct(s.downloadsChange).map { " (\($0))" } ?? ""), label: "downloads"))
@@ -426,7 +429,7 @@ struct ShareCard: View {
         var parts: [String] = []
         if let mrr = s.mrrUSD, let v = o.exact ? captionMoney(mrr, o) + (pct(s.mrrChange).map { " (\($0))" } ?? "") : pct(s.mrrChange) { parts.append("MRR " + v) }
         parts.append("\(Int(safe: s.downloads).formatted()) downloads" + (pct(s.downloadsChange).map { " (\($0))" } ?? ""))
-        if let p = s.paying { parts.append("\(p) paying") }
+        if let p = s.paying { parts.append("\(p) paying" + payingDay(s)) }
         if o.exact, s.earnedUSD > 0 { parts.append(captionMoney(s.earnedUSD, o) + " earned") }
         return "My \(s.title)\(about(s)) (\(span(s))): " + parts.joined(separator: ", ") + ". Building in public with Hmunmawi 🏔"
     }

@@ -1,0 +1,182 @@
+{
+ "about": "Cases for the \"paying now\" rule (PayingNow). Made-up data. change: what the events do to the number of paying subscriptions.",
+ "cases": [
+  {
+   "name": "trial start, payment fails",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-01T00:00:00Z", "notificationType": "SUBSCRIBED", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-04T00:00:00Z", "storefront": "NLD", "price": 0, "trial": true, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-04T00:00:00Z", "notificationType": "DID_FAIL_TO_RENEW", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-04T00:00:00Z", "storefront": "NLD", "price": 0, "trial": true, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "trial, fails, pays later",
+   "change": 1,
+   "events": [
+    {"at": "2027-01-01T00:00:00Z", "notificationType": "SUBSCRIBED", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-04T00:00:00Z", "storefront": "NLD", "price": 0, "trial": true, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-04T00:00:00Z", "notificationType": "DID_FAIL_TO_RENEW", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-04T00:00:00Z", "storefront": "NLD", "price": 0, "trial": true, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-06T00:00:00Z", "notificationType": "DID_RENEW", "subtype": "BILLING_RECOVERY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-06T00:00:00Z", "expiresDate": "2028-01-06T00:00:00Z", "storefront": "NLD", "price": 60, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "trial becomes paid",
+   "change": 1,
+   "events": [
+    {"at": "2027-01-01T00:00:00Z", "notificationType": "SUBSCRIBED", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-04T00:00:00Z", "storefront": "NLD", "price": 0, "trial": true, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-03T16:48:00Z", "notificationType": "DID_RENEW", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-04T00:00:00Z", "expiresDate": "2028-01-04T00:00:00Z", "storefront": "NLD", "price": 60, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "trial becomes paid, start unseen",
+   "change": 1,
+   "events": [
+    {"at": "2027-01-03T16:48:00Z", "notificationType": "DID_RENEW", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-04T00:00:00Z", "expiresDate": "2028-01-04T00:00:00Z", "storefront": "NLD", "price": 60, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "trial ends",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-01T00:00:00Z", "notificationType": "SUBSCRIBED", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-04T00:00:00Z", "storefront": "NLD", "price": 0, "trial": true, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-04T00:00:00Z", "notificationType": "EXPIRED", "subtype": "VOLUNTARY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-04T00:00:00Z", "storefront": "NLD", "price": 0, "trial": true, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "normal renewal, no history",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-21T16:48:00Z", "notificationType": "DID_RENEW", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-22T00:00:00Z", "expiresDate": "2027-01-29T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "fails, recovers",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-15T00:00:00Z", "notificationType": "DID_FAIL_TO_RENEW", "subtype": "GRACE_PERIOD", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-17T00:00:00Z", "notificationType": "DID_RENEW", "subtype": "BILLING_RECOVERY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-17T00:00:00Z", "expiresDate": "2027-01-24T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "recovery, failure unseen",
+   "change": 1,
+   "events": [
+    {"at": "2027-01-17T00:00:00Z", "notificationType": "DID_RENEW", "subtype": "BILLING_RECOVERY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-17T00:00:00Z", "expiresDate": "2027-01-24T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "fails, grace ends, retry ends",
+   "change": -1,
+   "events": [
+    {"at": "2027-01-15T00:00:00Z", "notificationType": "DID_FAIL_TO_RENEW", "subtype": "GRACE_PERIOD", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-21T00:00:00Z", "notificationType": "GRACE_PERIOD_EXPIRED", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-03-16T00:00:00Z", "notificationType": "EXPIRED", "subtype": "BILLING_RETRY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "fails, then customer cancels",
+   "change": -1,
+   "events": [
+    {"at": "2027-01-15T00:00:00Z", "notificationType": "DID_FAIL_TO_RENEW", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-19T00:00:00Z", "notificationType": "EXPIRED", "subtype": "VOLUNTARY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "refund then expiry",
+   "change": -1,
+   "events": [
+    {"at": "2027-01-11T00:00:00Z", "notificationType": "REFUND", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-15T00:00:00Z", "notificationType": "EXPIRED", "subtype": "VOLUNTARY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "expiry then late refund",
+   "change": -1,
+   "events": [
+    {"at": "2027-01-15T00:00:00Z", "notificationType": "EXPIRED", "subtype": "VOLUNTARY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-16T00:00:00Z", "notificationType": "REFUND", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "late refund, expiry unseen",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-31T00:00:00Z", "notificationType": "REFUND", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "old period refunded after early renewal",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-14T16:48:00Z", "notificationType": "DID_RENEW", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-15T00:00:00Z", "expiresDate": "2027-01-22T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-14T19:12:00Z", "notificationType": "REFUND", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "refund reversed in time",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-11T00:00:00Z", "notificationType": "REFUND", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-12T00:00:00Z", "notificationType": "REFUND_REVERSED", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "refund reversed too late",
+   "change": -1,
+   "events": [
+    {"at": "2027-01-11T00:00:00Z", "notificationType": "REFUND", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-21T00:00:00Z", "notificationType": "REFUND_REVERSED", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "ended, came back",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-15T00:00:00Z", "notificationType": "EXPIRED", "subtype": "VOLUNTARY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-08T00:00:00Z", "expiresDate": "2027-01-15T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-21T00:00:00Z", "notificationType": "SUBSCRIBED", "subtype": "RESUBSCRIBE", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-21T00:00:00Z", "expiresDate": "2027-01-28T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "plan change",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-11T00:00:00Z", "notificationType": "DID_CHANGE_RENEWAL_PREF", "subtype": "UPGRADE", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-11T00:00:00Z", "expiresDate": "2028-01-11T00:00:00Z", "storefront": "NLD", "price": 60, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "family copy of a purchase",
+   "change": 1,
+   "events": [
+    {"at": "2027-01-01T00:00:00Z", "notificationType": "SUBSCRIBED", "subtype": "INITIAL_BUY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-08T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"},
+    {"at": "2027-01-01T00:00:00Z", "notificationType": "SUBSCRIBED", "subtype": "INITIAL_BUY", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "expiresDate": "2027-01-08T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription", "inAppOwnershipType": "FAMILY_SHARED"}
+   ]
+  },
+  {
+   "name": "lifetime bought and refunded",
+   "change": 0,
+   "events": [
+    {"at": "2027-01-01T00:00:00Z", "notificationType": "ONE_TIME_CHARGE", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "storefront": "NLD", "price": 50, "trial": false, "transactionType": "Non-Consumable"},
+    {"at": "2027-01-04T00:00:00Z", "notificationType": "REFUND", "originalPurchaseDate": "2027-01-01T00:00:00Z", "purchaseDate": "2027-01-01T00:00:00Z", "storefront": "NLD", "price": 50, "trial": false, "transactionType": "Non-Consumable"}
+   ]
+  }
+ ],
+ "reports": [
+  {
+   "name": "an event of the report day itself (Pacific) is already in the report",
+   "reportDay": "2027-01-01",
+   "reported": 5,
+   "payingNow": 5,
+   "events": [
+    {"at": "2027-01-02T07:30:00Z", "notificationType": "SUBSCRIBED", "subtype": "INITIAL_BUY", "originalPurchaseDate": "2027-01-02T07:30:00Z", "purchaseDate": "2027-01-02T07:30:00Z", "expiresDate": "2027-01-09T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  },
+  {
+   "name": "an event after the report day (Pacific) is added",
+   "reportDay": "2027-01-01",
+   "reported": 5,
+   "payingNow": 6,
+   "events": [
+    {"at": "2027-01-02T08:30:00Z", "notificationType": "SUBSCRIBED", "subtype": "INITIAL_BUY", "originalPurchaseDate": "2027-01-02T08:30:00Z", "purchaseDate": "2027-01-02T08:30:00Z", "expiresDate": "2027-01-09T00:00:00Z", "storefront": "NLD", "price": 3, "trial": false, "transactionType": "Auto-Renewable Subscription"}
+   ]
+  }
+ ]
+}

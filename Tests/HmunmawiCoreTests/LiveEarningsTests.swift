@@ -6,22 +6,25 @@ import HmunmawiPluginKit
 /// Synthetic products, prices and days only.
 @Suite struct LiveEarningsTests {
     private let table: [String: Double] = ["app.weekly|USD": 2.0, "app.weekly|EUR": 1.5, "app.yearly|USD": 20.0]
+    /// The customer price each of those was paid for.
+    private let prices: [String: Double] = ["app.weekly|USD": 2.99, "app.weekly|EUR": 3.49, "app.yearly|USD": 29.99]
     /// 29 Nov 2026, 18:00 UTC = 10:00 on the 29th in Los Angeles.
     private let now = Date(timeIntervalSince1970: 1_796_000_000 + 0)
 
     private func at(_ iso: String) -> Date { try! Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
 
-    private func live(_ iso: String, product: String = "app.weekly", cur: String = "USD", price: Double = 2.99, kind: String = "revenue.purchase",
-                      env: String = "Production", uuid: String = UUID().uuidString, id: Int64 = 1) -> StoredEvent {
+    private func live(_ iso: String, product: String = "app.weekly", cur: String = "USD", price: Double? = 2.99, kind: String = "revenue.purchase",
+                      env: String = "Production", uuid: String = UUID().uuidString, id: Int64 = 1, bought: String? = nil) -> StoredEvent {
         StoredEvent(id: id, source: "live", kind: kind, app: "Alpha",
                     payload: .object(["uuid": .string(uuid),
                                       "facts": .object(["at": .string(iso), "currency": .string(cur), "environment": .string(env),
-                                                        "productId": .string(product), "price": .number(price)])]),
+                                                        "productId": .string(product), "price": price.map(JSONValue.number) ?? .null,
+                                                        "purchaseDate": .string(bought ?? iso)])]),
                     occurredAt: Int64(at(iso).timeIntervalSince1970 * 1000))
     }
 
     private func estimate(_ events: [StoredEvent], table: [String: Double]? = nil, after: String = "2026-11-27", now: Date? = nil) -> LiveEarnings {
-        LiveEarnings.estimate(events: events, unitProceeds: table ?? self.table, afterDay: after, now: now ?? at("2026-11-29T20:00:00.000Z"))
+        LiveEarnings.estimate(events: events, unitProceeds: table ?? self.table, unitPrices: prices, afterDay: after, now: now ?? at("2026-11-29T20:00:00.000Z"))
     }
 
     @Test func aPurchaseIsTheUnitNetNotTheCustomersPrice() {
@@ -39,6 +42,59 @@ import HmunmawiPluginKit
         #expect(abs(r.netUSD) < 1e-9 && r.counted == 2)
         let only = estimate([live("2026-11-28T16:00:00.000Z", product: "app.yearly", price: 29.99, kind: "revenue.refund")])
         #expect(abs(only.netUSD + 20) < 1e-9)
+    }
+
+    @Test func aPartialRefundTakesItsShare() {
+        // The notification carries the amount given back: a fifth of the yearly price.
+        let r = estimate([live("2026-11-28T16:00:00.000Z", product: "app.yearly", price: 29.99 / 5, kind: "revenue.refund")])
+        #expect(abs(r.netUSD + 4) < 1e-9 && r.pendingCount == 0)
+    }
+
+    @Test func aRefundThatCantBeSizedWaitsForApplesReport() {
+        let refund = live("2026-11-28T16:00:00.000Z", kind: "revenue.refund")
+        let noTablePrice = LiveEarnings.estimate(events: [refund], unitProceeds: table, afterDay: "2026-11-27", now: at("2026-11-29T20:00:00.000Z"))
+        #expect(noTablePrice.netUSD == 0 && noTablePrice.pendingCount == 1 && noTablePrice.pendingRefunds == 1)
+        let noAmount = estimate([live("2026-11-28T16:00:00.000Z", price: nil, kind: "revenue.refund")])
+        #expect(noAmount.netUSD == 0 && noAmount.pendingRefunds == 1)
+    }
+
+    @Test func anotherPriceOfTheSameProductIsScaled() {
+        let twice = live("2026-11-28T15:00:00.000Z", price: 5.98)
+        #expect(abs(estimate([twice]).netUSD - 4) < 1e-9 && estimate([twice]).unscaled == 0)
+        // The price the table was learned at isn't known: counted as it is, and said so.
+        let plain = LiveEarnings.estimate(events: [twice], unitProceeds: table, afterDay: "2026-11-27", now: at("2026-11-29T20:00:00.000Z"))
+        #expect(abs(plain.netUSD - 2) < 1e-9 && plain.unscaled == 1)
+    }
+
+    // MARK: the day Apple files a payment under
+
+    /// Announced at 20:00 on the 27th in Los Angeles for a period that starts at 04:00 on the 28th.
+    private var announcedEarly: StoredEvent { live("2026-11-28T04:00:00.000Z", kind: "revenue.renewal", bought: "2026-11-28T12:00:00.000Z") }
+    private func filed(_ events: [StoredEvent], _ units: [String: [String: Double]], after: String = "2026-11-27", now: String = "2026-11-29T20:00:00.000Z") -> LiveEarnings {
+        LiveEarnings.estimate(events: events, unitProceeds: table, unitPrices: prices, reportedByDay: units, afterDay: after, now: at(now))
+    }
+
+    @Test func aRenewalBelongsToItsPurchaseDate() {
+        #expect(estimate([announcedEarly]).counted == 1)
+        // Its day hasn't begun yet: not today's money.
+        #expect(estimate([announcedEarly], after: "2026-11-26", now: at("2026-11-28T05:00:00.000Z")).counted == 0)
+    }
+
+    @Test func aPaymentFiledADayEarlyIsNotCountedTwice() {
+        #expect(filed([announcedEarly], ["2026-11-27": [:]]).counted == 1)
+        #expect(filed([announcedEarly], ["2026-11-27": ["app.weekly|USD": 1]]).counted == 0)
+        // One early, one of the next day's own: only the early one is left out.
+        let own = live("2026-11-28T18:00:00.000Z", kind: "revenue.renewal")
+        #expect(filed([announcedEarly, own], ["2026-11-27": ["app.weekly|USD": 1]]).counted == 1)
+    }
+
+    @Test func aPaymentFiledADayLateDoesNotVanish() {
+        let bought = live("2026-11-28T03:00:00.000Z")                       // 19:00 on the 27th in Los Angeles
+        #expect(filed([bought], ["2026-11-27": ["app.weekly|USD": 1]]).counted == 0)      // in the report
+        #expect(filed([bought], ["2026-11-27": [:]]).counted == 1)                        // not in it yet
+        // The next report holds it: closed, not late again.
+        let next: [String: [String: Double]] = ["2026-11-27": [:], "2026-11-28": ["app.weekly|USD": 1]]
+        #expect(filed([bought], next, after: "2026-11-28").counted == 0)
     }
 
     @Test func anUnknownProductOrCurrencyIsPendingNotAddedToTheNumber() {
@@ -95,7 +151,7 @@ import HmunmawiPluginKit
     }
     private var rows: [StoredEvent] { [report("2026-11-01", usd: 1), report("2026-11-20", usd: 10), report("2026-11-27", usd: 5)] }
     private func input(_ events: [StoredEvent], table: [String: Double]? = nil) -> MoneyWindow.LiveInput {
-        .init(events: events, unitProceeds: table ?? self.table, now: at("2026-11-29T20:00:00.000Z"))
+        .init(events: events, unitProceeds: table ?? self.table, now: at("2026-11-29T20:00:00.000Z"), unitPrices: prices)
     }
 
     @Test func theNumberIsReportedPlusTheLiveEstimate() {
@@ -130,7 +186,14 @@ import HmunmawiPluginKit
         let r = MoneyWindow.earnings(dailyRows: rows, portalWindow: nil, portalUSD: nil,
                                      live: input([live("2026-11-28T15:00:00.000Z"), live("2026-11-28T16:00:00.000Z", product: "app.new")]))
         let text = MoneyWindow.liveLabel(r, money: { "$" + String(Int($0)) }, asOfTime: "14:05")!
-        #expect(text == "14 days to today: reported by Apple to 27 Nov $15 + live estimate for the last 2 days $2 (an estimate from live purchases, as of 14:05). 1 purchase waiting for Apple's report, not included. The estimate uses what Apple paid per unit for the same product and currency before (after tax and commission); it can be off when Apple's commission changes after a year of paid service, and a free trial turning paid is only counted once Apple reports it.")
+        #expect(text == "14 days to today: reported by Apple to 27 Nov $15 + live estimate for the last 2 days $2 (an estimate from live purchases, as of 14:05). 1 purchase waiting for Apple's report, not included. The estimate uses what Apple paid per unit for the same product and currency before (after tax and commission); it can be off when Apple's commission changes after a year of paid service, and a payment in a new currency or for a new product waits for Apple's report.")
+        // What is waiting is named for what it is, and a payment counted without its price is said.
+        let mixed = MoneyWindow.earnings(dailyRows: rows, portalWindow: nil, portalUSD: nil, live:
+            .init(events: [live("2026-11-28T15:00:00.000Z"), live("2026-11-28T16:00:00.000Z", kind: "revenue.refund"), live("2026-11-28T17:00:00.000Z", product: "app.new")],
+                  unitProceeds: table, now: at("2026-11-29T20:00:00.000Z")))
+        let said = MoneyWindow.liveLabel(mixed, money: { "$" + String(Int($0)) }, asOfTime: "14:05")!
+        #expect(said.contains("1 purchase and 1 refund waiting for Apple's report, not included."))
+        #expect(said.contains("1 payment counted at what Apple paid last time, without checking for a changed price."))
         let none = MoneyWindow.earnings(dailyRows: rows, portalWindow: nil, portalUSD: nil, live: input([live("2026-11-28T15:00:00.000Z")], table: [:]))
         #expect(MoneyWindow.liveLabel(none, money: { "$\(Int($0))" }, asOfTime: "14:05")!.contains("shown separately, as pending"))
         #expect(MoneyWindow.liveLabel(MoneyWindow.earnings(dailyRows: rows, portalWindow: nil, portalUSD: nil), money: { "$\(Int($0))" }, asOfTime: "x") == nil)
@@ -152,7 +215,7 @@ import HmunmawiPluginKit
     @Test func unitProceedsAreLearnedPerProductAndCustomerCurrency() {
         func row(_ sku: String, cur: String, units: String, proceeds: String, proceedsCur: String, type: String = "IAY") -> [String: String] {
             ["Product Type Identifier": type, "Apple Identifier": "1", "SKU": sku, "Units": units, "Developer Proceeds": proceeds,
-             "Customer Currency": cur, "Currency of Proceeds": proceedsCur, "Parent Identifier": "app.sku", "Title": "Alpha"]
+             "Customer Price": units.hasPrefix("-") ? "-2.99" : "2.99", "Customer Currency": cur, "Currency of Proceeds": proceedsCur, "Parent Identifier": "app.sku", "Title": "Alpha"]
         }
         let rates: [String: Double] = ["USD": 1, "EUR": 0.5]
         let rows = [row("app.weekly", cur: "USD", units: "2", proceeds: "2.00", proceedsCur: "USD"),
@@ -162,10 +225,11 @@ import HmunmawiPluginKit
                     row("app.rub", cur: "RUB", units: "1", proceeds: "100", proceedsCur: "RUB")]          // no rate: not learned, day partial
         let totals = SalesMath.summarize(rows, names: ["1": "Alpha"], bySKU: ["app.sku": "1"], rates: rates)
         #expect(totals["1"]?.unitProceeds == ["app.weekly|USD": 2.0, "app.weekly|EUR": 1.5])
+        #expect(totals["1"]?.unitCounts == ["app.weekly|USD": 2, "app.weekly|EUR": 1] && totals["1"]?.unitPrices?["app.weekly|USD"] == 2.99)
         #expect(totals["1"]?.isPartial == true)
         // The newest day wins, an older observation never replaces a newer one, other products are kept.
         let table = SalesMath.mergeUnitProceeds(["app.old|USD": .init(usd: 9, day: "2026-11-01"), "app.weekly|USD": .init(usd: 5, day: "2026-11-25")],
                                                 days: [("2026-11-26", totals), ("2026-11-20", ["1": SalesMath.Totals(name: "Alpha", unitProceeds: ["app.weekly|USD": 7])])])
-        #expect(table["app.weekly|USD"] == .init(usd: 2.0, day: "2026-11-26") && table["app.old|USD"]?.usd == 9 && table["app.weekly|EUR"]?.usd == 1.5)
+        #expect(table["app.weekly|USD"] == .init(usd: 2.0, day: "2026-11-26", price: 2.99) && table["app.old|USD"]?.usd == 9 && table["app.weekly|EUR"]?.usd == 1.5)
     }
 }

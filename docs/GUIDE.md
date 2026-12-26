@@ -60,7 +60,7 @@ shows the same notes before you install; both come from one file in the app.
 
 <details><summary>How it works</summary>
 
-Each card has a big number and a small bar chart, and says which is which. **Money:** the big number is what you earned in 14 days after Apple's cut; the bars are people paying each day (4 weeks), and the sentence names the day of the newest count (Apple's subscription report is a day or two old); MRR and its 90-day range sit underneath. **Reach:** the big number is how often your pages were shown on Google and Bing (impressions) plus YouTube views in 28 days, not the number of people (your real website visitors are the *Visited* step of the journey); the bars are first-time App Store downloads a day. **Health:** crash-free sessions (all your apps together each day; the scale starts just under the lowest day so small dips show), and the sentence names anything that needs a look (developer membership, unreleased apps). Point at a bar to see that day's number; click anywhere on the card to open it.
+Each card has a big number and a small bar chart, and says which is which. **Money:** the big number is what you earned in 14 days after Apple's cut; the bars are people paying each day (4 weeks). Apple's subscription report is a day or two old: when live payments reach Hmunmawi with full details, the sentence counts the people paying now, with Apple's own count and its day beside it; otherwise it is Apple's count with its day. MRR and its 90-day range sit underneath, and the ⓘ says how many subscriptions have auto-renew on, off or unknown, and which part of the big number is a live estimate. **Reach:** the big number is how often your pages were shown on Google and Bing (impressions) plus YouTube views in 28 days, not the number of people (your real website visitors are the *Visited* step of the journey); the bars are first-time App Store downloads a day. **Health:** crash-free sessions (all your apps together each day; the scale starts just under the lowest day so small dips show), and the sentence names anything that needs a look (developer membership, unreleased apps). Point at a bar to see that day's number; click anywhere on the card to open it.
 
 </details>
 
@@ -149,7 +149,7 @@ Each AI plan and API credit, how much is used and when it resets, plus the App S
 
 <details><summary>How it works</summary>
 
-A ready-to-share summary of the week (sales, wins, worries, releases). *Polish* has the AI tidy it (and Settings → General includes an **AI weekly digest polish** toggle); *Copy* puts it on the clipboard. Share cards turn the same numbers into a picture, with money in your currency, in dollars, or both.
+A ready-to-share summary of the week (sales, wins, worries, releases). *Polish* has the AI tidy it (and Settings → General includes an **AI weekly digest polish** toggle); *Copy* puts it on the clipboard. Share cards turn the same numbers into a picture (the paying count names the day of Apple's report it comes from), with money in your currency, in dollars, or both.
 
 </details>
 
@@ -200,7 +200,7 @@ Expire old builds, or see how.
 
 <details><summary>How it works</summary>
 
-Downloads, active subscribers, crash-free rate, download-to-paid, new subscribers, monthly recurring revenue and installs. Star ratings come from a feed, or from the public App Store page (switch in General).
+Downloads, active subscribers (live where full payment details arrive, with Apple's last count and its day beside it), crash-free rate, download-to-paid, new subscribers, monthly recurring revenue and installs. Star ratings come from a feed, or from the public App Store page (switch in General).
 
 </details>
 
@@ -328,7 +328,7 @@ Day 1, 7 and 28 retention from Apple's own sample of people who share analytics.
 
 <details><summary>How it works</summary>
 
-Trials, cancellations in the first week, failed payments (and how many Apple recovered), refunds, and how many are still paying by plan after 1, 3, 6 and 12 weeks.
+Trials, subscriptions that ended (and how many in their first week), failed payments (and how many Apple recovered), refunds, and how many are still paying by plan after 1, 3, 6 and 12 weeks.
 
 </details>
 

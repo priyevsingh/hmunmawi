@@ -918,7 +918,8 @@ final class LivePurchases {
         guard tags != "test_tube" else { return nil }
         let known = appNames.split(separator: ",").compactMap { $0.split(separator: "=").last.map { $0.trimmingCharacters(in: .whitespaces) } }
             + APPName.known
-        let app = known.first { title.hasPrefix($0 + " ") } ?? String(title.split(separator: " ").first ?? "")
+        let inside = (i["facts"] as? [String: Any])?["app"] as? String
+        let app = inside.flatMap { $0.isEmpty ? nil : $0 } ?? known.first { title.hasPrefix($0 + " ") } ?? String(title.split(separator: " ").first ?? "")
         let label = title.hasPrefix(app) ? String(title.dropFirst(app.count)).trimmingCharacters(in: .whitespaces) : title
         let kind: String? = PaymentMoment.kind(label: label, tags: tags)
         guard let kind else { return nil }

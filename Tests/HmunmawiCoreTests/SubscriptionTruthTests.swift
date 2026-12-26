@@ -87,13 +87,18 @@ import Testing
         let last = DayNumber.of("2026-10-31")!
         let weekly = [ev("subscription.events", "A", day(last), ["new_paid": .number(34), "cancels": .number(30), "cancels_first": .number(27),
                                                                  "paid": obj(["weekly|1": 34])])]
-        #expect(SubscriptionTruth.make(weekly)["A"]?.headline == "Most who leave turn renewal off in their first week: 27 of 34 who started paying")
+        #expect(SubscriptionTruth.make(weekly)["A"]?.headline == "Most who leave do so in their first week: 27 of 34 who started paying")
         let trials = [ev("subscription.events", "A", day(last - 10), ["trials": .number(3), "trial_lengths": obj(["3": 3]), "trial_cancel": .number(3)]),
                       ev("subscription.events", "B", day(last), ["new_paid": .number(1)])]   // the newest report day
         #expect(SubscriptionTruth.make(trials)["A"]?.headline == "None of the 3 free trials that ended became paid")
         let billing = [ev("subscription.events", "A", day(last), ["new_paid": .number(10), "cancels": .number(1), "cancels_first": .number(0),
                                                                   "billing_lost": .number(3)])]
         #expect(SubscriptionTruth.make(billing)["A"]?.headline == "More subscribers were lost to failed payments (3) than to cancelling (1)")
+        // Apple's Cancel event means the subscription ended, not that renewal was switched off.
+        let ended = [ev("subscription.events", "A", day(last), ["new_paid": .number(4), "cancels": .number(1), "cancels_first": .number(0)])]
+        #expect(SubscriptionTruth.make(ended)["A"]?.headline == "1 subscription ended")
+        let none = [ev("subscription.events", "A", day(last), ["new_paid": .number(4)])]
+        #expect(SubscriptionTruth.make(none)["A"]?.headline == "No paid subscription ended in the last 90 days")
     }
 
     @Test func countryFlaggedWhenSubscribersPayFarLessEach() {

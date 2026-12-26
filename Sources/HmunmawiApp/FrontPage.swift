@@ -414,17 +414,18 @@ struct StoryColumn<Detail: View>: View {
 }
 
 private struct MoneyStory: View {
-    static func monthsTable(_ portals: [JSONValue]) -> [String: Double] {
-        var table: [String: Double] = [:]
-        for p in portals.reversed() { if case .object(let o)? = p[path: "unit_months"] { for (k, v) in o { if let n = v.number { table[k] = n } } } }
-        return table
+    /// Units Apple reported per day and product in its newest report days: day -> "<product id>|<CUR>" -> units; nil until an
+    /// App Store connection that sends them has run.
+    static func unitsByDay(_ portals: [JSONValue]) -> [String: [String: Double]]? {
+        guard let p = portals.first(where: { $0[path: "unit_counts"] != nil }), case .object(let o)? = p[path: "unit_counts"] else { return nil }
+        return o.mapValues { d in if case .object(let x) = d { x.compactMapValues(\.number) } else { [:] } }
     }
-
-    /// What Apple paid per unit ("<product id>|<CUR>" -> US dollars) from the money snapshots, newest answer winning.
-    static func unitTable(_ portals: [JSONValue]) -> [String: Double] {
-        var table: [String: Double] = [:]
-        for p in portals.reversed() { if case .object(let o)? = p[path: "unit_proceeds"] { for (k, v) in o { if let n = v.number { table[k] = n } } } }
-        return table
+    /// A table in the money snapshots ("<product id>|<CUR>" -> number), newest answer winning: `unit_proceeds` is what Apple
+    /// paid per unit in US dollars, `unit_prices` the customer price that was for, `unit_months` the billing period.
+    static func table(_ key: String, _ portals: [JSONValue]) -> [String: Double] {
+        var t: [String: Double] = [:]
+        for p in portals.reversed() { if case .object(let o)? = p[path: key] { for (k, v) in o { if let n = v.number { t[k] = n } } } }
+        return t
     }
 
     let model: AppModel
@@ -449,10 +450,12 @@ private struct MoneyStory: View {
             ? shares.filter { ProjectStore.shared.shows($0[path: "name"]?.string) }.compactMap { $0[path: "usd"]?.number }.reduce(0, +)
             : portal?[path: "proceeds_usd"]?.number
         // Live purchases (customer prices) are turned into Apple's net only through what Apple paid per unit before.
-        let unitTable = Self.unitTable(portals)
+        let unitTable = Self.table("unit_proceeds", portals)
         let liveEvents = model.events.filter { LiveEarnings.kinds.contains($0.kind) && ProjectStore.shared.shows($0.app) }
         let won = MoneyWindow.earnings(dailyRows: dailyRows, portalWindow: portal?[path: "window"]?.string, portalUSD: sharedUSD,
-                                       live: MoneyWindow.LiveInput(events: liveEvents, unitProceeds: unitTable, now: .now))
+                                       live: MoneyWindow.LiveInput(events: liveEvents, unitProceeds: unitTable, now: .now,
+                                                                   unitPrices: Self.table("unit_prices", portals),
+                                                                   reportedByDay: Self.unitsByDay(portals)))
         let usd = won.usd
         let days = won.days
         let windowName = won.liveApplied ? "14 days to today" : (days.map { "\($0)-day earnings" } ?? "earnings in the sales window")
@@ -464,7 +467,7 @@ private struct MoneyStory: View {
         let mrrNotes = model.mrr.map { m in
             MRRNotes.make(mrrRows: model.mrrRows().filter { ProjectStore.shared.shows($0.app) },
                           latest: m.total.latest, liveEvents: model.events.filter { ProjectStore.shared.shows($0.app) },
-                          unitProceeds: unitTable, unitMonths: Self.monthsTable(portals), now: .now)
+                          unitProceeds: unitTable, unitMonths: Self.table("unit_months", portals), now: .now)
         }
         let liveLabel = MoneyWindow.liveLabel(won, money: { v in Money.shared.convert(v, from: "USD").map { Money.shared.format($0, from: Money.shared.target, decimals: 0) } ?? Money.text(v, "USD", decimals: 0) },
                                               asOfTime: Date.now.formatted(date: .omitted, time: .shortened))
@@ -495,7 +498,7 @@ private struct MoneyStory: View {
                                        period: windowPhrase.hasPrefix("in the ") ? String(windowPhrase.dropFirst(7)) : windowPhrase)
         StoryColumn(symbol: "banknote.fill", title: "Money", tint: Brand.Category.money,
                     sentence: earned > 0 ? "Customers paid \(Money.shared.format(earned, from: Money.shared.target, decimals: 0)) gross \(LastSeen.spanText)\(LastSeen.todayNote(earned: earned, today: LastSeen.earnedToday(model).sum, span: LastSeen.spanText, joined: true))\(Money.notConvertedNote(max(missing, LastSeen.earnedToday(model).notConverted)))\(estimate.map { " (\($0))" } ?? "")."
-                                         : StoryWords.payingSubscribers(Int(safe: subs), reportDay: subsDay),
+                                         : (model.payingNow()?.sentence ?? StoryWords.payingSubscribers(Int(safe: subs), reportDay: subsDay)),
                     // Nothing earned and no report yet: no giant 0, the sentence says it.
                     number: proceeds > 0 || portal?[path: "proceeds_usd"] != nil
                         ? RollingNumber(key: MoneyWindow.rollingKey(won, code: code), value: proceeds.rounded(),

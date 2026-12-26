@@ -272,6 +272,8 @@ private struct AppHeader: View {
         let p = snapshot.payload
         let mrr = snapshot.app.flatMap { model?.mrr?.apps[$0] }
         let shortApp = ComingSoon.shortName(snapshot.app ?? "")
+        // Only with live purchase notifications: without them the figure below stays the snapshot's own, with its day.
+        let paying = snapshot.app.flatMap { model?.payingNow(app: $0) }.flatMap { $0.live ? $0 : nil }
         let activeSubs = ReleaseSubscribers.shared.activeCount(forApp: shortApp)
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 12) {
@@ -323,7 +325,8 @@ private struct AppHeader: View {
                 Stat(label: "Downloads, 14 days", value: Format.number(p[path: "downloads_14d"]), tint: Brand.Category.users,
                      info: model.map { m in CardInfo.facts(m, "People who got the app for the first time. Updates and re-downloads aren't counted.", ["app.snapshot"], app: snapshot.app,
                                           period: "the 14 days " + (p[path: "latest_sales_day"]?.string == nil ? "before this reading" : "up to \(Format.day(p[path: "latest_sales_day"]))")) }),
-                Stat(label: "Active subscribers", value: Format.number(p[path: "active_subs"]), detail: Self.asOf(p[path: "latest_sales_day"], "paying"), tint: Brand.Category.money),
+                Stat(label: "Active subscribers", value: paying.map { $0.now.formatted() } ?? Format.number(p[path: "active_subs"]),
+                     detail: paying.map { "paying now, " + ($0.reportNote ?? "") } ?? Self.asOf(p[path: "latest_sales_day"], "paying"), tint: Brand.Category.money),
                 Stat(label: "Crash-free (App Store)", value: Format.percent(p[path: "crash_free"], decimals: 2), detail: "sessions without a crash", tint: Brand.good),
                 Stat(label: "Download to paid", value: Format.percent(p[path: "conversion"]), detail: "new paying customers ÷ first-time downloads" + Self.countingSince(p), tint: Brand.Category.money),
                 Stat(label: "New subscribers", value: Format.number(p[path: "new_subscribers"]), detail: "started a subscription" + Self.countingSince(p), tint: Brand.Category.money),

@@ -1430,11 +1430,30 @@ final class AppModel {
 
     // MARK: Weekly digest
 
-    /// Apple's daily proceeds rows, one per app and day, from the 60-day window (the 9-day `events` list can't hold the 14
-    /// report days the Money card adds up).
     /// The daily subscription (MRR) rows of the 60-day window, with every field the MRR notes read.
     func mrrRows() -> [StoredEvent] { insightWindow.rows.filter { $0.kind == "subscription.mrr" } }
 
+    /// How many people pay right now, for the picked project or one app: Apple's newest report plus the live changes since
+    /// (`PayingNow`). nil before the first report. Every "now" on screen comes from here; charts, the weekly digest, share
+    /// cards and exports keep Apple's figure and name its day.
+    func payingNow(app: String? = nil) -> PayingNow? {
+        guard let mrr else { return nil }
+        let key = app.map(ComingSoon.shortName) ?? ""
+        let signature = "\(ProjectStore.shared.selectedID ?? "all")|\(events.count)|\(events.first?.id ?? 0)|\(mrr.total.latest?.day ?? "")|\(eventsSignature)"
+        if payingMemo.signature != signature { payingMemo = (signature, [:]) }
+        if let known = payingMemo.values[key] { return known }
+        let entry = app == nil ? mrr.total : mrr.apps[app!] ?? mrr.apps.first { ComingSoon.shortName($0.key) == key }?.value
+        guard let latest = entry?.latest else { return nil }
+        let own = app == nil ? events : events.filter { ComingSoon.shortName($0.app ?? "") == key }
+        let value = PayingNow.make(reported: latest.active, reportDay: latest.day, events: own, now: .now)
+        payingMemo.values[key] = value
+        return value
+    }
+    /// Several cards ask on every redraw; worked out again only when an event or a report came in.
+    @ObservationIgnored private var payingMemo: (signature: String, values: [String: PayingNow]) = ("", [:])
+
+    /// Apple's daily proceeds rows, one per app and day, from the 60-day window (the 9-day `events` list can't hold the 14
+    /// report days the Money card adds up).
     func revenueDailyRows() -> [StoredEvent] { Self.oneSourcePerDay(insightWindow.rows.filter { $0.kind == "revenue.daily" }) }
 
     /// When the weekly digest goes out (Settings > General): weekday 1 = Sunday … 7 = Saturday, and the hour.
@@ -1474,7 +1493,7 @@ final class AppModel {
         }
         if let mrr = w.mrrUSD {
             let d = w.mrrWeekAgoUSD.map { mrr - $0 }
-            lines.append("MRR \(money(mrr)) a month, \(w.paying ?? 0) paying" + (d.map { abs($0) < 0.5 ? ", steady" : ", \($0 > 0 ? "+" : "−")\(Money.text(abs($0), "USD", decimals: 0)) in 7 days" } ?? ""))
+            lines.append("MRR \(money(mrr)) a month, \(w.paying ?? 0) paying\(w.payingDay.flatMap(MoneyWindow.asOfText).map { " \($0)" } ?? "")" + (d.map { abs($0) < 0.5 ? ", steady" : ", \($0 > 0 ? "+" : "−")\(Money.text(abs($0), "USD", decimals: 0)) in 7 days" } ?? ""))
         }
         lines.append("Downloads \(Int(safe: w.downloads))\(change(w.downloads, w.downloadsBefore))")
         if let w = allFindings.first(where: { $0.lane == .win }) { lines.append("Win: " + String(w.title.prefix(140))) }

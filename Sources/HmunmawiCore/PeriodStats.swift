@@ -20,6 +20,8 @@ public struct PeriodStats: Sendable, Equatable {
     public let buckets: [Bucket]               // the chart: days, weeks or months
     public let apps: [App]
     public let mrrUSD: Double?, mrrBeforeUSD: Double?, paying: Int?, payingBefore: Int?
+    /// The report day `paying` belongs to (the newest one up to the period's end).
+    public let payingDay: String?
     /// The apps the card is about when it isn't all of them (shown in the heading and caption).
     public var subject: [String]? = nil
     public var isEmpty: Bool { earnedUSD == 0 && downloads == 0 && (mrrUSD ?? 0) == 0 }
@@ -148,6 +150,6 @@ public struct PeriodStats: Sendable, Equatable {
                            earnedUSD: sum(cur, "proceeds_usd"), downloads: sum(cur, "units"),
                            earnedBeforeUSD: prev.map { sum($0, "proceeds_usd") }, downloadsBefore: prev.map { sum($0, "units") },
                            buckets: buckets, apps: apps, mrrUSD: atEnd?.mrr, mrrBeforeUSD: atStart?.mrr,
-                           paying: atEnd?.active, payingBefore: atStart?.active)
+                           paying: atEnd?.active, payingBefore: atStart?.active, payingDay: atEnd?.day)
     }
 }

@@ -179,7 +179,7 @@ enum Playbook {
         }
     }
 
-    /// Apps where most new subscribers turn renewal off in their first period: the first week isn't showing enough
+    /// Apps where most new subscribers leave in their first period: the first week isn't showing enough
     /// value. From Apple's subscription events when the app has them, else the script feed's figure.
     static func retention(_ model: AppModel) -> [Suggestion] {
         model.snapshots("app.snapshot").compactMap { e in
@@ -196,7 +196,7 @@ enum Playbook {
             guard churn >= 0.5, newSubs >= 5 else { return nil }
             return Suggestion(
                 id: "retention|\(app)", kind: .retention, app: app,
-                title: "\(app): \(Int((churn * 100).rounded()))% of \(Int(newSubs)) new subscribers turn renewal off in their first \(word)",
+                title: "\(app): \(Int((churn * 100).rounded()))% of \(Int(newSubs)) new subscribers leave in their first \(word)",
                 why: "They pay once, then leave before the first renewal.",
                 action: "Show the main result in the first session, and remind people before the trial ends of what they'd lose; try a yearly plan with a clear saving.",
                 score: min(1, churn * min(1, newSubs / 5)), metric: churn, higherIsBetter: false)

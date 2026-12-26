@@ -108,7 +108,8 @@ enum PortalPublisher {
         if let w = model.weeklyStats(apps: { ProjectStore.shared.shows($0) }) {
             var stats: [St] = []
             if let m = w.mrrUSD, m > 0 { stats.append(St(money(m), "Monthly recurring revenue", money: true)) }
-            if let p = w.paying { stats.append(St(p.formatted(), "Paying subscribers")) }
+            if let p = model.payingNow(), p.live { stats.append(St(p.now.formatted(), "Paying subscribers now")) }
+            else if let p = w.paying { stats.append(St(p.formatted(), "Paying subscribers" + (w.payingDay.map { ", " + day($0) } ?? ""))) }
             if let c = w.earnedChange { stats.append(St(c.formatted(.percent.precision(.fractionLength(0)).sign(strategy: .always())), "Earned vs the week before")) }
             let span = (w.days.first.map(day) ?? "", w.days.last.map(day) ?? "")
             var m = S(id: "money", title: "Money", headline: money(w.earnedUSD), unit: "earned in Apple's last 7 report days",
