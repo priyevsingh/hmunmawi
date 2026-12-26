@@ -767,7 +767,7 @@ extension GrowthPage {
     static func xGlance(_ g: JSONValue?) -> [(symbol: String, label: String, value: String)] {
         guard let g, g != .null else { return [] }
         func stats(_ p: JSONValue) -> String {
-            [p[path: "views"]?.number.map { "\(Int(safe: $0).formatted()) views" },
+            [PortalPublisher.seenViews(p).map { "\($0.formatted()) views" },
              p[path: "likes"]?.number.map { "\(Int(safe: $0).formatted()) likes" }].compactMap { $0 }.joined(separator: " · ")
         }
         func line(_ p: JSONValue) -> String {
@@ -798,7 +798,7 @@ extension GrowthPage {
             let to = r[path: "to"]?.string
             let cleanTo = (to == nil || to == "a reply") ? nil : "To \(to!)"
             let snippet = r[path: "title"]?.string.map { "\u{201C}\($0)\u{201D}" }
-            let views = r[path: "views"]?.number.map { "\(Int(safe: $0).formatted()) views" }
+            let views = PortalPublisher.seenViews(r).map { "\($0.formatted()) views" }
             rows.append(("arrowshape.turn.up.left.fill", "Top reply", [cleanTo, snippet, views].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")))
         }
         return rows

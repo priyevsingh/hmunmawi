@@ -2,6 +2,25 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.22 (build 237), 26 Dec 2026
+
+**In plain English**
+
+- **Your portal page says what it covers.** Earnings, store figures and recurring revenue name their days, and every section names its app. Lifetime earnings match the Money cards.
+- **No made-up numbers.** Percentages of 1% or less are right, views X didn't give are left out instead of shown as 0, and the next certificate date is the soonest one.
+- **A stricter public copy.** "Safe to show anyone" now also leaves out the list of things that need a look.
+
+**Fixed**
+
+- Portal page, Earnings: the figure is the lifetime net from `money.lifetime_inr` with its range; without it, the sum of the months with their first and last month (it said "since launch"). A month without an exchange rate makes it "≥".
+- Portal page: sections after the twelfth were dropped, so one app's "Renewals" could stand there without its name. All sections are shown, and an app's own section names the app when there are several.
+- Portal page: percentages from the script feed are read as 0-100, as on the app's own pages (0.8 was shown as 80%).
+- Portal page, Developer account: the next certificate date follows the same rule as the Health check, and each certificate says its kind.
+- X at a glance (portal page and Growth): a post with 0 views has no view count from X, so none is shown.
+- Portal page: one full stop after a section's sentence (also on a website's front page), the report day under the plans when the paying count is live, chart dates under the ends of the line, and up to four figures per section instead of three.
+- `store.signals` may send `from` and `to`, the days its conversion covers.
+- Cloudflare: "daily unique addresses added up over 7 days", because the same visitor counts once each day.
+
 ## 1.9.21 (build 236), 26 Dec 2026
 
 **In plain English**

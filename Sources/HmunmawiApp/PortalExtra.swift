@@ -12,9 +12,10 @@ extension PortalPublisher {
 
     private static func num(_ v: JSONValue?) -> Double? { v?.number }
     private static func count(_ v: Double) -> String { Int(safe: v).formatted() }
-    private static func pct(_ v: Double) -> String {
-        (abs(v) <= 1 ? v * 100 : v).formatted(.number.precision(.fractionLength(0...1))) + "%"
-    }
+    /// Senders give percentages as 0-100, like everywhere in the app: 0.8 is 0.8%, never 80%.
+    static func pct(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...1))) + "%" }
+    /// `store.signals` alone sends its conversion as a share: 0.143 is 14.3%.
+    static func share(_ v: Double) -> String { pct(abs(v) <= 1 ? v * 100 : v) }
     /// "2026-12-10T15:44:49.000+00:00" or "2026-12-12" → "10 Dec 2026".
     private static func date(_ s: String) -> String {
         guard s.count >= 10, let d = try? Date(String(s.prefix(10)) + "T12:00:00Z", strategy: .iso8601) else { return s }
@@ -35,13 +36,18 @@ extension PortalPublisher {
             }
             if !rows.isEmpty {
                 let total = rows.reduce(0) { $0 + $1.1 }
+                let life = lifetime(model.snapshots("money.lifetime_inr").first?.payload)
+                // A month whose currency had no rate is short: say "at least", never a full amount.
+                let short = months.contains { $0[path: "partial"] == .bool(true) }
                 let best = rows.max { $0.1 < $1.1 }
-                var s = S(id: "earnings", title: "Earnings", headline: money(total), unit: "earned since launch, after Apple's cut",
+                var s = S(id: "earnings", title: "Earnings", headline: life?.net ?? (short ? "\u{2265} " : "") + money(total),
+                          unit: "earned, " + (life?.span ?? span(rows.first?.0, rows.last?.0)) + ", after Apple's cut",
                           stats: [St(best.map { money($0.1) } ?? "", "Best month" + (best.map { " · \($0.0)" } ?? ""), money: true),
                                   St(rows.count.formatted(), "Months tracked")],
                           spark: PortalBuilder.Spark(caption: "Earned each month", values: rows.map(\.1),
                                                      start: rows.first?.0 ?? "", end: rows.last?.0 ?? ""),
                           details: rows.map { ($0.0, money($0.1)) })
+                s.footnote = "Months are Apple's payment months, up to \(rows.last?.0 ?? ""); a newer month joins when Apple reports it."
                 s.moneyHeadline = true; s.moneySpark = true
                 out.append(s)
             }
@@ -58,14 +64,15 @@ extension PortalPublisher {
         for e in apps(model, "store.signals").prefix(6) {
             let p = e.payload
             var st: [St] = []
-            if let c = num(p[path: "conversion"]) { st.append(St(pct(c), "Product page views that became a download")) }
+            if let c = num(p[path: "conversion"]) { st.append(St(share(c), "Product page views that became a download" + days(p[path: "from"]?.string, p[path: "to"]?.string))) }
             let countries = (p[path: "countries"]?.array ?? []).prefix(4).compactMap { c -> String? in
                 guard let code = c[path: "code"]?.string else { return nil }
                 return "\(code): \(count(num(c[path: "page_views"]) ?? 0)) page views, \(count(num(c[path: "first_time"]) ?? 0)) first downloads"
             }
             let sources = (p[path: "proceeds_by_source"]?.array ?? []).prefix(5).compactMap { s -> String? in
                 guard let src = s[path: "source"]?.string else { return nil }
-                return "\(src): \(count(num(s[path: "purchases"]) ?? 0)) purchases"
+                let n = num(s[path: "purchases"]) ?? 0
+                return "\(src): \(count(n)) \(n == 1 ? "purchase" : "purchases")"
             }
             var s = S(id: "store-" + PortalBuilder.anchor(e.app ?? ""), title: "Store · \(e.app ?? "")",
                       meaning: p[path: "move"]?.string, stats: st, lines: countries + sources)
@@ -87,8 +94,11 @@ extension PortalPublisher {
                 guard let v = num(p[path: "plans.\(k)"]), v > 0 else { return nil }
                 return "\(k.capitalized): \(count(v))"
             }
-            out.append(S(id: "subs-" + PortalBuilder.anchor(e.app ?? ""), title: "Subscribers · \(e.app ?? "")",
-                         stats: st, lines: plans))
+            var s = S(id: "subs-" + PortalBuilder.anchor(e.app ?? ""), title: "Subscribers · \(e.app ?? "")",
+                      stats: st, lines: plans)
+            // The plans add up to Apple's count, not to the live one above them.
+            if now?.live == true, !plans.isEmpty, let d = now?.reportDay { s.footnote = "Plans as in Apple's report of \(day(d))." }
+            out.append(s)
         }
 
         // Retention: Day 1 / 7 / 28 from Apple's own sample of people who share analytics.
@@ -154,7 +164,7 @@ extension PortalPublisher {
             var st: [St] = []
             if let c = num(p[path: "clicks_28d"]) { st.append(St(count(c), "Clicks, 28 days")) }
             if let c = num(p[path: "clicks_7d"]) { st.append(St(count(c), "Clicks, 7 days")) }
-            if let pos = num(p[path: "position_28d"]), pos > 0 { st.append(St(String(format: "%.1f", pos), "Average position")) }
+            if let pos = num(p[path: "position_28d"]), pos > 0 { st.append(St(String(format: "%.1f", pos), "Average position, 28 days")) }
             var sec = S(id: "google-" + PortalBuilder.anchor(site), title: searchSites.count > 1 ? "Google Search · \(site)" : "Google Search",
                         headline: count(seen), unit: "times you were seen on Google, 28 days", stats: st)
             if searchSites.count == 1, let h = history {
@@ -203,7 +213,7 @@ extension PortalPublisher {
             var s = S(id: "outreach", title: "Outreach", headline: due.count.formatted(), unit: "follow-ups due",
                       stats: [St(overdue.formatted(), "Overdue")],
                       lines: due.prefix(8).compactMap { e in
-                          e.payload[path: "outlet"]?.string.map { "\($0) · \(e.app ?? "") · due \(e.payload[path: "due"]?.string ?? "")" }
+                          e.payload[path: "outlet"]?.string.map { "\($0) · \(e.app ?? "") · due \(e.payload[path: "due"]?.string.map(date) ?? "")" }
                       })
             s.privateLines = true
             out.append(s)
@@ -216,10 +226,13 @@ extension PortalPublisher {
         if !att.isEmpty {
             let order = ["urgent": 0, "important": 1]
             let sorted = att.sorted { (order[$0.1[path: "severity"]?.string ?? ""] ?? 2) < (order[$1.1[path: "severity"]?.string ?? ""] ?? 2) }
-            out.append(S(id: "attention", title: "Attention", headline: att.count.formatted(), unit: "things to look at",
-                         lines: sorted.prefix(8).compactMap { app, i in
-                             i[path: "title"]?.string.map { "\(app): \($0)" + (i[path: "action"]?.string.map { " → \($0)" } ?? "") }
-                         }))
+            var s = S(id: "attention", title: "Attention", headline: att.count.formatted(),
+                      unit: att.count == 1 ? "thing to look at" : "things to look at",
+                      lines: sorted.prefix(8).compactMap { app, i in
+                          i[path: "title"]?.string.map { "\(app): \($0)" + (i[path: "action"]?.string.map { " → \($0)" } ?? "") }
+                      })
+            s.privateLines = true          // a list of problems is never part of a public copy
+            out.append(s)
         }
 
         // Startup programs: credits approved and in review (sent by a script; see docs/SCRIPT-FEED.md).
@@ -242,14 +255,41 @@ extension PortalPublisher {
                 st.append(St(date(ISO8601DateFormatter().string(from: m.date)), "Membership renews"))
             }
             if let d = num(a[path: "devices"]) { st.append(St(count(d), "Test devices")) }
-            if let n = a[path: "next_certificate_expiry"]?.string { st.append(St(date(n), "Next certificate expires")) }
+            if let n = HealthCheck.certificateExpiry(for: model, account: a)?.string { st.append(St(date(n), "Next certificate expires")) }
             let ends = (model.snapshots("expiry.snapshot").first?.payload[path: "items"]?.array ?? []).prefix(6).compactMap { i -> String? in
                 guard let k = i[path: "kind"]?.string ?? i[path: "type"]?.string, let x = i[path: "expires"]?.string else { return nil }
-                return "\(k) · expires \(date(x))"
+                return "\(certificateName(i[path: "type"]?.string) ?? k) · expires \(date(x))"
             }
             out.append(S(id: "account", title: "Developer account", stats: st, lines: ends))
         }
         return out
+    }
+
+    /// Lifetime earnings from the sales reports (the figure on the app's own Money cards), with the days they cover.
+    static func lifetime(_ p: JSONValue?) -> (net: String, span: String)? {
+        guard let net = p?[path: "net"]?.number, let range = p?[path: "range"]?.string else { return nil }
+        let ends = range.components(separatedBy: " to ").map { e -> String in
+            guard e.count == 7, let d = try? Date(e + "-15T12:00:00Z", strategy: .iso8601) else { return date(e) }
+            return d.formatted(.dateTime.month(.abbreviated).year())
+        }
+        return (Money.shared.format(net, from: "INR", decimals: 0), ends.joined(separator: " to "))
+    }
+    static func span(_ a: String?, _ b: String?) -> String { a == b ? (a ?? "") : "\(a ?? "") to \(b ?? "")" }
+    private static func days(_ a: String?, _ b: String?) -> String {
+        guard let a, let b else { return "" }
+        return ", \(day(a)) to \(day(b))"
+    }
+    /// "DEVELOPER_ID_APPLICATION_G2" → "Developer ID certificate"; nil for a type we don't know.
+    static func certificateName(_ type: String?) -> String? {
+        guard let t = type?.uppercased() else { return nil }
+        if t.hasPrefix("DEVELOPER_ID") { return "Developer ID certificate" }
+        if t.contains("DISTRIBUTION") { return "Distribution certificate" }
+        if t.contains("DEVELOPMENT") { return "Development certificate" }
+        return nil
+    }
+    /// A post always has at least one view: 0 means X didn't give the number, so none is shown.
+    nonisolated static func seenViews(_ p: JSONValue) -> Int? {
+        p[path: "views"]?.number.map { Int(safe: $0) }.flatMap { $0 > 0 ? $0 : nil }
     }
 
     /// The glance event -> the hub-style rows (pinned, latest article, taking off, top replies).
@@ -258,7 +298,7 @@ extension PortalPublisher {
         func int(_ v: JSONValue?) -> Int? { v?.number.map { Int(safe: $0) } }
         func row(_ kind: String, _ label: String, _ p: JSONValue) -> PortalBuilder.XRow {
             .init(kind: kind, label: label, title: p[path: "title"]?.string ?? "A post", url: p[path: "url"]?.string,
-                  views: int(p[path: "views"]), likes: int(p[path: "likes"]))
+                  views: seenViews(p), likes: int(p[path: "likes"]))
         }
         var rows: [PortalBuilder.XRow] = []
         var shownURLs: Set<String> = []
@@ -281,7 +321,7 @@ extension PortalPublisher {
             let cleanTo = (to == nil || to == "a reply") ? nil : to
             let title = r[path: "title"]?.string ?? cleanTo ?? "A reply"
             rows.append(.init(kind: "replies", label: "Top reply", title: title, url: r[path: "url"]?.string,
-                              views: int(r[path: "views"]), to: cleanTo == title ? nil : cleanTo))
+                              views: seenViews(r), to: cleanTo == title ? nil : cleanTo))
         }
         return rows
     }

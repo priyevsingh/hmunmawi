@@ -107,7 +107,7 @@ enum PortalPublisher {
         // The picked project only, like the rest of the page: another project's money is never published with it.
         if let w = model.weeklyStats(apps: { ProjectStore.shared.shows($0) }) {
             var stats: [St] = []
-            if let m = w.mrrUSD, m > 0 { stats.append(St(money(m), "Monthly recurring revenue", money: true)) }
+            if let m = w.mrrUSD, m > 0 { stats.append(St(money(m), "Monthly recurring revenue" + (w.payingDay.map { ", " + day($0) } ?? ""), money: true)) }
             if let p = model.payingNow(), p.live { stats.append(St(p.now.formatted(), "Paying subscribers now")) }
             else if let p = w.paying { stats.append(St(p.formatted(), "Paying subscribers" + (w.payingDay.map { ", " + day($0) } ?? ""))) }
             if let c = w.earnedChange { stats.append(St(c.formatted(.percent.precision(.fractionLength(0)).sign(strategy: .always())), "Earned vs the week before")) }
@@ -143,10 +143,14 @@ enum PortalPublisher {
             .filter { $0.into == nil && ($0.outcome != nil || !$0.figures.isEmpty) }
             .sorted { ($0.order, $0.title) < ($1.order, $1.title) }
         // Two projects can send a section with the same title ("From website to money"): name the project then.
-        let repeated = Set(Dictionary(grouping: custom.prefix(12), by: \.title).filter { $0.value.count > 1 }.keys)
-        for c in custom.prefix(12) {
-            let stats = c.figures.prefix(3).map { f in St(figure(f.value, f.format), f.label, money: f.format == "usd" || f.format == "inr") }
-            sections.append(S(id: "s-" + c.id, title: repeated.contains(c.title) && !c.app.isEmpty ? "\(c.title) · \(c.app)" : c.title, meaning: c.outcome.map { $0 + "." }, stats: Array(stats)))
+        // With several apps, an app's own section always names it: "Renewals" alone reads as all of them.
+        let repeated = Set(Dictionary(grouping: custom, by: \.title).filter { $0.value.count > 1 }.keys)
+        let apps = Set(model.snapshots("app.snapshot").compactMap(\.app))
+        for c in custom {
+            let named = !c.app.isEmpty && !c.title.localizedCaseInsensitiveContains(c.app)
+                && (repeated.contains(c.title) || (apps.count > 1 && apps.contains(c.app)))
+            let stats = c.figures.prefix(4).map { f in St(figure(f.value, f.format), f.label, money: f.format == "usd" || f.format == "inr") }
+            sections.append(S(id: "s-" + c.id, title: named ? "\(c.title) · \(c.app)" : c.title, meaning: c.outcome.map(PortalBuilder.sentence), stats: Array(stats)))
         }
 
         sections += extraSections(model)
@@ -193,7 +197,7 @@ enum PortalPublisher {
         switch format {
         case "usd": money(v)
         case "inr": Money.text(v, "INR", decimals: 0)
-        case "percent": (abs(v) <= 1 ? v * 100 : v).formatted(.number.precision(.fractionLength(0...1))) + "%"
+        case "percent": pct(v)
         default: v.formatted(.number.precision(.fractionLength(0...1)))
         }
     }
