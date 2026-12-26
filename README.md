@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/priyevsingh/hmunmawi/releases/latest"><b>Download for Mac</b></a> ·
+  <a href="https://www.escapethematrix.app/products/hmunmawi/">Website</a> ·
   <a href="docs/QUICKSTART.md">1-App Quickstart</a> ·
   <a href="docs/AGENT-SETUP.md">For AI agents</a> ·
   <a href="#documentation">Docs</a> ·
