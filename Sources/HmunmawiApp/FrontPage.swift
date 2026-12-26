@@ -124,7 +124,7 @@ struct FrontPage: View {
                 let sections = model.snapshots("section.snapshot")
                 let flagged = sections.first { $0.payload[path: "headline"] == .bool(true) && $0.payload[path: "outcome"]?.string != nil }
                 let first = sections.compactMap(CustomSection.init).filter { $0.outcome != nil }.sorted { ($0.order, $0.title) < ($1.order, $1.title) }.first
-                return (flagged?.payload[path: "outcome"]?.string ?? first?.outcome).map { $0 + "." }
+                return (flagged?.payload[path: "outcome"]?.string ?? first?.outcome).map(PortalBuilder.sentence)
                     ?? "Here's how the site is doing."
             }
             if model.isDemo { return "Welcome! This is a sample day. Connect App Store Connect to see yours." }

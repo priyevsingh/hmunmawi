@@ -108,7 +108,7 @@ struct CloudflareVisitors: HmunmawiPlugin {
             "symbol": .string("globe"),
             "order": .number(12),
             "color": .string("web"),
-            "outcome": .string("\(Int64(visitors7).formatted()) unique addresses in 7 days, bots included"),
+            "outcome": .string("\(Int64(visitors7).formatted()) daily unique addresses added up over 7 days, bots included"),
             "figures": .array([
                 .object(["label": .string("Daily unique addresses, added up (7 days)"), "value": .number(visitors7)]),
                 .object(["label": .string("Page views, 7 days"), "value": .number(pageViews7)]),

@@ -125,6 +125,13 @@ public enum PortalBuilder {
         return o
     }
 
+    /// Ends with one full stop, whether or not the sender wrote one.
+    public static func sentence(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = t.last else { return "" }
+        return ".!?\u{2026}".contains(last) ? t : t + "."
+    }
+
     /// Only letters, digits and dashes in ids (they become anchors).
     public static func anchor(_ s: String) -> String {
         let a = s.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }
@@ -132,7 +139,7 @@ public enum PortalBuilder {
     }
 
     static func stats(_ stats: [Stat]) -> String {
-        let items = stats.prefix(3).map { s in
+        let items = stats.prefix(4).map { s in
             "<li><span class=\"sv\">\(esc(s.value))</span><span class=\"sl\">\(esc(s.label))</span>"
                 + (s.meaning.map { "<span class=\"tagline\">\(esc($0))</span>" } ?? "") + "</li>"
         }
@@ -322,7 +329,7 @@ public enum PortalBuilder {
             let links = page.earlier.map { "<li><a href=\"\(esc($0.1))\">\(esc($0.0))</a></li>" }.joined()
             parts.append("<section class=\"\(band)\" id=\"earlier\">\n<div class=\"wrap\">\n<div class=\"sec-card\"><details class=\"more\"><summary>Earlier copies</summary><ul class=\"plain-list\">\(links)</ul></details></div>\n</div>\n</section>")
         }
-        let extra = ".plain-list{margin:12px 0 0;padding-left:18px;font-size:15px;line-height:1.5}.plain-list li{margin:4px 0}" + colorCSS + xCSS
+        let extra = ".plain-list{margin:12px 0 0;padding-left:18px;font-size:15px;line-height:1.5}.plain-list li{margin:4px 0}.sparkline{max-width:320px}" + colorCSS + xCSS
         return """
         <!doctype html>
         <html lang="en">
