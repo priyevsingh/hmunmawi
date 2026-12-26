@@ -258,6 +258,22 @@ public enum SecretSourceDefaults {
         } catch { return false }
     }
 
+    /// After a key was saved in Settings: remembers where a lost Keychain item may be read from again. A key that is not
+    /// what the remembered file holds was typed over it, so its own typed copy takes that place; without one (a normal
+    /// install) the file is forgotten. Otherwise the recovery would bring the old key back.
+    public static func rememberTypedKey(_ value: String, plugin: String, name: String, catalog: SecretSourceCatalog,
+                                        keyFolder keys: URL? = keyFolder(), typedFolder: URL? = typedKeyFolder()) {
+        let trim = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        mirrorTypedKey(value, plugin: plugin, name: name, in: typedFolder)
+        guard let source = catalog.ref(plugin: plugin, name: name) ?? ref(plugin: plugin, name: name, keyFolder: keys, typedFolder: nil),
+              SecretFileReader.value(ref: source).map(trim) != trim(value) else { return }
+        if let url = typedKeyURL(plugin: plugin, name: name, in: typedFolder), FileManager.default.fileExists(atPath: url.path) {
+            catalog.record(plugin: plugin, name: name, ref: SecretSourceRef(path: url.path, kind: .wholeFile, field: ""))
+        } else {
+            catalog.remove(plugin: plugin, name: name)
+        }
+    }
+
     /// Deletes a key's typed-key file (Disconnect), so Find my key and the automatic recovery cannot bring it back.
     public static func removeTypedKey(plugin: String, name: String, in folder: URL? = typedKeyFolder()) {
         guard let url = typedKeyURL(plugin: plugin, name: name, in: folder) else { return }
@@ -333,7 +349,7 @@ public enum SecretRebinder {
                               pass: SecretReadPass? = nil, force: Bool = false) -> Bool {
         if !force, (try? store.peekSecret(plugin: plugin, name: name))?.isEmpty == false { return true }
         // Disconnected on purpose: never re-import from a file (see DisconnectedConnections).
-        if DisconnectedConnections.contains(plugin) { return false }
+        if DisconnectedConnections.contains(plugin) || DisconnectedConnections.contains("\(plugin)/\(name)") { return false }
         guard let value = readValue(catalog: catalog, plugin: plugin, name: name, pass: pass), !value.isEmpty else { return false }
         do {
             try store.replaceSecret(value, plugin: plugin, name: name)
@@ -361,15 +377,30 @@ public enum SecretRebinder {
         for (plugin, name) in pairs {
             let k = "\(plugin)/\(name)"
             guard seen.insert(k).inserted else { continue }
-            if DisconnectedConnections.contains(plugin) { continue }
+            if DisconnectedConnections.contains(plugin) || DisconnectedConnections.contains(k) { continue }
             if rebind(store: store, catalog: catalog, plugin: plugin, name: name, pass: pass) {
                 report.rebound += 1
+                adoptTypedKey(store: store, catalog: catalog, plugin: plugin, name: name, pass: pass)
             } else if hasSavedSource(catalog: catalog, plugin: plugin, name: name) {
                 report.needsAttention.append(k)
             }
         }
         report.refusedPaths = pass.refusedPaths.sorted()
         return report
+    }
+
+    /// For keys typed before 1.9.23: the key in use is the typed one while the remembered file holds another. Point the
+    /// recovery at the typed copy. The key in use is only read, never changed.
+    static func adoptTypedKey(store: KeychainSecretStore, catalog: SecretSourceCatalog, plugin: String, name: String,
+                              pass: SecretReadPass?, typedFolder: URL? = SecretSourceDefaults.typedKeyFolder()) {
+        let trim = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let url = SecretSourceDefaults.typedKeyURL(plugin: plugin, name: name, in: typedFolder),
+              FileManager.default.fileExists(atPath: url.path), let source = catalog.ref(plugin: plugin, name: name) else { return }
+        let typed = SecretSourceRef(path: url.path, kind: .wholeFile, field: "")
+        guard source != typed, let used = (try? store.peekSecret(plugin: plugin, name: name)) ?? nil, !used.isEmpty,
+              SecretFileReader.value(ref: typed, pass: pass).map(trim) == trim(used),
+              let old = SecretFileReader.value(ref: source, pass: pass), trim(old) != trim(used) else { return }
+        catalog.record(plugin: plugin, name: name, ref: typed)
     }
 
     private static func hasSavedSource(catalog: SecretSourceCatalog, plugin: String, name: String) -> Bool {
