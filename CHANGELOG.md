@@ -2,6 +2,16 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.26 (build 242), 27 Dec 2026
+
+**In plain English**
+
+- **A paused job no longer needs fixing.** When you pause a job, its old failure goes away on Today, in the menu bar and in the health check. If you switch it back on and it fails again, you see that as usual.
+
+**Fixed**
+
+- Health: a routine paused in Hmunmawi kept its last failure (and any amber "needs a look" row) for a day, unlike a deleted routine or a launchd job that is off. The shared still-open rule now covers paused routines, and the closing note is stored, so every screen, the portal page and `hm` agree.
+
 ## 1.9.25 (build 241), 27 Dec 2026
 
 **In plain English**
