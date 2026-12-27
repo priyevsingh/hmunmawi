@@ -43,6 +43,10 @@ enum MyRoutines {
 
     static func title(id: String) -> String? { read().first { $0.id == id }?.title }
 
+    /// Every routine's id, and the ids of those you paused: what `JobFailures` needs to tell an open failure from a closed one.
+    static func ids(_ list: [MyRoutine] = read()) -> Set<String> { Set(list.map(\.id)) }
+    static func pausedIDs(_ list: [MyRoutine] = read()) -> Set<String> { Set(list.filter { $0.off == true }.map(\.id)) }
+
     static func read() -> [MyRoutine] {
         guard let d = try? Data(contentsOf: url), d.count < 512_000,
               let f = try? JSONDecoder().decode(File.self, from: d) else { return [] }

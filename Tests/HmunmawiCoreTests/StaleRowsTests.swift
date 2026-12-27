@@ -22,6 +22,25 @@ import Testing
         #expect(Self.open([fail, look], routines: []) == [1, 2])
     }
 
+    @Test func redAndAmberRowsOfAPausedRoutineClear() {
+        let fail = Self.ev(1, "job.failed", routine: "r", at: 1_000), look = Self.ev(2, "job.attention", routine: "r", at: 1_000)
+        let other = Self.ev(3, "job.failed", app: "Other", routine: "on", at: 1_000)
+        func open(_ e: [StoredEvent], paused: Set<String>) -> Set<Int64> {
+            Set(JobFailures.withoutRecovered(e, states: [:], readAt: 5_000, routines: ["r", "on"], paused: paused).map(\.id))
+        }
+        #expect(open([fail, look, other], paused: ["r"]) == [3])         // only the paused one clears
+        #expect(open([fail, look, other], paused: []) == [1, 2, 3])
+        // The stored closing note keeps it closed after you resume the routine; a new failure shows again.
+        let notes = JobFailures.retirements([fail, look, other], states: [:], readAt: 5_000, routines: ["r", "on"], paused: ["r"])
+        #expect(notes.map(\.routine) == ["r", "r"])
+        let note = Self.ev(4, "job.retired", routine: "r", at: 2_000), again = Self.ev(5, "job.failed", routine: "r", at: 3_000)
+        #expect(JobFailures.retirements([fail, look, note], states: [:], readAt: 5_000, routines: ["r"], paused: ["r"]).isEmpty)
+        #expect(open([fail, look, note, again], paused: []) == [4, 5])
+        // A Mac job behind a paused routine is still judged by its own state when launchd reports the failure.
+        let mac = Self.ev(6, "job.failed", label: "com.x", at: 1_000)
+        #expect(open([mac], paused: ["r"]) == [6])
+    }
+
     @Test func redAndAmberRowsOfARetiredLaunchAgentClear() {
         let fail = Self.ev(1, "job.failed", label: "com.x.job", at: 1_000), look = Self.ev(2, "job.attention", label: "com.x.job", at: 1_000)
         #expect(Self.open([fail, look], states: ["com.other": "ok"]) == [])

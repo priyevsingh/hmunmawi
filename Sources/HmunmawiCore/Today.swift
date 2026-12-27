@@ -576,7 +576,10 @@ public enum JobFailures {
     /// True when the job behind a failure or "needs a look" is gone, so nothing is left to fail: its routine was deleted
     /// (the routines list was read and is not empty), or launchd was read after the event and no longer lists its label
     /// (the list was read and is not empty). An empty or missing reading proves nothing, so it never counts as gone.
-    static func jobIsGone(_ e: StoredEvent, states: [String: String], readAt: Millis, routines: Set<String>) -> Bool {
+    /// A routine you paused counts too (`paused`): it won't run again until you resume it, so there is nothing to fix.
+    static func jobIsGone(_ e: StoredEvent, states: [String: String], readAt: Millis, routines: Set<String>,
+                          paused: Set<String> = []) -> Bool {
+        if let r = e.payload[path: "routine"]?.string, paused.contains(r) { return true }
         if !routines.isEmpty, let r = e.payload[path: "routine"]?.string, !r.isEmpty, !routines.contains(r) { return true }
         if !states.isEmpty, e.occurredAt < readAt, let l = e.payload[path: "label"]?.string, !l.isEmpty, states[l] == nil { return true }
         return false
@@ -592,11 +595,12 @@ public enum JobFailures {
     }
 
     public static func stillFailing(_ events: [StoredEvent], states: [String: String], readAt: Millis,
-                                    successes: [StoredEvent] = [], routines: Set<String> = []) -> [StoredEvent] {
+                                    successes: [StoredEvent] = [], routines: Set<String> = [],
+                                    paused: Set<String> = []) -> [StoredEvent] {
         let ok = lastSuccess(successes)
         return events.filter { e in
             guard e.kind == "job.failed" else { return true }
-            if jobIsGone(e, states: states, readAt: readAt, routines: routines) { return false }
+            if jobIsGone(e, states: states, readAt: readAt, routines: routines, paused: paused) { return false }
             if let k = jobKey(e), let t = ok[k], t > e.occurredAt { return false }
             // launchd was read after the failure: a job that is listed counts only while its last run is still failed.
             guard e.occurredAt < readAt, let label = e.payload[path: "label"]?.string, let state = states[label] else { return true }
@@ -613,14 +617,15 @@ public enum JobFailures {
     /// The newest open "needs a look" per job, newest first: dropped once a success (`job.finished`, `routine.ok`)
     /// for the same job (same routine, label or app) arrives after it.
     public static func needingLook(_ events: [StoredEvent], successes: [StoredEvent] = [],
-                                   states: [String: String] = [:], readAt: Millis = 0, routines: Set<String> = []) -> [StoredEvent] {
+                                   states: [String: String] = [:], readAt: Millis = 0, routines: Set<String> = [],
+                                   paused: Set<String> = []) -> [StoredEvent] {
         var ok: [String: Millis] = [:]
         for e in successes where successKinds.contains(e.kind) {
             for k in [jobKey(e), e.app.map { "app:" + $0 }].compactMap({ $0 }) { ok[k] = max(ok[k] ?? 0, e.occurredAt) }
         }
         // A job that no longer exists, or that you switched off since, has nothing left to look at.
         func over(_ e: StoredEvent) -> Bool {
-            if jobIsGone(e, states: states, readAt: readAt, routines: routines) { return true }
+            if jobIsGone(e, states: states, readAt: readAt, routines: routines, paused: paused) { return true }
             guard e.occurredAt < readAt, let l = e.payload[path: "label"]?.string else { return false }
             return states[l] == "off"
         }
@@ -638,13 +643,13 @@ public enum JobFailures {
     /// The same events with recovered job failures, closed website-down rows and amber rows of vanished jobs removed
     /// (every other kind untouched, order kept). This is the one place that decides what is still open.
     public static func withoutRecovered(_ events: [StoredEvent], states: [String: String], readAt: Millis,
-                                        routines: Set<String> = []) -> [StoredEvent] {
+                                        routines: Set<String> = [], paused: Set<String> = []) -> [StoredEvent] {
         let failed = events.filter { $0.kind == "job.failed" }
         let looks = events.filter { $0.kind == attentionKind }
         let downs = events.filter { $0.kind == SiteStatus.downKind }
         guard !failed.isEmpty || !looks.isEmpty || !downs.isEmpty else { return events }
-        let keepFailed = Set(stillFailing(failed, states: states, readAt: readAt, successes: events, routines: routines).map(\.id))
-        let keepLooks = Set(needingLook(looks, successes: events, states: states, readAt: readAt, routines: routines).map(\.id))
+        let keepFailed = Set(stillFailing(failed, states: states, readAt: readAt, successes: events, routines: routines, paused: paused).map(\.id))
+        let keepLooks = Set(needingLook(looks, successes: events, states: states, readAt: readAt, routines: routines, paused: paused).map(\.id))
         let keepDowns = Set(SiteStatus.stillDown(downs, closers: events).map(\.id))
         return events.filter {
             switch $0.kind {
@@ -657,14 +662,14 @@ public enum JobFailures {
     }
 
     /// What Hmunmawi can prove is over, as closing notes to store: one per open failure or "needs a look" whose job is
-    /// gone (see `jobIsGone`) and that has no closing note yet. Storing them makes every reader agree (Today, the menu
+    /// gone or paused (see `jobIsGone`) and that has no closing note yet. Storing them makes every reader agree (Today, the menu
     /// bar, the portal, `hm`, rules), not only the screens that run the checks. Pure: the caller writes the events.
     public static func retirements(_ events: [StoredEvent], states: [String: String], readAt: Millis,
-                                   routines: Set<String>) -> [(app: String?, label: String?, routine: String?, dedupeKey: String)] {
+                                   routines: Set<String>, paused: Set<String> = []) -> [(app: String?, label: String?, routine: String?, dedupeKey: String)] {
         let closed = lastSuccess(events.filter { $0.kind == retiredKind })
         return events.compactMap { e in
             guard e.kind == "job.failed" || e.kind == attentionKind,
-                  jobIsGone(e, states: states, readAt: readAt, routines: routines), let k = jobKey(e) else { return nil }
+                  jobIsGone(e, states: states, readAt: readAt, routines: routines, paused: paused), let k = jobKey(e) else { return nil }
             if let t = closed[k], t > e.occurredAt { return nil }
             let routine = e.payload[path: "routine"]?.string.flatMap { $0.isEmpty ? nil : $0 }
             let label = routine == nil ? e.payload[path: "label"]?.string : nil

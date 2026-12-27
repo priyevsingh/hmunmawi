@@ -59,7 +59,7 @@ struct HealthCheck: View {
         let mac = MacAutomations.shared
         if mac.lastRead == nil || Date.now.timeIntervalSince(mac.lastRead!) > 300 { Task { await mac.refresh() } }
         return JobFailures.stillFailing(events, states: macJobStates(), readAt: macReadAt(), successes: successes,
-                                        routines: Set(MyRoutines.read().map(\.id)))
+                                        routines: MyRoutines.ids(), paused: MyRoutines.pausedIDs())
     }
 
     /// True once a failure, "needs a look" or website-down row is over (the job recovered, is gone or off, or the site is back).
@@ -69,7 +69,7 @@ struct HealthCheck: View {
         case "job.failed": return stillFailing([e], successes: successes).isEmpty
         case JobFailures.attentionKind:
             return JobFailures.needingLook([e], successes: successes, states: macJobStates(), readAt: macReadAt(),
-                                           routines: Set(MyRoutines.read().map(\.id))).isEmpty
+                                           routines: MyRoutines.ids(), paused: MyRoutines.pausedIDs()).isEmpty
         case SiteStatus.downKind: return SiteStatus.stillDown([e], closers: events).isEmpty
         default: return false
         }
@@ -205,7 +205,7 @@ struct HealthCheck: View {
         // A script's "needs a look" (amber): open until a success for the same job arrives, or the job is gone or off.
         let look = JobFailures.needingLook(latest(model, JobFailures.attentionKind, within: 1),
                                            successes: model.events.filter { JobFailures.successKinds.contains($0.kind) },
-                                           states: macJobStates(), readAt: macReadAt(), routines: Set(MyRoutines.read().map(\.id)))
+                                           states: macJobStates(), readAt: macReadAt(), routines: MyRoutines.ids(), paused: MyRoutines.pausedIDs())
         let trend = crashTrend(model), overallRate = CrashFree.overall(model.events)
         let approved = Set(model.addOns.filter(\.approved).map(\.id))
         let hasJobStates = !Self.macJobStates().isEmpty
