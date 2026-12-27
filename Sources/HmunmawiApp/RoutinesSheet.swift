@@ -568,6 +568,7 @@ private struct RoutineForm: View {
                     }
                     Text("Once a day Hmunmawi searches X for your topics through your Safari login (read-only) and keeps fresh posts with real conversation. Auto drafts each reply with Apple's on-device AI when this Mac has it (free, nothing leaves the Mac), else with your AI key; with neither you get the post to reply to yourself. One reply at each time above. You post it yourself.")
                         .font(.callout).foregroundStyle(.secondary)
+                    XRulesNote()
                 } else {
                 PathField(label: "Grok Bot's reply-targets folder", prompt: "Optional (Hmunmawi's own reply-targets folder)", text: param("folder"), folders: true)
                 Text("Grok Bot finds the posts and drafts the replies (its X search is free), one file a day. Hmunmawi checks each one (fresh, on your topics, no link, no outdated version) and hands you one at each time above. You post it yourself.")
@@ -588,6 +589,7 @@ private struct RoutineForm: View {
                      ? "Once a day Hmunmawi reads your Following page through your Safari login (read-only) and sends you a short list of accounts that don't follow back, to unfollow by hand. Accounts with 50,000+ followers are kept. This list never unfollows anyone; for that, add X unfollows (automatic) instead."
                      : "Once a day you get a short list of accounts that don't follow you back, to unfollow by hand. Grok Bot makes the list; this routine never unfollows anyone. For automatic unfollows, add X unfollows (automatic) instead.")
                     .font(.callout).foregroundStyle(.secondary)
+                if source == "safari" { XRulesNote() }
             case .xUnfollows?:
                 sourcePicker
                 if source != "safari" {
@@ -595,6 +597,7 @@ private struct RoutineForm: View {
                 }
                 Text("What it unfollows (people who don't follow you back, or a number at random), how many a day, and who it never touches are chosen when you switch it on in Settings → Jobs. It never switches itself on and asks every time you turn it on. Each account is checked on its profile first (right person, signed in as you, no \"Follows you\", not a big account).")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                XRulesNote()   // whoever makes the list, the unfollowing itself happens in Safari
                 let saved = MyRoutines.read().contains { $0.id == routine.id }
                 if saved {
                     Text(XUnfollower.shared.status(routine)).font(.callout.monospacedDigit()).foregroundStyle(.secondary).textSelection(.enabled)

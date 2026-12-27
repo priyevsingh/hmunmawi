@@ -825,7 +825,8 @@ ntfy row amber and says how many wait and until when.
 | Google Search Console | Google searches, clicks and pages | A service-account key |
 | Bing Webmaster Tools | Bing searches, clicks and pages | An API key |
 | YouTube | Views, subscribers and newest videos | An API key, or the Google sign-in file your own upload scripts already use (client id, client secret and refresh token) |
-| X | Your X numbers, read through your Safari login or from a file Grok Bot writes (no paid X API). Full setup with drafts, reply ideas and unfollows (by hand or automatic): [Set up X](X-SETUP.md) | Nothing |
+| X | Your X numbers, read through your Safari login or from a file Grok Bot writes. X's rules forbid the Safari read and X may suspend your account for it: at your own risk. Full setup with drafts, reply ideas and unfollows (by hand or automatic): [Set up X](X-SETUP.md) | Nothing |
+| X (official API) | Followers, and views, likes and replies of your last 7 days' posts, once a day. X charges you for it (about $2 to $15 a month) | Your handle and a Bearer Token from console.x.com |
 | Cloudflare | Website visitors and AI-bot reads | An API token |
 | Vercel | Website visitors and page views (Web Analytics, per project), which commit production runs (supporting comma-separated project IDs with **Detect from repo…**), and whether your branch has a newer one that never got a deploy; Redeploy only after your OK | Project name or ID (or comma-separated list), an access token; optional Team ID, GitHub repository and a read-only GitHub token for a private repo |
 | Mac jobs | Your Mac's scheduled jobs: runs, failures, Run now and Pause | Nothing |
@@ -834,7 +835,7 @@ ntfy row amber and says how many wait and until when.
 
 Beyond these, the **Script feed** and **Mac jobs** connections are how everything else you run reaches Hmunmawi: a YouTube Shorts plan, Instagram Reels and carousels, Reddit and Discord post ideas, X posts, articles or a research job each appear as a card or a job on the Automations map, with a to-do when something needs you. Hmunmawi tracks, queues and reminds; anything that posts or changes something waits for your OK. See [Your own numbers](SCRIPT-FEED.md#post-ideas-and-to-dos).
 
-Each runs as a separate sandboxed add-on that never sees your keys. Write your own: [Writing a connection](ADD-ONS.md). They check in on their own clock: Mac jobs every 5 minutes, the script feed every 10, X every 30, App Store Connect every hour, Vercel every 15 minutes (visitors every 3 hours), Sentry every 30 minutes, Cloudflare, PostHog and RevenueCat every 3 hours, Search Console, Bing and YouTube every 6 hours, and ntfy every 6 hours (only to see it answers).
+Each runs as a separate sandboxed add-on that never sees your keys. Write your own: [Writing a connection](ADD-ONS.md). They check in on their own clock: Mac jobs every 5 minutes, the script feed every 10, X every 30 (its official API reads once a day), App Store Connect every hour, Vercel every 15 minutes (visitors every 3 hours), Sentry every 30 minutes, Cloudflare, PostHog and RevenueCat every 3 hours, Search Console, Bing and YouTube every 6 hours, and ntfy every 6 hours (only to see it answers).
 
 <br>
 

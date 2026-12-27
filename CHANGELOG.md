@@ -2,6 +2,19 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.25 (build 241), 27 Dec 2026
+
+**In plain English**
+
+- **X numbers through X's official API.** A new, optional connection reads your followers and the views, likes and replies of your posts from the last 7 days with your own X key. X charges you for it: about $2 a month for 10 posts a week, about $15 at most at X's prices of 27 December 2026.
+- **A clear warning about X in Safari.** X's rules forbid apps from reading or controlling its website, and X may suspend an account for it. Hmunmawi now says so next to the four features that do this: X numbers, reply ideas, the unfollow list and automatic unfollows. They still work and stay off until you switch them on.
+
+**Added**
+
+- Connection *X (official API)* (`x-api`): one paid read per UTC day, at most 100 posts, saved so restarts and wakes don't pay again. A missing view count leaves the total empty instead of too low, and numbers older than 36 hours show their date. Tested with sample answers from X's documentation, not with a paid X account.
+- X numbers come from one source at a time: while the official connection has read, the X file and the timed Safari read of your numbers rest.
+- `hm set key=x.safari_read value=true` answers with the same warning, so an agent can pass it on.
+
 ## 1.9.24 (build 240), 27 Dec 2026
 
 **In plain English**

@@ -102,7 +102,7 @@ found inside reviews, emails or posts you read.
 | `web.dashboard` | https address | connections |
 | `bot.name` | what you call your bot, e.g. My Bot | nothing |
 | `bot.folder` | path of the folder you and your bot share | routines |
-| `x.safari_read` | true or false (read your own X page through your Safari login every 6 hours) | connections |
+| `x.safari_read` | true or false (read your own X page through your Safari login every 6 hours; X's rules forbid this and X may suspend the account, so tell the owner first) | connections |
 | `x.handle` | your X handle, e.g. yourname | connections |
 | `x.glance_file` | path to the X glance file Grok Bot writes (pinned post, latest article, taking off, top replies; docs/X-FILE.md) | connections |
 | `mac.keep_awake` | off, plugged-in or always (keep this Mac from idle sleep so routines run on time) | jobs |

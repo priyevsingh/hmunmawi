@@ -686,8 +686,16 @@ final class AppModel {
             window = w
             if w.lastID != windowLastID { windowLastID = w.lastID }
             let recent = w.rows
-            let all: [StoredEvent] = Self.oneSourcePerDay(recent.filter { $0.occurredAt > nowMs - 8 * TodayBuilder.day }
-                .reversed())
+            // X numbers come from one source at a time: X's official API once it is connected and has read, else your X file.
+            let xOfficial = addOns.contains { $0.id == XSourceChoice.official && $0.approved && $0.missing.isEmpty }
+                && !DisconnectedConnections.contains(XSourceChoice.official)
+            let window8 = recent.filter { $0.occurredAt > nowMs - 8 * TodayBuilder.day }
+            let xReadings = window8.filter { $0.source == XSourceChoice.official }
+            let xActive = xOfficial && !xReadings.isEmpty
+            XSafariReader.shared.apiActive = xActive
+            await engine?.setCovered(xActive ? [XSourceChoice.file] : [])
+            let xState = "\(xActive)|\(xReadings.contains { !XSourceChoice.isOld($0, now: nowMs) })"
+            let all: [StoredEvent] = Self.oneSourcePerDay(XSourceChoice.apply(window8, connected: xOfficial, now: nowMs).reversed())
             let salesRowsForProjects = (try? await store.events(kind: "revenue.daily", since: Millis(Date.now.addingTimeInterval(-15 * 86_400).timeIntervalSince1970 * 1000))) ?? []
             let nativeForProjects = NativeApps.snapshots(events: all + salesRowsForProjects, short: { ComingSoon.shortName($0) })
             ProjectStore.shared.suggest(from: all + nativeForProjects)
@@ -717,7 +725,7 @@ final class AppModel {
             let failingJobs = jobStates.filter { $0.value == "failed" }.keys.sorted().joined(separator: ",")
             let webhookAt = LivePurchases.shared.ascWebhookReport?.at.timeIntervalSince1970 ?? 0
             let day = Date.now.localDay
-            let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)"
+            let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)|\(xState)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
             Doing.step("working out insights")

@@ -648,7 +648,7 @@ extension ConnectionsForm {
         Group(title: "Your apps", why: "Sales, subscriptions, crashes and reviews.",
               ids: ["appstoreconnect", "revenuecat", "sentry", "posthog"]),
         Group(title: "Getting found", why: "Search, video, social and your website.",
-              ids: ["searchconsole", "bing", "youtube", "x", "cloudflare", "vercel"]),
+              ids: ["searchconsole", "bing", "youtube", "x", "x-api", "cloudflare", "vercel"]),
         Group(title: "Alerts", why: "Where Hmunmawi tells you about sales and problems.", ids: ["imessage", "ntfy"]),
         Group(title: "Your Mac", why: "Scheduled jobs and your own scripts.", ids: ["macjobs", "scriptfeed"]),
         Group(title: "Other add-ons", why: "Added by you.", ids: []),
@@ -1077,6 +1077,11 @@ struct AddOnSection: View {
                             Text(XFileFeed.planLine).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    if row.id == "x", XSafariReader.shared.apiActive {
+                        Label("Resting: your X numbers come from the X (official API) connection.", systemImage: "moon.zzz")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if row.id == XSourceChoice.official { XAPICostNote() }
                     if let helperNote {
                         Text(helperNote).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
@@ -1114,7 +1119,7 @@ struct AddOnSection: View {
         var lines: [(String, String)] = []
         let p = row.manifest.permissions
         if !p.hosts.isEmpty {
-            let why = ["api.frankfurter.dev": "exchange rates", "api.appstoreconnect.apple.com": "your App Store data",
+            let why = ["api.frankfurter.dev": "exchange rates", "api.appstoreconnect.apple.com": "your App Store data", "api.x.com": "X, with your own key",
                        "asp-us-west-2.s3.us-west-2.amazonaws.com": "Apple analytics report downloads",
                        "asp-us-west-2.s3.amazonaws.com": "Apple analytics report downloads"]
             lines.append(("Contacts " + p.hosts.map { h in why[h].map { "\(h) (\($0))" } ?? h }.joined(separator: ", "), "network"))
@@ -1144,7 +1149,8 @@ struct AddOnSection: View {
             if let o = seen.firstIndex(of: "other updates") { seen.append(seen.remove(at: o)) }
             lines.append(("Adds " + ListFormatter.localizedString(byJoining: seen), "bolt"))
         }
-        if let poll = row.manifest.poll { lines.append(("Checks every \(poll.everySeconds / 60) minutes", "clock")) }
+        if row.id == XSourceChoice.official { lines.append(("Reads X once a day; other checks use the saved reading", "clock")) }
+        else if let poll = row.manifest.poll { lines.append(("Checks every \(poll.everySeconds / 60) minutes", "clock")) }
         return lines
     }
 
@@ -1500,6 +1506,7 @@ private struct XSourceSection: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            XRulesNote(offerAPI: true)
             if reader.enabled {
                 HStack {
                     TextField("Your X handle", text: $reader.handle, prompt: Text("e.g. yourname")).accessibilityLabel("Your X handle")
@@ -1568,6 +1575,44 @@ private struct XSourceSection: View {
     }
 }
 
+
+/// The warning next to every feature that opens x.com in your Safari: X's rules forbid it and name account suspension.
+struct XRulesNote: View {
+    /// The numbers have an allowed way too; unfollows and reply ideas don't.
+    var offerAPI = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(XSafariNotice.warning, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
+            if offerAPI {
+                Text("X's allowed way to read your numbers is its paid API: Settings → Connections → X (official API).")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Link("Read X's automation rules", destination: URL(string: XSafariNotice.link)!)
+        }
+        .font(.callout)
+        .accessibilityIdentifier("x.rules.note")
+    }
+}
+
+/// What X's API costs, before the key goes in. Prices as X listed them on 27 Dec 2026; X can change them.
+struct XAPICostNote: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label("X charges your X developer account for this. At X's prices of 27 December 2026 ($0.005 a post, $0.01 a profile), one read a day costs about $2 a month for 10 posts a week and $11 for 72. It never reads more than 100 posts at once, about $15 a month at most. X can change its prices.",
+                  systemImage: "dollarsign.circle")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Set a spending limit in X's console first. This connection is new and was tested with sample answers, not with a paid X account.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Link("Open X's console", destination: URL(string: "https://console.x.com")!)
+                Link("Today's prices", destination: URL(string: "https://docs.x.com/x-api/getting-started/pricing")!)
+            }
+        }
+        .font(.callout)
+    }
+}
 
 /// A small ⓘ that shows the longer explanation on click, so forms stay short.
 struct InfoTip: View {

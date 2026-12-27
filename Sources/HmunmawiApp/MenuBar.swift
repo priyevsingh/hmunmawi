@@ -344,7 +344,7 @@ struct MenuBarPanel: View {
 
     @ViewBuilder private var quickNumbers: some View {
         let ev = model.isDemo ? [] : model.events
-        let x = OwnerConfig.current.usesXFileFeed || !XFileFeed.shared.effectivePath.isEmpty ? MenuBarFacts.latest(ev, kind: "growth.x", field: "followers") : nil
+        let x = OwnerConfig.current.usesXFileFeed || !XFileFeed.shared.effectivePath.isEmpty || XSafariReader.shared.apiActive ? MenuBarFacts.latest(ev, kind: "growth.x", field: "followers") : nil
         let yt = MenuBarFacts.latest(ev, kind: "growth.youtube", field: "subscribers")
         let visitors = MenuBarFacts.latest(ev, kind: "analytics.daily_users", field: "users")
         let subs = model.isDemo ? nil : model.payingNow().map { Double($0.now) }

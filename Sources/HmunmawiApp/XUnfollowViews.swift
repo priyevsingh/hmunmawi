@@ -72,6 +72,7 @@ struct XUnfollowStartSheet: View {
             Text("Start X unfollows").font(.title2.bold())
             Text("Hmunmawi unfollows accounts for you through your own Safari login: one tab per account, checked first (right person, signed in as you, no \"Follows you\", not a big account). X can limit accounts that unfollow too many too fast, so it starts small and never opens X more than it has to. It switches itself off for the day on any sign of trouble.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            XRulesNote()
             Form {
                 Picker("Unfollow", selection: $criteria) {
                     Text("Only people who don't follow me back").tag(XUnfollowPlan.Criteria.nonFollowbacks)

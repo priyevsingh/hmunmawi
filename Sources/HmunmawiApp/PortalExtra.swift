@@ -126,11 +126,11 @@ extension PortalPublisher {
         // (pinned post, latest article, taking off, top replies) and the last 24 hours of posts and replies.
         if let x = model.snapshots("growth.x").first?.payload {
             var st: [St] = []
-            if let i = num(x[path: "impressions_7d"]) { st.append(St(count(i), "Impressions, 7 days")) }
+            if let i = num(x[path: "impressions_7d"]) { st.append(St(count(i), x[path: "week_is"]?.string.map { "Views, \($0)" } ?? "Impressions, 7 days")) }
             if let g = num(x[path: "engagements_7d"]) { st.append(St(count(g), "Engagements, 7 days")) }
             if let p = num(x[path: "posts_7d"]) { st.append(St(count(p), "Posts, 7 days")) }
             let today = num(x[path: "followers_1d"]).map { d in d == 0 ? " · no change today" : " · \(d > 0 ? "+" : "")\(count(d)) today" } ?? ""
-            var sec = S(id: "x", title: "X", headline: num(x[path: "followers"]).map(count), unit: "followers" + today, stats: st)
+            var sec = S(id: "x", title: "X", headline: num(x[path: "followers"]).map(count), unit: "followers" + today + (x[path: "stale"]?.string == nil ? "" : x[path: "data_from"]?.string.map { " · read \($0)" } ?? ""), stats: st)
             if let series = model.snapshots("growth.series").first?.payload {
                 let pts = TrendChart.points(series, "x_followers").suffix(28)
                 if pts.count > 2 {
