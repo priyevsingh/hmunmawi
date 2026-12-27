@@ -21,12 +21,16 @@ final class XSafariReader {
         handle = UserDefaults.standard.string(forKey: Self.handleKey) ?? ""
     }
 
+    /// X's official API gives your numbers now (the "X (official API)" connection), so the timed read doesn't open X.
+    var apiActive = false
+
     var lastRun: Date? { UserDefaults.standard.object(forKey: Self.lastKey) as? Date }
 
     /// Reads when switched on and 6 hours have passed (or `force`). Returns a short result for the screen.
     @discardableResult
     func readIfDue(force: Bool = false) async -> String? {
         guard enabled, !busy, let h = XNative.validHandle(handle) else { return nil }
+        if !force, apiActive { note = "Resting: your numbers come from X's official API."; return nil }
         if !force, let l = lastRun, Date.now.timeIntervalSince(l) < 6 * 3600 { return nil }
         // Opening X as rarely as possible keeps the account calm: when another reader (a bot or the Mac job) already
         // refreshed the X file you use within these 6 hours, this one does not open X as well. "Read now" always reads.

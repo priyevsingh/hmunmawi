@@ -45,7 +45,7 @@ public enum SourceNames {
     public static let known: [String: String] = [
         "appstoreconnect": "App Store Connect", "appstoreconnect-webhook": "App Store Connect", "applepublic": "Apple's public App Store page",
         "live": "Apple's live sale notices", "scriptfeed": "Script feed", "sentry": "Sentry", "posthog": "PostHog", "revenuecat": "RevenueCat",
-        "searchconsole": "Google Search Console", "bing": "Bing Webmaster Tools", "youtube": "YouTube", "x": "X", "xfile": "your X numbers file",
+        "searchconsole": "Google Search Console", "bing": "Bing Webmaster Tools", "youtube": "YouTube", "x": "X", "x-api": "X (official API)", "xfile": "your X numbers file",
         "cloudflare": "Cloudflare", "vercel": "Vercel", "macjobs": "Mac jobs", "mail": "your mail", "imessage": "iMessage", "ntfy": "ntfy push",
         "demo": "sample data", "hmunmawi": "Hmunmawi on this Mac", "app": "Hmunmawi on this Mac", "story": "Hmunmawi on this Mac",
         "routine": "Hmunmawi on this Mac",

@@ -334,7 +334,7 @@ enum AddOnStyle {
         case "searchconsole": "magnifyingglass"
         case "bing": "magnifyingglass.circle"
         case "youtube": "play.rectangle"
-        case "x": "bubble.left.and.text.bubble.right"
+        case "x", "x-api": "bubble.left.and.text.bubble.right"
         case "cloudflare": "globe"
         case "revenuecat": "creditcard"
         case "macjobs": "terminal"
@@ -441,7 +441,7 @@ enum ActivityText {
     /// Who did it, in plain words (internal add-on ids mean nothing to a reader).
     private static let actors: [String: String] = [
         "routine": "your routines", "hmunmawi": "Hmunmawi", "macjobs": "Mac jobs", "scriptfeed": "hub scripts",
-        "appstoreconnect": "App Store Connect", "x": "X", "vercel": "Vercel", "sentry": "Sentry", "mail": "Mail",
+        "appstoreconnect": "App Store Connect", "x": "X", "x-api": "X (official API)", "vercel": "Vercel", "sentry": "Sentry", "mail": "Mail",
         "posthog": "PostHog", "searchconsole": "Search Console", "bing": "Bing", "youtube": "YouTube",
         "cloudflare": "Cloudflare", "ntfy": "ntfy", "imessage": "iMessage",
     ]

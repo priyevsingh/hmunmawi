@@ -223,6 +223,7 @@ enum KeyFinder {
             "revenuecat": ["REVENUECAT", "RC_"],
             "youtube": ["YOUTUBE", "GOOGLE_API", "GCP"],
             "bing": ["BING"],
+            "x-api": ["X_BEARER", "TWITTER_BEARER", "X_API"],
             "searchconsole": ["GSC", "SEARCH_CONSOLE", "SERVICE_ACCOUNT"],
             "cloudflare": ["CLOUDFLARE", "CF_"],
             "ntfy": ["NTFY"],

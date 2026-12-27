@@ -13,6 +13,7 @@ let addOns = [
     ("bing-addon", "AddOns/bing"),
     ("youtube-addon", "AddOns/youtube"),
     ("x-addon", "AddOns/x"),
+    ("x-api-addon", "AddOns/x-api"),
     ("cloudflare-addon", "AddOns/cloudflare"),
     ("revenuecat-addon", "AddOns/revenuecat"),
     ("vercel-addon", "AddOns/vercel"),

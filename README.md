@@ -226,7 +226,7 @@ Hmunmawi updates itself: Hmunmawi → Check for Updates… The update window say
 | [Your own numbers](docs/SCRIPT-FEED.md) | Show numbers from your backend, a spreadsheet or any script as cards |
 | [Writing a connection](docs/ADD-ONS.md) | Build your own add-on, in any language |
 | [X, technical](docs/X-TECHNICAL.md) | How the X features work: pages read, how posts are picked, limits, agent parameters |
-| [The X file](docs/X-FILE.md) | Feed X numbers from Grok Bot or your own script (no paid X API) |
+| [The X file](docs/X-FILE.md) | Feed X numbers from Grok Bot or your own script |
 | [Contributing](CONTRIBUTING.md) · [Releasing](docs/RELEASING.md) | Fixes, new connections, and how a signed release is made (`build/mac-test-<version>.record` required before `publish-release.sh`) |
 | [Live-sales relay](docs/ASC-WEBHOOK-RELAY.md) | Only for work on the live-sales Cloudflare worker |
 
@@ -264,7 +264,7 @@ Hmunmawi updates itself: Hmunmawi → Check for Updates… The update window say
 #### Connections
 
 Built in, each switched on by you: App Store Connect, PostHog, Sentry, Vercel, Cloudflare, Google Search Console, Bing Webmaster
-Tools, YouTube, X, RevenueCat, ntfy, iMessage, your Mac's own scheduled jobs, and a *script feed*
+Tools, YouTube, X (free, or through its official paid API), RevenueCat, ntfy, iMessage, your Mac's own scheduled jobs, and a *script feed*
 that reads numbers your own scripts write. Until the first one is connected you see sample data. You can write
 your own connection in any language: see [docs/ADD-ONS.md](docs/ADD-ONS.md).
 

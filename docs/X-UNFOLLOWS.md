@@ -6,8 +6,11 @@
 
 Hmunmawi can unfollow accounts on X for you, slowly and in small numbers, through **your own signed-in Safari**. It is **off until you turn it on**, and it **asks every time you turn it on**. You choose who it unfollows, you can see everything it did, and it says **Complete** when the list is used up.
 
+> [!WARNING]
+> **X's rules forbid this.** X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) don't allow scripting its website and say it can lead to the permanent suspension of your account. Use it at your own risk.
+
 > [!IMPORTANT]
-> X decides how it treats automation, and Hmunmawi cannot promise how. That is why it starts small (10 a day by default, 40 at most), keeps 10 or more minutes between unfollows, opens X only when it has to, and stops for the day on any sign of trouble.
+> Starting small lowers the risk but doesn't remove it. That is why it starts small (10 a day by default, 40 at most), keeps 10 or more minutes between unfollows, opens X only when it has to, and stops for the day on any sign of trouble.
 
 ## Turn it on
 

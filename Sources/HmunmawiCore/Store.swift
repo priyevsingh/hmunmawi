@@ -142,6 +142,14 @@ public actor Store {
                 return IngestResult(eventID: nil, duplicate: true, jobIDs: [], dryRunRuleIDs: [])
             }
             let eventID = db.lastInsertID
+            if event.source == XSourceChoice.official, event.kind == "growth.x_pulse" {
+                // Post texts from X's API: only the newest reading is kept, so a post deleted on X goes here too.
+                try db.execute("""
+                    DELETE FROM events WHERE source = ? AND kind = ? AND id < ?
+                      AND id NOT IN (SELECT event_id FROM jobs WHERE event_id IS NOT NULL)
+                    """, [.text(event.source), .text(event.kind), .integer(eventID)])
+                if db.changes > 0 { eventsEpoch += 1 }
+            }
             if Self.internalKinds.contains(event.kind) {
                 // Bookkeeping, not news: no activity-log row, and only the latest one per routine is kept.
                 if let routine = event.payload[path: "routine"]?.string {

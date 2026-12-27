@@ -682,7 +682,7 @@ struct GrowthPage: View {
                 let followers = x[path: "followers"]?.number
                 let parts = [posts.map { "\(Int($0)) posts" }, engagements.map { "\(Int($0)) engagements" }].compactMap { $0 }
                 ChannelShot(symbol: "bubble.left.and.text.bubble.right.fill", name: "X", tint: Brand.Category.social,
-                            hero: hero, heroLabel: week ? "impressions in 7 days" : "impressions in 30 days",
+                            hero: hero, heroLabel: x[path: "week_is"]?.string.map { "views on \($0)" } ?? (week ? "impressions in 7 days" : "impressions in 30 days"),
                             sentence: (parts.isEmpty ? "" : parts.joined(separator: " and ") + (week ? " in 7 days" : " in 30 days"))
                                 + (followers.map { (parts.isEmpty ? "" : "; ") + "\(Int($0)) followers" } ?? "") + "."
                                 + (x[path: "stale"]?.string.map { " \($0)" } ?? ""),

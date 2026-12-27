@@ -9,6 +9,11 @@
 
 ## 1️⃣ Pick your path
 
+> [!WARNING]
+> **X's rules forbid this kind of reading.** Reading numbers, reply ideas, the unfollow list and automatic unfollows open x.com in your own Safari. X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) don't allow scripting its website and say it can lead to the permanent suspension of your account. All four are off until you switch them on; use them at your own risk.
+>
+> **The allowed way to get your numbers** is X's official API: **Settings → Connections → X (official API)**, with your own Bearer Token from [console.x.com](https://console.x.com). X charges for it: at its prices of 27 December 2026 about $2 a month for 10 posts a week, $11 for 72, and about $15 at most, because Hmunmawi reads once a day and never more than 100 posts. Set a spending limit in X's console. While it is on, the timed Safari read of your numbers rests.
+
 > [!TIP]
 > **Do you use Grok Bot?** It reads and searches X for free, so it can do the X reading for you. No Grok Bot? Hmunmawi
 > reads X itself, through the Safari window you're already signed in to. You can also use both.

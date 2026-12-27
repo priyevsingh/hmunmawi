@@ -19,6 +19,7 @@ The full list of what Hmunmawi does is in [CAPABILITIES.md](CAPABILITIES.md). Hm
 | Google Search Console, Bing Webmaster Tools | Search clicks, impressions, top searches and pages (Search Console: 50 pages with their average position) |
 | YouTube | Subscribers, views and newest videos. A Google sign-in file from an OAuth app still in "Testing" stops working after 7 days (Google expires its refresh token); the Key watch routine tells you when that happens |
 | X | Followers, views and engagement from your X file (checked every 30 minutes; Hmunmawi's own Safari read refreshes it at most every 6 hours); no key needed |
+| X (official API) | Followers, and views and engagement of your last 7 days' posts, with your own Bearer Token; one paid read a day at most, X charges you for it |
 | Script feed | Anything your own scripts print: numbers, plans and to-dos for Shorts, Reels, carousels, Reddit, Discord, X posts and articles ([how](SCRIPT-FEED.md#post-ideas-and-to-dos)) |
 | Mac jobs | Your scheduled Mac jobs: runs, failures, Run now and Pause |
 | iMessage, ntfy | Alerts to your phone |

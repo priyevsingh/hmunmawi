@@ -1,0 +1,18 @@
+{
+  "id": "x-api",
+  "name": "X (official API)",
+  "version": "0.1.0",
+  "protocol": 1,
+  "executable": "x-api-addon",
+  "emits": ["growth.x", "growth.x_pulse"],
+  "summary": "New. Reads your followers and the views, likes and replies of your posts from the last 7 days through X's official API, once a day, with your own key. X charges your X developer account for each read. Nothing is posted.",
+  "poll": { "everySeconds": 10800 },
+  "permissions": {
+    "hosts": ["api.x.com"],
+    "secrets": ["bearerToken"]
+  },
+  "settings": [
+    { "key": "username", "label": "Your X handle (without the @)", "type": "text", "required": true },
+    { "key": "bearerToken", "label": "Bearer Token (console.x.com → your app → Keys and tokens)", "type": "secret", "required": true }
+  ]
+}

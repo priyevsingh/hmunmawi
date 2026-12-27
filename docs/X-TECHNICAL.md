@@ -5,8 +5,8 @@ How every X feature works, what it reads, what it decides and where its limits a
 
 **Ground rules, everywhere:** Hmunmawi never posts, replies, likes or follows. It unfollows only if you add the opt-in
 **X unfollows (automatic)** routine yourself, and then only by clicking the profile's own button in your signed-in
-Safari ([below](#automatic-unfollows-doesx-unfollows)). It never calls X's paid API and never calls X's private API
-from your session. It reads files Grok Bot saves, or pages X already loaded in your own signed-in Safari, and hands
+Safari ([below](#automatic-unfollows-doesx-unfollows)). It calls X's paid API only if you set up the
+**X (official API)** connection ([below](#the-official-api-connection)), and never X's private API from your session. It reads files Grok Bot saves, or pages X already loaded in your own signed-in Safari, and hands
 you checked suggestions.
 
 ## Data flow
@@ -49,7 +49,27 @@ flowchart TB
 
 The Safari route writes **the same file shapes** Grok Bot does, so both routes go through one set of checks.
 
+## The official API connection
+
+`AddOns/x-api` (thin) and `Sources/HmunmawiPluginKit/XOfficial.swift` (addresses, checks and sums, unit tested). Off until
+you enter your handle and a Bearer Token; the token stays in the Keychain and goes only to `api.x.com`. Read only.
+
+- **One paid read per UTC day.** It is checked every 3 hours, but once the day's reading is saved (`AddOnState/x-api`) later
+  checks, restarts and wakes send the saved reading and don't contact X. A failed post read doesn't ask for the profile again that day.
+- **Two requests:** your profile (follower count) and your posts of the last 7 days, reposts left out, at most 100. With more
+  posts than that, the card says "your newest 100 posts" and the last-24-hours numbers stay empty if the page doesn't cover the day.
+- **Never a made-up number.** A post without its view count makes the total empty instead of too low; an answer that can't be
+  read fails the check. The 7-day figure is the views of the week's posts, not every view your account got.
+- **One source at a time** (`XSourceChoice`): after its first reading, numbers from the X file and your scripts are left out and the
+  X file connection and the timed Safari read rest. Switch it off and they come back.
+- **Old numbers say so:** after 36 hours without a reading the last one stays, marked with its date; the connection says why.
+- Only the newest reading's post texts are kept.
+- New in 1.9.25: tested with sample answers built from X's documentation, not with a paid X account.
+
 ## The Safari reader
+
+> [!WARNING]
+> **X's rules forbid this kind of reading.** Reading numbers, reply ideas, the unfollow list and automatic unfollows open x.com in your own Safari. X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) don't allow scripting its website and say it can lead to the permanent suspension of your account. All four are off until you switch them on; use them at your own risk.
 
 `Sources/HmunmawiApp/XSafariReader.swift` (tabs) and `Sources/HmunmawiCore/XNative.swift`,
 `XSafariFinds.swift` (pure parsing and choices, unit tested).

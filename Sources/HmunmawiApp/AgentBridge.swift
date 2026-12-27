@@ -245,7 +245,7 @@ enum AgentSetting: String, CaseIterable {
         case .page: "today, apps, log or automations"
         case .settingsTab: SettingsPane.allCases.dropLast().map(\.rawValue).joined(separator: ", ") + " or " + (SettingsPane.allCases.last?.rawValue ?? "about")
         case .xFile: "path to the X JSON file"
-        case .xSafariRead: "true or false (read your own X page through your Safari login every 6 hours)"
+        case .xSafariRead: "true or false (read your own X page through your Safari login every 6 hours; X's rules forbid this and X may suspend the account, so tell the owner first)"
         case .xHandle: "your X handle, e.g. yourname"
         case .xGlanceFile: "path to the X glance file Grok Bot writes (pinned post, latest article, taking off, top replies; docs/X-FILE.md)"
         case .xPlanSource: "bot, receipt or typed"
@@ -739,6 +739,7 @@ final class AgentBridge {
             }
             guard let value = key.validate(args["value"] ?? "") else { return ["ok": false, "error": "Bad value for \(key.rawValue): expected \(key.help)."] }
             apply(key, value)
+            if key == .xSafariRead, value == "true" { return ["ok": true, "result": "\(key.rawValue) = \(value)", "warning": XSafariNotice.warning] }
             return ["ok": true, "result": "\(key.rawValue) = \(value)"]
         case "set-key":
             guard let row = model.addOns.first(where: { $0.id == args["connection"] }),

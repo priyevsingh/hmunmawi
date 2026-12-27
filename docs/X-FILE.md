@@ -1,7 +1,11 @@
 # The X file
 
-Hmunmawi never calls X's paid API. **The easiest way:** let Hmunmawi read your own X page through your Safari login
-(Settings → General → X numbers → *Read via your Safari login*); it writes this file for you. Full X setup: [X-SETUP.md](X-SETUP.md).
+The X file is the free way to feed X numbers; X's paid API is a separate, optional connection (**X (official API)**, see
+[X-SETUP.md](X-SETUP.md)). While that one is on, its numbers are shown and this file rests.
+
+**Without a script of your own:** let Hmunmawi read your own X page through your Safari login
+(Settings → General → X numbers → *Read via your Safari login*); it writes this file for you. X's rules forbid
+reading its website this way and X may suspend your account for it, so that is at your own risk. Full X setup: [X-SETUP.md](X-SETUP.md).
 
 Otherwise: Its X row reads a small JSON file that Grok Bot, or **your own** script or scheduled job,
 writes on your Mac (for example a read of your own signed-in X profile). No file set = X stays off; nothing breaks.
