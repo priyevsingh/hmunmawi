@@ -71,7 +71,8 @@ import Testing
         #expect(XOfficial.handle("a/../b") == nil)
         #expect(XOfficial.handle("") == nil)
         let url = XOfficial.postsURL("42", now: now)
-        #expect(XOfficial.users == "https://api.x.com/2/users" && url.hasPrefix("\(XOfficial.users)/42/tweets?max_results=100&exclude=retweets&start_time=2026-12-20T06:00:00Z"))
+        #expect(XOfficial.address() == "https://api.x.com/2/users" && XOfficial.profileURL("abc") == XOfficial.address() + "/by/username/abc?user.fields=public_metrics"
+            && url.hasPrefix("\(XOfficial.address())/42/tweets?max_results=100&exclude=retweets&start_time=2026-12-20T06:00:00Z"))
         var s = XOfficial.State(); s.use(handle: "One"); s.profile = .init(day: "d", id: "1", followers: 1)
         s.use(handle: "one"); #expect(s.profile != nil)
         s.use(handle: "two"); #expect(s.profile == nil)

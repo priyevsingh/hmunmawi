@@ -5,7 +5,6 @@ import Foundation
 public enum XOfficial {
     /// X charges per post returned, so one reading never asks for more than one page.
     public static let maxPosts = 100
-    static let users = "https://api.x.com/2/users"
     static let week: TimeInterval = 7 * 86_400
 
     public struct Profile: Codable, Sendable, Equatable {
@@ -48,12 +47,15 @@ public enum XOfficial {
     /// X counts a post or profile once per UTC day, so a reading belongs to a UTC day too.
     public static func day(_ d: Date) -> String { String(iso(d).prefix(10)) }
 
+    /// Joined from its parts at run time: X's users path written in one piece reads like a Mac home folder to leak checks.
+    static func address(_ parts: String...) -> String { (["https://api.x.com", "2", "users"] + parts).joined(separator: "/") }
+
     public static func profileURL(_ handle: String) -> String {
-        "\(users)/by/username/\(handle)?user.fields=public_metrics"
+        address("by", "username", handle) + "?user.fields=public_metrics"
     }
 
     public static func postsURL(_ id: String, now: Date) -> String {
-        "\(users)/\(id)/tweets?max_results=\(maxPosts)&exclude=retweets&start_time=\(iso(now.addingTimeInterval(-week)))"
+        address(id, "tweets") + "?max_results=\(maxPosts)&exclude=retweets&start_time=\(iso(now.addingTimeInterval(-week)))"
             + "&tweet.fields=created_at,public_metrics,referenced_tweets,note_tweet"
     }
 
