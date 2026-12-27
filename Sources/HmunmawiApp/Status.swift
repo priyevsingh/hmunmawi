@@ -9,7 +9,10 @@ struct SystemStatus {
         let name: String
         let healthy: Bool
         let lastSeen: Date?
+        /// Set up and answering, but holding alerts back for now ("daily limit used up, 2 alerts wait until 07:40").
+        var waiting: String? = nil
         var id: String { name }
+        var color: Color { !healthy ? Brand.bad : waiting != nil ? Brand.caution : Brand.good }
     }
 
     struct Heal: Identifiable {
@@ -89,7 +92,7 @@ struct SystemStatus {
     static func make(audit: [AuditEntry], addOns: [AddOnRow], backups: URL, covered: Set<String> = [],
                      launchedAt: Millis = SystemStatus.launchedAt,
                      disconnected marked: Set<String> = DisconnectedConnections.all(),
-                     lastBackup: Date?? = nil) -> SystemStatus {
+                     lastBackup: Date?? = nil, waits: [String: AlertWait] = [:]) -> SystemStatus {
         let now = Date.now
         let hourAgo = Millis((now.timeIntervalSince1970 - 3600) * 1000)
         let dayAgo = Millis((now.timeIntervalSince1970 - 86_400) * 1000)
@@ -108,10 +111,14 @@ struct SystemStatus {
             // this launch trusts the new files, so it isn't a broken connection (it kept the dot red up to 10 minutes).
             let mine = audit.filter { $0.actor == row.id && !(Self.staleUpdateFailure($0, launchedAt: launchedAt)) }
             let recentFailure = mine.first { failing.contains($0.action) && $0.at > hourAgo }
-            let lastGood = mine.first { !failing.contains($0.action) }
-            let healthy = covered.contains(row.id) || row.missing.isEmpty && (recentFailure == nil || (lastGood?.at ?? 0) > (recentFailure?.at ?? 0))
+            // An alert that didn't arrive is only put right by one that does, not by a check that sends nothing.
+            let needsDelivery = recentFailure?.action == "plugin.delivery_failed"
+            let lastGood = mine.first { needsDelivery ? $0.action == "plugin.delivered" : !failing.contains($0.action) }
+            // Alerts waiting for the service to accept them again: amber with the reason, not "isn't working".
+            let waiting = row.missing.isEmpty ? waits[row.id]?.short() : nil
+            let healthy = covered.contains(row.id) || waiting != nil || row.missing.isEmpty && (recentFailure == nil || (lastGood?.at ?? 0) > (recentFailure?.at ?? 0))
             return Connection(name: row.manifest.name, healthy: healthy,
-                              lastSeen: mine.first.map { Date(timeIntervalSince1970: Double($0.at) / 1000) })
+                              lastSeen: mine.first.map { Date(timeIntervalSince1970: Double($0.at) / 1000) }, waiting: waiting)
         }
         status.lastCheck = status.connections.compactMap(\.lastSeen).max()
         // Repeats of the same fix become one line: "Checked disk space on this Mac ×8 · Space is fine now".
@@ -134,7 +141,8 @@ struct SystemStatus {
         // A fix that finished (backup saved, disk freed, caught up) leaves the app Healthy.
         let stillFixing: Set<String> = ["plugin.unresponsive", "plugin.poll_retry", "plugin.start_failed", "job.retry", "heal.fresh_start"]
         let recentHeal = audit.contains { $0.at > hourAgo && stillFixing.contains($0.action) }
-        status.level = status.connections.contains { !$0.healthy } ? .bad : recentHeal ? .caution : .good
+        status.level = status.connections.contains { !$0.healthy } ? .bad
+            : recentHeal || status.connections.contains { $0.waiting != nil } ? .caution : .good
         return status
     }
 }
@@ -234,7 +242,7 @@ private struct StatusDetail: View {
                 Text("Connections").font(.callout).foregroundStyle(.secondary)
                 ForEach(status.connections) { c in
                     HStack {
-                        Circle().fill(c.healthy ? Brand.good : Brand.bad).frame(width: 8, height: 8)
+                        Circle().fill(c.color).frame(width: 8, height: 8)
                         Text(c.name)
                         Spacer()
                         if let seen = c.lastSeen {

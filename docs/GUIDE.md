@@ -803,6 +803,10 @@ says so), **ntfy** (push notifications to any phone, Android included, through t
 **Hmunmawi calendar** that reaches your iPhone and Watch. Telegram, WhatsApp or Slack aren't built in; a connection
 that can `notify` can add any of them ([Writing a connection](ADD-ONS.md)).
 
+ntfy.sh allows 250 free messages a day per internet address, shared by everyone behind that address. When they are used
+up, Hmunmawi keeps your ntfy alerts and sends them right after the limit resets; **Settings → Connections** turns the
+ntfy row amber and says how many wait and until when.
+
 </details>
 
 <br>

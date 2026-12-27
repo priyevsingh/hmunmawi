@@ -489,7 +489,8 @@ private struct ConnectionsForm: View {
             actor: row.id,
             approved: row.approved,
             missing: !row.missing.isEmpty,
-            paused: paused
+            paused: paused,
+            waiting: model.alertWaits[row.id]
         )
         return (paused, display)
     }
@@ -900,7 +901,8 @@ struct AddOnSection: View {
     }
 
     private var rowDisplay: ConnectionAudit.RowDisplay {
-        return ConnectionAudit.display(audit: model.audit, actor: row.id, approved: row.approved, missing: !row.missing.isEmpty, paused: isPaused)
+        return ConnectionAudit.display(audit: model.audit, actor: row.id, approved: row.approved, missing: !row.missing.isEmpty, paused: isPaused,
+                                       waiting: model.alertWaits[row.id])
     }
 
     private func statusColor(_ tone: ConnectionAudit.RowDisplay.Tone) -> Color {
@@ -1081,7 +1083,7 @@ struct AddOnSection: View {
                     if row.approved, rowDisplay.tone != .good, let problem = rowDisplay.detail {
                         Label(problem, systemImage: isPaused ? "pause.circle" : "exclamationmark.triangle.fill")
                             .font(.callout)
-                            .foregroundStyle(isPaused ? Color.secondary : Brand.bad)
+                            .foregroundStyle(isPaused ? Color.secondary : statusColor(rowDisplay.tone))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let summary = row.manifest.summary { Text(summary).font(.footnote).foregroundStyle(.secondary) }

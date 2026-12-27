@@ -150,6 +150,8 @@ final class AppModel {
     var requestedApp: String? = nil
 
     var audit: [AuditEntry] = []
+    /// Alerts a service refuses for now (ntfy's daily limit), by connection.
+    private(set) var alertWaits: [String: AlertWait] = [:]
     var waiting: [WaitingAction] = []
     /// Project-scoped subset of `waiting`, recomputed only when `waiting` or the picked project changes.
     /// Safety/dedup callers keep reading global `waiting`; project-facing views read `visibleWaiting`.
@@ -890,17 +892,20 @@ final class AppModel {
                                                 token: { try secrets.secret(plugin: "sentry", name: "authToken") })
             }
             Doing.step("reading the log")
-            AgentBridge.shared.publishState()
             let newAudit = try await store.recentAudit(limit: 100)
             if newAudit.first?.id != audit.first?.id || newAudit.count != audit.count || newAudit.last?.id != audit.last?.id { audit = newAudit }
             if let liveStore {
                 let backupsDir = backupsDirectory
                 let fetchedBackup = await Task.detached(priority: .utility) { SystemStatus.latestBackup(in: backupsDir) }.value
+                let waits = try await liveStore.alertWaits()
+                if waits != alertWaits { alertWaits = waits }
                 let s = SystemStatus.make(audit: try await liveStore.recentAudit(limit: 400),
-                                          addOns: addOns, backups: backupsDirectory, lastBackup: .some(fetchedBackup))
+                                          addOns: addOns, backups: backupsDirectory, lastBackup: .some(fetchedBackup), waits: waits)
                 if String(describing: s) != String(describing: status) { status = s }
             }
             updateTruth()
+            // After the status above, so state.json never says one refresh less than the window.
+            AgentBridge.shared.publishState()
             MacNotifier.shared.consider(events: events, model: self)
             if !isDemo, !TestProfile.runningUnitTests {
                 Task { await PayoutBook.shared.autoFillIfDue() }

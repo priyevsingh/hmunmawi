@@ -26,7 +26,7 @@ private func makePluginFolder(hosts: [String] = ["api.example.com"], secrets: [S
         "id": .string("test"), "name": .string("Test"), "version": .string("1.0.0"), "protocol": .number(1),
         "executable": .string(executable),
         "emits": .array(emits.map(JSONValue.string)),
-        "actions": .array((["echo", "fetch", "crash", "hang", "fail", "acks"] + (ack ? ["ack"] : [])).map(JSONValue.string)),
+        "actions": .array((["echo", "fetch", "crash", "hang", "fail", "acks", "notify"] + (ack ? ["ack"] : [])).map(JSONValue.string)),
         "poll": .object(["everySeconds": .number(60)]),
         "permissions": .object(["hosts": .array(hosts.map(JSONValue.string)),
                                 "secrets": .array(secrets.map(JSONValue.string))]),
@@ -41,8 +41,8 @@ private struct Rig {
     let host: PluginHost
     let transport: FakeTransport
 
-    init(approve: Bool = true, folder: URL? = nil) async throws {
-        store = try Store(path: ":memory:")
+    init(approve: Bool = true, folder: URL? = nil, now: @escaping @Sendable () -> Millis = Store.systemNow) async throws {
+        store = try Store(path: ":memory:", now: now)
         transport = FakeTransport()
         let gate = NetworkGate(secrets: MemorySecretStore(["test/token": "s3cret"]), transport: transport)
         host = PluginHost(store: store, gate: gate)
@@ -326,6 +326,75 @@ private struct Rig {
         let events = try await rig.store.events(since: 0)
         #expect(events.count == 1)
         #expect(events.first?.source == "test")
+        await rig.host.stopAll()
+    }
+
+    /// The whole way for a used-up ntfy day: nothing is lost, nothing is tried in vain, and all of it arrives after the reset.
+    @Test func alertsWaitForTheDailyLimitToResetAndThenAllArrive() async throws {
+        let clock = TestClock()
+        let rig = try await Rig(now: { clock.now })
+        let engine = Engine(store: rig.store, host: rig.host, rules: [])
+        let reset = clock.now + 3_600_000
+        await rig.host.setSettings(.object(["refuse": .string("limit"), "resetAt": .number(Double(reset) / 1000)]), for: "test")
+        var ids: [Int64] = []
+        for i in 0..<3 {
+            ids.append(try await rig.store.enqueue(kind: "notify", resource: "test", maxAttempts: 1,
+                                                   payload: .object(["params": .object(["message": .string("alert \(i)")])])))
+        }
+        #expect(await engine.runNextJob())                  // one message with all three, refused
+        for id in ids {
+            let job = try #require(try await rig.store.job(id))
+            #expect(job.state == .queued && job.attempts == 0 && job.runAfter == reset + 30_000)
+        }
+        let wait = try #require(try await rig.store.alertWaits()["test"])
+        #expect(wait.count == 3 && wait.limit && wait.until == Date(timeIntervalSince1970: Double(reset + 30_000) / 1000))
+        // Waiting is not a failure, and nothing is tried before the reset.
+        #expect(try await rig.store.latestAudit(actor: "test", action: "plugin.delivery_failed") == nil)
+        clock.advance(seconds: 3_500)
+        #expect(await engine.runNextJob() == false)
+        // After the reset they go out together.
+        await rig.host.stopAll()
+        await rig.host.setSettings(.object([:]), for: "test")
+        clock.advance(seconds: 200)
+        #expect(await engine.runNextJob())
+        for id in ids { #expect(try await rig.store.job(id)?.state == .done) }
+        #expect(try await rig.store.alertWaits().isEmpty)
+        #expect(try await rig.store.alertsSentLastHour(resource: "test") == 1)
+        await rig.host.stopAll()
+    }
+
+    @Test func aBusyServerKeepsEveryAlertOfTheMessageAndARealFailureDoesNot() async throws {
+        let clock = TestClock()
+        let rig = try await Rig(now: { clock.now })
+        let engine = Engine(store: rig.store, host: rig.host, rules: [])
+        await rig.host.setSettings(.object(["refuse": .string("busy")]), for: "test")
+        let a = try await rig.store.enqueue(kind: "notify", resource: "test", maxAttempts: 1)
+        let b = try await rig.store.enqueue(kind: "notify", resource: "test", maxAttempts: 1)
+        #expect(await engine.runNextJob())
+        #expect(try await rig.store.job(a)?.state == .queued)
+        #expect(try await rig.store.job(b)?.state == .queued)      // was dropped at once before
+        let busy = try #require(try await rig.store.alertWaits()["test"])
+        #expect(busy.count == 2 && !busy.limit)
+        // Any other refusal may still have arrived, so it is never sent twice.
+        await rig.host.stopAll()
+        await rig.host.setSettings(.object(["refuse": .string("broken")]), for: "test")
+        clock.advance(seconds: 301)
+        #expect(await engine.runNextJob())
+        #expect(try await rig.store.job(a)?.state == .failed)
+        #expect(try await rig.store.job(b)?.state == .failed)
+        #expect(try await rig.store.alertWaits().isEmpty)
+        await rig.host.stopAll()
+    }
+
+    @Test func aResetTimeThatMakesNoSenseIsNotBelieved() async throws {
+        let clock = TestClock()
+        let rig = try await Rig(now: { clock.now })
+        let engine = Engine(store: rig.store, host: rig.host, rules: [])
+        await rig.host.setSettings(.object(["refuse": .string("limit"), "resetAt": .number(1e300)]), for: "test")
+        let id = try await rig.store.enqueue(kind: "notify", resource: "test", maxAttempts: 1)
+        #expect(await engine.runNextJob())
+        #expect(try await rig.store.job(id)?.state == .failed)
+        #expect(try await rig.store.latestAudit(actor: "test", action: "plugin.delivery_failed") != nil)
         await rig.host.stopAll()
     }
 

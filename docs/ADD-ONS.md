@@ -127,7 +127,7 @@ Everything under `permissions`, and the `emits` list, is shown to the user befor
 
 ## The conversation
 
-Each message is one line of JSON. A request has an `id` and a `method`, and is answered by a message with the same `id` and either a `result` or an `error` (`{"code": "...", "message": "..."}`).
+Each message is one line of JSON. A request has an `id` and a `method`, and is answered by a message with the same `id` and either a `result` or an `error` (`{"code": "...", "message": "..."}`, and optionally `"retryAt"`, seconds since 1970).
 
 **From the app to your add-on:**
 

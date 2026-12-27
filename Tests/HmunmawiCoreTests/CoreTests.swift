@@ -366,6 +366,34 @@ private func refundRule(approval: Approval = .auto, dryRun: Bool = false, cooldo
         #expect(try await store.claimNext(owner: "t") == nil)  // the normal one waits for the quiet hours to end
     }
 
+    @Test func aHeldAlertRespectsQuietHoursAndIsNotHeldForEver() async throws {
+        let clock = TestClock()
+        let store = try Store(path: ":memory:", now: { clock.now })
+        let normal = try await store.enqueue(kind: "notify", resource: "ntfy", priority: 2, maxAttempts: 1)
+        let urgent = try await store.enqueue(kind: "notify", resource: "ntfy", priority: 1, maxAttempts: 1)
+        _ = try await store.claimNext(owner: "t"); _ = try await store.claimBatch(with: try #require(try await store.job(urgent)), owner: "t")
+        // Quiet around the clock (00-23 h) so the test doesn't depend on when it runs.
+        await store.setQuietHours(QuietHours(enabled: true, startHour: 0, endHour: 23))
+        let reset = clock.now + 60_000
+        let quietEnd = QuietHours(enabled: true, startHour: 0, endHour: 23)
+            .end(after: Date(timeIntervalSince1970: Double(reset + 30_000) / 1000)).map { Millis($0.timeIntervalSince1970 * 1000) }
+        #expect(try await store.holdAlert(normal, until: reset, error: "ntfy_limit: x"))
+        #expect(try await store.holdAlert(urgent, until: reset, error: "ntfy_limit: x"))
+        #expect(try await store.job(normal)?.runAfter == quietEnd ?? reset + 30_000)
+        #expect(try await store.job(urgent)?.runAfter == reset + 30_000)
+        // A reset already past while it still refuses: a few minutes, not a tight loop.
+        let late = try await store.enqueue(kind: "notify", resource: "late", priority: 0, maxAttempts: 1)
+        _ = try await store.claimNext(owner: "t")
+        #expect(try await store.holdAlert(late, until: clock.now - 1, error: "ntfy_limit: x"))
+        #expect(try await store.job(late)?.runAfter == clock.now + 300_000)
+        // Not running any more: a second hold does nothing. More than 36 hours old: old news, not held again.
+        #expect(try await store.holdAlert(urgent, until: reset, error: "ntfy_limit: x") == false)
+        clock.advance(seconds: 37 * 3_600)
+        while let next = try await store.claimNext(owner: "t") { if next.id == urgent { break }; try await store.complete(next.id) }
+        #expect(try await store.job(urgent)?.state == .running)
+        #expect(try await store.holdAlert(urgent, until: clock.now + 1_000, error: "ntfy_limit: x") == false)
+    }
+
     @Test func burstGoesOutTogetherAndChannelHasAHourlyCap() async throws {
         let clock = TestClock()
         let store = try Store(path: ":memory:", now: { clock.now })

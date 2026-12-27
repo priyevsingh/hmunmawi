@@ -8,6 +8,10 @@ public actor Store {
     static let retryBaseMillis: Millis = 30_000
     static let retryCapMillis: Millis = 3_600_000
     static let busyRetryMillis: Millis = 300_000
+    /// A daily limit resets within a day: a later time is not believed.
+    static let holdMaxMillis: Millis = 25 * 3_600_000
+    /// An alert is not held for ever: after this it is old news and fails.
+    static let holdMaxAgeMillis: Millis = 36 * 3_600_000
     /// Events older than this never send an alert (see ingest).
     static let alertMaxAgeMillis: Millis = 48 * 3_600_000
     /// Events the app records for its own logic (a routine ran fine): never in the activity log, never a rule trigger.
@@ -315,6 +319,50 @@ public actor Store {
         }
     }
 
+    /// Keeps alerts a service refused because its limit is used up, until the time it named. Nothing was sent, so the
+    /// try isn't counted and nothing can arrive twice. One that would come out in quiet hours waits until they end, as a
+    /// new alert does. False (and nothing changed) when the time makes no sense or the alert is too old.
+    public func holdAlert(_ jobID: Int64, until: Millis, error: String) throws -> Bool {
+        try db.transaction {
+            let t = now()
+            guard let job = try job(jobID), job.state == .running, job.kind == "notify", until <= t + Self.holdMaxMillis,
+                  let created = try db.query("SELECT created_at FROM jobs WHERE id = ?", [.integer(jobID)]).first?.int("created_at"),
+                  t - created < Self.holdMaxAgeMillis else { return false }
+            // Half a minute of room: the service's clock and this Mac's can differ a little. A time already past while
+            // the service still refuses: ask again in a few minutes, not every half minute.
+            var next = until > t ? until + 30_000 : t + Self.busyRetryMillis
+            let kind = try job.eventID.flatMap { try event($0) }?.kind
+            if job.priority > 1, !(kind.map { ReleaseStage.bypassesQuietHours(kind: $0) } ?? false),
+               let end = quietHours.end(after: Date(timeIntervalSince1970: Double(next) / 1000)) {
+                next = Millis(end.timeIntervalSince1970 * 1000)
+            }
+            try db.execute("""
+                UPDATE jobs SET state = 'queued', owner = NULL, attempts = MAX(0, attempts - 1), run_after = ?,
+                                last_error = ?, updated_at = ?
+                WHERE id = ? AND state = 'running'
+                """, [.integer(next), .text(error), .integer(t), .integer(jobID)])
+            try audit(actor: job.owner ?? "queue", action: "job.held", subject: "job:\(jobID)",
+                      detail: .object(["error": .string(error), "until": .number(Double(next))]))
+            return true
+        }
+    }
+
+    /// Channels whose alerts are waiting for a refusing service, by channel.
+    public func alertWaits() throws -> [String: AlertWait] {
+        var out: [String: AlertWait] = [:]
+        for (code, limit) in [(AlertWait.busyCode, false), (AlertWait.limitCode, true)] {
+            for row in try db.query("""
+                SELECT resource, COUNT(*) AS n, MIN(run_after) AS next FROM jobs
+                WHERE kind = 'notify' AND state IN ('queued', 'running') AND last_error LIKE ? GROUP BY resource
+                """, [.text(code + ":%")]) {
+                guard let resource = row.string("resource"), let n = row.int("n"), let next = row.int("next") else { continue }
+                out[resource] = AlertWait(resource: resource, count: Int(n) + (out[resource]?.count ?? 0),
+                                          until: Date(timeIntervalSince1970: Double(next) / 1000), limit: limit)
+            }
+        }
+        return out
+    }
+
     /// Marks a job that went out inside another job's message (batch_of = that job).
     public func completeInBatch(_ jobID: Int64, leader: Int64) throws {
         try db.transaction {
@@ -338,7 +386,7 @@ public actor Store {
             let t = now()
             // ntfy.sh answering 429 means nothing was sent, so waiting and sending again can't text twice: such an
             // alert gets up to 6 tries 5 minutes apart even though alerts are otherwise tried once.
-            let busy = error.hasPrefix("ntfy_busy")
+            let busy = error.hasPrefix(AlertWait.busyCode)
             if current.attempts < current.maxAttempts || (busy && current.attempts < 6) {
                 let delay = busy ? Self.busyRetryMillis
                     : min(Self.retryBaseMillis << Millis(current.attempts - 1), Self.retryCapMillis)

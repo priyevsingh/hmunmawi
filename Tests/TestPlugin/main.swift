@@ -30,6 +30,14 @@ struct TestPlugin: HmunmawiPlugin {
             return .null
         case "fail":
             throw WireError("asked_to_fail", "This action always fails")
+        case "notify":
+            // Behaves like the ntfy add-on: refuses as busy, for a used-up day, or as broken.
+            switch await core.settings[path: "refuse"]?.string {
+            case "limit": throw WireError("ntfy_limit", "the free daily limit is used up", retryAt: await core.settings[path: "resetAt"]?.number)
+            case "busy": throw WireError("ntfy_busy", "ntfy answered 429 after 3 tries")
+            case "broken": throw WireError("ntfy_failed", "ntfy answered 500")
+            default: return params
+            }
         case "ack":
             acks += 1; return .null
         case "acks":

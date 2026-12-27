@@ -415,6 +415,7 @@ enum ActivityText {
         "job.claimed": "Job started",
         "job.done": "Job done",
         "job.retry": "Will retry",
+        "job.held": "Waiting for the limit to reset",
         "job.failed": "Job failed",
         "job.attention": "Needs a look",
         "testflight.feedback": "TestFlight feedback",

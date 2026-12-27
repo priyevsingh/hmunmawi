@@ -41,7 +41,13 @@ struct Ntfy: HmunmawiPlugin {
         let request = HTTPRequestSpec(method: "POST", url: "https://ntfy.sh/\(topic)", headers: headers, body: message)
         // ntfy.sh limits bursts with 429: wait as Retry-After asks (capped) and send again, so one 429 neither
         // loses the alert nor turns ntfy red.
-        let (response, tries) = try await PushRetry.run { try await core.http(request) }
+        // A used-up daily limit is different: more tries can't help, so the app is told when ntfy counts from zero again
+        // and keeps the alert until then.
+        let (response, tries) = try await PushRetry.run(onBusy: {
+            guard let account = try? await core.http(HTTPRequestSpec(url: "https://ntfy.sh/v1/account")), account.status == 200,
+                  let body = account.body, let reset = NtfyQuota.resetAt(account: body) else { return }
+            throw WireError("ntfy_limit", "ntfy.sh's free daily limit for your internet address is used up", retryAt: reset)
+        }) { try await core.http(request) }
         guard (200..<300).contains(response.status) else {
             throw WireError(response.status == 429 ? "ntfy_busy" : "ntfy_failed",
                             "ntfy answered \(response.status)\(tries > 1 ? " after \(tries) tries" : "")")

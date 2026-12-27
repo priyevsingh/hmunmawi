@@ -594,7 +594,7 @@ private struct HealthStory: View {
         // With sample data the Mac permissions belong to the setup checklist, not to the sample's health.
         // A connection that isn't working counts too: "everything else runs fine" must be true.
         let problems = checks.filter { $0.level != .good && !(model.isDemo && $0.id == "permissions") }.map { Problem(title: $0.title, value: $0.value) }
-            + (model.isDemo ? [] : model.status.connections.filter { !$0.healthy }.map { Problem(title: $0.name, value: "isn't working") })
+            + (model.isDemo ? [] : model.status.connections.filter { !$0.healthy || $0.waiting != nil }.map { Problem(title: $0.name, value: $0.waiting ?? "isn't working") })
         let trend = model.crashTrend
         let releases = ComingSoon.releases(model).prefix(2)
         // The big number is one day's; the check inside covers 7 days. Both say so.
