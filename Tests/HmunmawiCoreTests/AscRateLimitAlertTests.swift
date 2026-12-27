@@ -74,6 +74,24 @@ import HmunmawiProtocol
         #expect(PushRetry.delay(status: 500, headers: [:], attempt: 0) == nil)
     }
 
+    @Test func aUsedUpDayStopsTheTriesAtOnce() async throws {
+        #expect(NtfyQuota.resetAt(account: #"{"stats":{"messages":250,"messages_remaining":0,"reset_at":1770000000}}"#) == 1_770_000_000)
+        #expect(NtfyQuota.resetAt(account: #"{"stats":{"messages":3,"messages_remaining":247,"reset_at":1770000000}}"#) == nil)
+        #expect(NtfyQuota.resetAt(account: #"{"stats":{"messages_remaining":0}}"#) == nil)
+        #expect(NtfyQuota.resetAt(account: "<html>") == nil)
+        var sends = 0, waits = 0
+        await #expect(throws: WireError.self) {
+            _ = try await PushRetry.run(sleep: { _ in waits += 1 }, onBusy: { throw WireError("ntfy_limit", "used up", retryAt: 1) }) {
+                sends += 1; return HTTPResponseSpec(status: 429)
+            }
+        }
+        #expect(sends == 1 && waits == 0)
+        // The time survives the trip from the add-on to the app, and older add-ons without it still decode.
+        let e = WireError("ntfy_limit", "used up", retryAt: 1_770_000_000)
+        #expect(try JSONDecoder().decode(WireError.self, from: JSONEncoder().encode(e)) == e)
+        #expect(try JSONDecoder().decode(WireError.self, from: Data(#"{"code":"a","message":"b"}"#.utf8)).retryAt == nil)
+    }
+
     @Test func failedWebhookReportBecomesAPhoneAlert() throws {
         let ok = AscWebhookSync.Report(mode: .drift, at: .now, rows: [])
         #expect(AscWebhookAlert.event(for: ok) == nil)

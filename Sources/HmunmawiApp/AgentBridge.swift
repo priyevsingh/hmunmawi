@@ -356,7 +356,8 @@ final class AgentBridge {
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
             "health": model.status.headline,
             "connections": model.status.connections.map { c in
-                ["name": c.name, "healthy": c.healthy, "last_seen": c.lastSeen.map { iso.string(from: $0) } ?? NSNull()] as [String: Any]
+                ["name": c.name, "healthy": c.healthy, "last_seen": c.lastSeen.map { iso.string(from: $0) } ?? NSNull(),
+                 "waiting": c.waiting ?? NSNull()] as [String: Any]
             },
             "add_ons": model.addOns.map { r in
                 let missingSet = Set(r.missing)
@@ -728,6 +729,9 @@ final class AgentBridge {
             }
             if !approved { lastAgentCheck[row.id] = .now }
             if command == "check" { await model.check(row) } else { await model.test(row) }
+            if command == "send-test", let wait = model.alertWaits[row.id] {
+                return ["ok": true, "result": "The test alert wasn't sent yet. \(wait.long())"]
+            }
             return ["ok": true, "result": command == "check" ? "Checked \(row.manifest.name)." : "Sent a test alert with \(row.manifest.name)."]
         case "set":
             guard let key = AgentSetting(rawValue: args["key"] ?? "") else {

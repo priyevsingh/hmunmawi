@@ -184,12 +184,26 @@ public actor Engine {
             try await store.complete(job.id, detail: .object(["plugin": .string(plugin.manifest.id)]))
             for other in batch { try? await store.completeInBatch(other.id, leader: job.id) }
         } catch {
+            // The service's daily limit is used up: every alert in this message waits for the reset it named.
+            var failed = [job] + batch
+            if job.kind == "notify", let limit = error as? WireError, limit.code == AlertWait.limitCode, let at = limit.retryAt {
+                var kept: Set<Int64> = []
+                for one in failed where (try? await store.holdAlert(one.id, until: Millis(safe: at * 1000), error: "\(error)")) == true {
+                    kept.insert(one.id)
+                }
+                failed.removeAll { kept.contains($0.id) }
+                if failed.isEmpty { return true }
+            }
             if job.kind == "notify", let id = await host.plugin(for: job.kind, preferred: job.resource)?.manifest.id {
                 try? await store.appendAudit(actor: id, action: "plugin.delivery_failed", subject: "notify",
                                              detail: .object(["error": .string(String("\(error)".prefix(200)))]))
             }
-            try? await store.fail(job.id, error: "\(Self.explain(error, action: job.kind))")
-            for other in batch { try? await store.fail(other.id, error: "Sent together with job \(job.id), which failed: \(error)") }
+            // "Busy" means nothing was sent, so the alerts travelling with this one get their own next tries too.
+            let busy = (error as? WireError)?.code == AlertWait.busyCode
+            for one in failed {
+                try? await store.fail(one.id, error: one.id == job.id || busy
+                    ? "\(Self.explain(error, action: job.kind))" : "Sent together with job \(job.id), which failed: \(error)")
+            }
         }
         return true
     }

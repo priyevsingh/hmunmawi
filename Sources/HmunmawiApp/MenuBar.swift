@@ -225,7 +225,7 @@ struct MenuBarPanel: View {
         let rows = model.status.connections.sorted { (!$0.healthy ? 0 : 1, $0.name) < (!$1.healthy ? 0 : 1, $1.name) }
         if !rows.isEmpty {
             section("Connections") {
-                if rows.allSatisfy(\.healthy) {
+                if rows.allSatisfy({ $0.healthy && $0.waiting == nil }) {
                     HStack(spacing: 4) {
                         // No .help on these dots: a hover tooltip sits over the Latest rows directly underneath.
                         ForEach(rows) { c in Circle().fill(Brand.good).frame(width: 7, height: 7) }
@@ -233,14 +233,15 @@ struct MenuBarPanel: View {
                     }
                     .accessibilityElement(children: .ignore).accessibilityLabel(Self.connectionsSummaryLabel(names: rows.map(\.name)))
                 } else {
-                    let broken = rows.filter { !$0.healthy }
+                    let broken = rows.filter { !$0.healthy || $0.waiting != nil }
                     Text("\(rows.count - broken.count) of \(rows.count) working").font(.callout).foregroundStyle(.secondary)
                     ForEach(broken.prefix(5)) { c in
                         Button { open("settings") } label: {
                             HStack(spacing: 6) {
-                                Circle().fill(c.healthy ? Brand.good : Brand.bad).frame(width: 7, height: 7)
+                                Circle().fill(c.color).frame(width: 7, height: 7)
                                 Text(c.name).font(.callout)
                                 Spacer()
+                                if let w = c.waiting { Text(w).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
                                 if !c.healthy { Text("Fix").font(.callout).foregroundStyle(.secondary) }
                             }
                         }
@@ -257,7 +258,7 @@ struct MenuBarPanel: View {
     /// What makes the dot amber or red, named (the header only counts it). Connections and permissions have their
     /// own rows, so only the rest is listed here.
     @ViewBuilder private var needsALook: some View {
-        let shown = Set(model.status.connections.filter { !$0.healthy }.map(\.name))
+        let shown = Set(model.status.connections.filter { !$0.healthy || $0.waiting != nil }.map(\.name))
         let rest = model.truth.dot == .attention || model.truth.dot == .broken
             ? model.truth.problems.filter { p in !shown.contains { p.hasPrefix($0) } } : []
         if !rest.isEmpty {

@@ -2,6 +2,19 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.24 (build 240), 27 Dec 2026
+
+**In plain English**
+
+- **Phone alerts wait instead of getting lost.** ntfy.sh allows 250 free messages a day per internet address. When they are used up, Hmunmawi keeps your alerts and sends them right after the limit resets.
+- **You see it when alerts can't go out.** The ntfy connection turns amber and says how many alerts wait and until when, instead of showing "Connected".
+
+**Fixed**
+
+- ntfy: a used-up daily limit was tried six times in about half an hour, then the alert was dropped. The add-on now reads ntfy's own count (`/v1/account`, nothing is sent) when it is refused, and the app holds the alert until the reset time ntfy names, at most 25 hours ahead and never for an alert older than 36 hours. One that would come out in quiet hours waits until they end.
+- ntfy: when several alerts went out as one message and ntfy was busy, only the first was tried again and the others were dropped at once. All of them are kept now.
+- Connections: a passing check no longer hides an alert that didn't arrive; only a delivered one clears it. `hm status` has a new `waiting` text for each connection, and `hm send-test` says so when the test alert has to wait.
+
 ## 1.9.23 (build 239), 26 Dec 2026
 
 **In plain English**

@@ -47,4 +47,23 @@ import Testing
         let s = SystemStatus.make(audit: [], addOns: [vercel], backups: URL(filePath: "/tmp"), launchedAt: 0, disconnected: ["vercel"])
         #expect(s.connections.isEmpty)
     }
+
+    @Test func waitingAlertsAreAmberNotBrokenAndNotFine() throws {
+        let now = Millis(Date.now.timeIntervalSince1970 * 1000)
+        let ntfy = try row(id: "ntfy", missing: [])
+        let check = audit("plugin.http", subject: "ntfy.sh", actor: "ntfy", at: now - 1000)
+        let wait = AlertWait(resource: "ntfy", count: 2, until: .now.addingTimeInterval(600), limit: true)
+        func make(_ audit: [AuditEntry], _ waits: [String: AlertWait]) -> SystemStatus {
+            SystemStatus.make(audit: audit, addOns: [ntfy], backups: URL(filePath: "/tmp"), launchedAt: 0, disconnected: [], waits: waits)
+        }
+        let held = make([check], ["ntfy": wait])
+        #expect(held.level == .caution && held.connections[0].healthy)
+        #expect(held.connections[0].waiting?.hasPrefix("daily limit used up, 2 alerts wait until") == true)
+        #expect(make([check], [:]).level == .good)
+        // A failed send stays a problem although the silent check afterwards passed; an alert that arrives clears it.
+        let fail = audit("plugin.delivery_failed", subject: "notify", actor: "ntfy", at: now - 2000)
+        #expect(make([check, fail], [:]).connections[0].healthy == false)
+        let sent = audit("plugin.delivered", subject: "notify", actor: "ntfy", at: now - 500)
+        #expect(make([sent, check, fail], [:]).connections[0].healthy)
+    }
 }

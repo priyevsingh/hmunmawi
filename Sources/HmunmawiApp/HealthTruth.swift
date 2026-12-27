@@ -41,7 +41,8 @@ struct HealthTruth: Equatable, Sendable {
         return make(connected: model.status.connections.count,
                     brokenConnections: model.status.connections.filter { !$0.healthy }.map { "\($0.name) isn't working" },
                     badChecks: checks.filter { $0.level == .bad }.map { "\($0.title): \($0.value)" },
-                    cautionChecks: checks.filter { $0.level == .caution }.map { "\($0.title): \($0.value)" },
+                    cautionChecks: model.status.connections.compactMap { c in c.waiting.map { "\(c.name): \($0)" } }
+                        + checks.filter { $0.level == .caution }.map { "\($0.title): \($0.value)" },
                     recovering: model.status.level == .caution, isDemo: model.isDemo, paused: paused)
     }
 

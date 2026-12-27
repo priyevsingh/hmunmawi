@@ -5,10 +5,13 @@ public let hmunmawiProtocolVersion = 1
 public struct WireError: Error, Codable, Sendable, Equatable, CustomStringConvertible, LocalizedError {
     public var code: String
     public var message: String
+    /// When asking again makes sense (seconds since 1970), e.g. the moment a service's daily limit resets.
+    public var retryAt: Double?
 
-    public init(_ code: String, _ message: String) {
+    public init(_ code: String, _ message: String, retryAt: Double? = nil) {
         self.code = code
         self.message = message
+        self.retryAt = retryAt
     }
 
     public var description: String { "\(code): \(message)" }

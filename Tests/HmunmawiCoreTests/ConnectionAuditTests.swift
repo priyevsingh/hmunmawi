@@ -55,6 +55,34 @@ import Testing
         #expect(ConnectionAudit.display(audit: [ok, fail], actor: "ntfy", approved: true, missing: false).tone == .good)
     }
 
+    @Test func aSilentCheckNeverHidesAnAlertThatDidNotArrive() {
+        let fail = AuditEntry(id: 2, at: 200, actor: "ntfy", action: "plugin.delivery_failed", subject: "notify",
+                              detail: .object(["error": .string("ntfy_failed: ntfy answered 500")]))
+        let check = AuditEntry(id: 3, at: 300, actor: "ntfy", action: "plugin.http", subject: "ntfy.sh", detail: .null)
+        let hidden = ConnectionAudit.display(audit: [check, fail], actor: "ntfy", approved: true, missing: false)
+        #expect(hidden.tone == .bad && hidden.label == "Last alert not delivered" && hidden.detail == "ntfy answered 500")
+        let sent = AuditEntry(id: 4, at: 400, actor: "ntfy", action: "plugin.delivered", subject: "notify", detail: .null)
+        #expect(ConnectionAudit.display(audit: [sent, check, fail], actor: "ntfy", approved: true, missing: false).tone == .good)
+        // An ordinary failed check is still put right by the next good one.
+        let poll = AuditEntry(id: 2, at: 200, actor: "ntfy", action: "plugin.poll_failed", subject: nil, detail: .null)
+        #expect(ConnectionAudit.display(audit: [check, poll], actor: "ntfy", approved: true, missing: false).tone == .good)
+    }
+
+    @Test func waitingAlertsShowAmberWithTheTimeAndPauseWins() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
+        let until = cal.date(from: DateComponents(year: 2026, month: 3, day: 2, hour: 7, minute: 40))!
+        let wait = AlertWait(resource: "ntfy", count: 2, until: until, limit: true)
+        let ok = AuditEntry(id: 3, at: 300, actor: "ntfy", action: "plugin.http", subject: "ntfy.sh", detail: .null)
+        let d = ConnectionAudit.display(audit: [ok], actor: "ntfy", approved: true, missing: false, waiting: wait)
+        #expect(d.tone == .caution && d.label == "Daily limit used up" && d.detail?.contains("2 alerts wait") == true)
+        #expect(ConnectionAudit.display(audit: [ok], actor: "ntfy", approved: true, missing: false, paused: true, waiting: wait).label == "Off")
+        let time = until.formatted(date: .omitted, time: .shortened)
+        #expect(wait.short(now: until.addingTimeInterval(-600), calendar: cal) == "daily limit used up, 2 alerts wait until \(time)")
+        #expect(wait.short(now: until.addingTimeInterval(-86_400), calendar: cal).hasSuffix(" \(time)"))
+        #expect(wait.short(now: until.addingTimeInterval(-86_400), calendar: cal) != wait.short(now: until, calendar: cal))
+        #expect(AlertWait(resource: "ntfy", count: 1, until: until, limit: false).short(now: until, calendar: cal) == "busy, 1 alert waits until \(time)")
+    }
+
     @Test func pollRetryShowsCheckingAgainUntilItSucceeds() {
         let ok = AuditEntry(id: 1, at: 1000, actor: "appstoreconnect", action: "plugin.http",
                             subject: "api.appstoreconnect.apple.com", detail: .null)
