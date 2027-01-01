@@ -426,6 +426,7 @@ enum ActivityText {
         "rule.cooldown": "Held by cooldown",
         "rule.blocked": "Blocked by rule",
         "plugin.approved": "Connection approved",
+        "plugin.needs_approval": "Connection changed, needs your OK",
         "plugin.started": "Add-on started",
         "plugin.http": "Web request",
         "plugin.http_blocked": "Web request blocked",

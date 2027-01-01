@@ -80,7 +80,8 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     public func mayEmit(_ kind: String) -> Bool { emits.contains("*") || emits.contains(kind) }
 
     /// Names of the app's own Keychain areas. Never usable as an add-on id.
-    public static let reservedIDs = ["hmunmawi", "agent-pending", "agent", "live", "usage", "mail", "hook", "hooks", "trust", "keychain-probe"]
+    public static let reservedIDs = ["hmunmawi", "agent-pending", "agent", "live", "usage", "mail", "hook", "hooks", "trust", "keychain-probe",
+                                     "ai", "applehistory"]
 
     public func validate() throws {
         func fail(_ message: String) -> WireError { WireError("invalid_manifest", "\(id): \(message)") }
@@ -88,7 +89,8 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         guard id.wholeMatch(of: /[a-z0-9][a-z0-9.-]{0,63}/) != nil else { throw fail("id must be lowercase letters, digits, dots or dashes") }
         // An add-on's secrets live in the Keychain under "<id>/<name>"; these ids belong to the app's own items (trust key,
         // live-sales and mail keys ...), so no add-on may take them, however its manifest is worded.
-        if Self.reservedIDs.contains(where: { id == $0 || id.hasPrefix($0 + ".") || id.hasPrefix($0 + "-") }) {
+        // "ai" is taken only as a whole word: "ai-something" is a likely name for an add-on and can't reach "ai/<name>".
+        if Self.reservedIDs.contains(where: { id == $0 || ($0 != "ai" && (id.hasPrefix($0 + ".") || id.hasPrefix($0 + "-"))) }) {
             throw fail("this id is reserved for the app itself")
         }
         guard protocolVersion == hmunmawiProtocolVersion else { throw fail("needs protocol \(protocolVersion), this app speaks \(hmunmawiProtocolVersion)") }

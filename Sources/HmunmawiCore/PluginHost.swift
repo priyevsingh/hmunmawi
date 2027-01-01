@@ -7,6 +7,8 @@ public struct InstalledPlugin: Sendable, Equatable {
     public var directory: URL
     /// Fingerprint of the manifest and the executable; any change needs fresh approval.
     public var fingerprint: String
+    /// Ships inside the signed app (its folder is in the app bundle), not added by you. Set by `PluginHost.discover`.
+    public var bundled = false
 
     public static func load(from directory: URL) throws -> InstalledPlugin {
         let manifestData = try Data(contentsOf: directory.appending(path: "manifest.json"))
@@ -119,16 +121,17 @@ public actor PluginHost {
         self.now = now
     }
 
-    /// Loads every `*.hmplugin` folder in `roots`. Broken add-ons are skipped and listed in the result.
+    /// Loads every `*.hmplugin` folder in `roots`; those in `bundled` count as part of the app. Broken add-ons are skipped and listed in the result.
     @discardableResult
-    public func discover(in roots: [URL]) -> [(URL, Error)] {
+    public func discover(in roots: [URL], bundled: URL? = nil) -> [(URL, Error)] {
         var problems: [(URL, Error)] = []
         var claimed: [String: Int] = [:]   // id -> the root that provided it
         for (r, root) in roots.enumerated() {
             let items = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             for dir in items where dir.pathExtension == "hmplugin" {
                 do {
-                    let plugin = try InstalledPlugin.load(from: dir)
+                    var plugin = try InstalledPlugin.load(from: dir)
+                    plugin.bundled = root == bundled
                     // A later folder (your own add-ons) can't take a built-in add-on's id: it would inherit that
                     // add-on's saved keys and approval history.
                     if let first = claimed[plugin.manifest.id], first < r {
@@ -162,8 +165,22 @@ public actor PluginHost {
 
     public func isApproved(_ id: String) async throws -> Bool {
         guard let plugin = installed[id] else { return false }
-        let perms = ApprovedPermissions(plugin.manifest).stableHash()
-        return try await store.isPluginApproved(id: id, fingerprint: plugin.fingerprint, permissionsHash: perms)
+        return try await isApproved(plugin)
+    }
+
+    private func isApproved(_ plugin: InstalledPlugin) async throws -> Bool {
+        let perms = ApprovedPermissions(plugin.manifest)
+        return try await store.isPluginApproved(id: plugin.manifest.id, fingerprint: plugin.fingerprint, permissionsHash: perms.stableHash(),
+                                                bundled: plugin.bundled, earlierPermissionsHash: perms.hashWithoutKeyLimits())
+    }
+
+    /// After an app update: an add-on that ships inside the app keeps the approval this app signed for it, even when its
+    /// permissions changed with the update. One you added never does; it waits for you. Returns whether it now counts.
+    public func keepBundledApproval(_ id: String) async -> Bool {
+        guard let plugin = installed[id], plugin.bundled,
+              ((try? await store.approvalSignatures()) ?? []).contains(where: { $0.id == id && $0.ours }) else { return false }
+        try? await approve(id, by: Store.carriedOver)
+        return (try? await isApproved(id)) == true
     }
 
     public func approve(_ id: String, by person: String) async throws {
@@ -180,8 +197,7 @@ public actor PluginHost {
 
     public func process(for id: String) async throws -> PluginProcess {
         guard let plugin = installed[id] else { throw WireError("not_installed", "No add-on called \(id)") }
-        let perms = ApprovedPermissions(plugin.manifest).stableHash()
-        guard try await store.isPluginApproved(id: id, fingerprint: plugin.fingerprint, permissionsHash: perms) else {
+        guard try await isApproved(plugin) else {
             throw WireError("not_approved", "\(plugin.manifest.name) needs your approval first")
         }
         if let running = processes[id], await running.isRunning { return running }
@@ -420,7 +436,7 @@ extension Store {
                 INSERT OR REPLACE INTO plugin_approvals (plugin_id, manifest_sha, permissions_sha, approved_at, approved_by, signature)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, [.text(id), .text(fingerprint), .text(perms), .integer(t), .text(person),
-                      trustKey.map { .text(Self.sign(id: id, sha: perms, at: t, key: $0)) } ?? .null])
+                      trustKey.map { .text(Self.sign(id: id, permissions: perms, fingerprint: fingerprint, at: t, key: $0)) } ?? .null])
             try audit(actor: person, action: "plugin.approved", subject: "plugin:\(id)",
                                          detail: .object(["fingerprint": .string(fingerprint), "permissions": .string(perms)]))
         }
@@ -433,101 +449,119 @@ extension Store {
 
     /// With a signing key set (the app's, kept in the Keychain), an approval counts only when its signature matches:
     /// a row written into the database by anything other than the app (or a changed one) isn't an approval.
-    public func isPluginApproved(id: String, fingerprint: String, permissionsHash: String? = nil) throws -> Bool {
+    /// An add-on you added (`bundled` false) counts only with exactly the files you approved. One that ships inside the
+    /// app may have new files after an app update, as long as it may do the same as before.
+    public func isPluginApproved(id: String, fingerprint: String, permissionsHash: String? = nil, bundled: Bool = false,
+                                 earlierPermissionsHash: String? = nil) throws -> Bool {
         let perms = permissionsHash ?? fingerprint
         guard let row = try db.query(
-            "SELECT manifest_sha, permissions_sha, approved_at, signature FROM plugin_approvals WHERE plugin_id = ?",
+            "SELECT plugin_id, manifest_sha, permissions_sha, approved_at, signature FROM plugin_approvals WHERE plugin_id = ?",
             [.text(id)]).first else { return false }
-        guard let key = trustKey else { return !requireSignedApprovals }
-        guard let sig = row.string("signature"), let at = row.int("approved_at") else { return false }
+        let sameFiles = row.string("manifest_sha") == fingerprint
+        guard let key = trustKey else { return !requireSignedApprovals && (bundled || sameFiles) }
 
-        func bad() -> Bool {
+        func refuse(_ action: String, _ note: String) -> Bool {
             if !reportedForged.contains(id) {
                 reportedForged.insert(id)
-                try? audit(actor: "app", action: "trust.approval_not_signed", subject: "plugin:\(id)",
-                           detail: .object(["note": .string("An approval not made in Hmunmawi (or changed since): ignored; approve it again in Settings.")]))
+                try? audit(actor: "app", action: action, subject: "plugin:\(id)", detail: .object(["note": .string(note)]))
             }
             return false
         }
 
-        if let stored = row.string("permissions_sha"), !stored.isEmpty {
-            guard stored == perms, sig == Self.sign(id: id, sha: stored, at: at, key: key) else { return bad() }
-            if row.string("manifest_sha") != fingerprint {
-                try db.execute("UPDATE plugin_approvals SET manifest_sha = ? WHERE plugin_id = ?",
-                               [.text(fingerprint), .text(id)])
-            }
-            return true
+        guard let form = Self.signatureForm(row, by: key), let at = row.int("approved_at") else {
+            return refuse("trust.approval_not_signed", "An approval not made in Hmunmawi (or changed since): ignored; approve it again in Settings.")
         }
-        // Older rows signed on the full bundle fingerprint.
-        guard let storedFp = row.string("manifest_sha"), storedFp == fingerprint,
-              sig == Self.sign(id: id, sha: fingerprint, at: at, key: key) else { return bad() }
-        try db.transaction {
-            try db.execute("""
-                UPDATE plugin_approvals SET permissions_sha = ?, signature = ? WHERE plugin_id = ?
-                """, [.text(perms), .text(Self.sign(id: id, sha: perms, at: at, key: key)), .text(id)])
+        guard bundled else {
+            if form == .withFiles, sameFiles { return true }
+            return refuse("plugin.needs_approval", "This add-on changed since you allowed it, or the approval came from an older copy of the data. It stays off until you allow it again in Settings → Connections.")
+        }
+        let stored = row.string("permissions_sha") ?? ""
+        guard stored.isEmpty ? sameFiles : (stored == perms || stored == earlierPermissionsHash) else { return false }
+        if form != .withFiles || !sameFiles || stored != perms {
+            try db.execute("UPDATE plugin_approvals SET manifest_sha = ?, permissions_sha = ?, signature = ? WHERE plugin_id = ?",
+                           [.text(fingerprint), .text(perms),
+                            .text(Self.sign(id: id, permissions: perms, fingerprint: fingerprint, at: at, key: key)), .text(id)])
         }
         return true
+    }
+
+    /// Who an approval names when the app kept it for a changed add-on by itself.
+    public static let carriedOver = "you (re-approved after update)"
+
+    /// Once, on the first start that ties approvals to the exact files: approvals signed the earlier way (up to 1.9.26)
+    /// are signed again with the files they are stored with. One the app had renewed by itself is left out, because you
+    /// haven't seen that version: an add-on you added asks again, one inside the app carries on. Returns how many.
+    @discardableResult
+    public func bindApprovalsToFiles() throws -> Int {
+        guard let key = trustKey else { return 0 }
+        return try resign(.withFiles) { Self.signatureForm($0, by: key) == .earlier && $0.string("approved_by") != Self.carriedOver }
     }
 
     /// Signs the approvals that have no signature yet (once, when signing is first switched on: today's approvals
     /// are trusted as they are). Returns how many.
     @discardableResult
-    public func signUnsignedApprovals() throws -> Int {
-        guard let key = trustKey else { return 0 }
-        let rows = try db.query("SELECT plugin_id, manifest_sha, permissions_sha, approved_at FROM plugin_approvals WHERE signature IS NULL")
-        try db.transaction {
-            for r in rows {
-                guard let id = r.string("plugin_id"), let at = r.int("approved_at") else { continue }
-                let subject = r.string("permissions_sha").flatMap { $0.isEmpty ? nil : $0 } ?? r.string("manifest_sha")
-                guard let subject else { continue }
-                try db.execute("UPDATE plugin_approvals SET signature = ? WHERE plugin_id = ?",
-                               [.text(Self.sign(id: id, sha: subject, at: at, key: key)), .text(id)])
-            }
-        }
-        return rows.count
-    }
+    public func signUnsignedApprovals() throws -> Int { try resign(.withFiles) { $0.string("signature") == nil } }
 
     /// Every stored approval, and whether the key in use signed it exactly as it is stored.
     public func approvalSignatures() throws -> [(id: String, ours: Bool)] {
-        try db.query("SELECT plugin_id, manifest_sha, permissions_sha, approved_at, signature FROM plugin_approvals ORDER BY plugin_id").compactMap { r in
+        try db.query("SELECT * FROM plugin_approvals ORDER BY plugin_id").compactMap { r in
             guard let id = r.string("plugin_id") else { return nil }
-            return (id, trustKey.map { Self.signed(r, by: $0) } ?? false)
+            return (id, trustKey.map { Self.signatureForm(r, by: $0) != nil } ?? false)
         }
     }
 
-    private static func subject(_ r: Row) -> String? {
-        r.string("permissions_sha").flatMap { $0.isEmpty ? nil : $0 } ?? r.string("manifest_sha")
+    /// What a signature covers: the files and permissions, or (up to 1.9.26) only the permissions, or the files when a
+    /// row has no permissions.
+    private enum SignatureForm { case withFiles, earlier }
+
+    /// The signature a row should have in this form, nil when it lacks something.
+    private static func signature(_ r: Row, _ form: SignatureForm, key: SymmetricKey) -> String? {
+        guard let id = r.string("plugin_id"), let at = r.int("approved_at"), let files = r.string("manifest_sha") else { return nil }
+        let perms = r.string("permissions_sha") ?? ""
+        switch form {
+        case .withFiles: return sign(id: id, permissions: perms, fingerprint: files, at: at, key: key)
+        case .earlier: return sign(id: id, sha: perms.isEmpty ? files : perms, at: at, key: key)
+        }
     }
-    private static func signed(_ r: Row, by key: SymmetricKey) -> Bool {
-        guard let id = r.string("plugin_id"), let at = r.int("approved_at"), let sig = r.string("signature"), let subject = subject(r) else { return false }
-        return sig == sign(id: id, sha: subject, at: at, key: key)
+    private static func signatureForm(_ r: Row, by key: SymmetricKey) -> SignatureForm? {
+        guard let sig = r.string("signature") else { return nil }
+        return [.withFiles, .earlier].first { signature(r, $0, key: key) == sig }
     }
 
-    /// The approval key was replaced: approvals the earlier key really signed are signed again. Any other stays invalid.
+    /// The approval key was replaced: approvals the earlier key really signed are signed again, in the form they had
+    /// (see `bindApprovalsToFiles`). Any other stays invalid.
     @discardableResult
-    public func resignApprovals(from earlier: SymmetricKey) throws -> Int { try resign { Self.signed($0, by: earlier) } }
+    public func resignApprovals(from earlier: SymmetricKey) throws -> Int {
+        try resign(.withFiles) { Self.signatureForm($0, by: earlier) == .withFiles }
+            + resign(.earlier) { Self.signatureForm($0, by: earlier) == .earlier }
+    }
 
     /// You looked at these and approved them once more.
     @discardableResult
-    public func resignApprovals(ids: Set<String>) throws -> Int { try resign { $0.string("plugin_id").map(ids.contains) ?? false } }
+    public func resignApprovals(ids: Set<String>) throws -> Int { try resign(.withFiles) { $0.string("plugin_id").map(ids.contains) ?? false } }
 
-    private func resign(where counts: (Row) -> Bool) throws -> Int {
+    private func resign(_ form: SignatureForm, where counts: (Row) -> Bool) throws -> Int {
         guard let key = trustKey else { return 0 }
-        let rows = try db.query("SELECT plugin_id, manifest_sha, permissions_sha, approved_at, signature FROM plugin_approvals").filter(counts)
+        let rows = try db.query("SELECT * FROM plugin_approvals").filter(counts)
         try db.transaction {
             for r in rows {
-                guard let id = r.string("plugin_id"), let at = r.int("approved_at"), let subject = Self.subject(r) else { continue }
-                try db.execute("UPDATE plugin_approvals SET signature = ? WHERE plugin_id = ?",
-                               [.text(Self.sign(id: id, sha: subject, at: at, key: key)), .text(id)])
+                guard let id = r.string("plugin_id"), let sig = Self.signature(r, form, key: key) else { continue }
+                try db.execute("UPDATE plugin_approvals SET signature = ? WHERE plugin_id = ?", [.text(sig), .text(id)])
                 reportedForged.remove(id)
             }
         }
         return rows.count
     }
 
-    /// HMAC-SHA256 of one approval, hex.
-    public static func sign(id: String, sha: String, at: Millis, key: SymmetricKey) -> String {
-        HMAC<SHA256>.authenticationCode(for: Data("approval|\(id)|\(sha)|\(at)".utf8), using: key).map { String(format: "%02x", $0) }.joined()
+    /// HMAC-SHA256 of one approval, hex: what the add-on may do and the exact files.
+    static func sign(id: String, permissions: String, fingerprint: String, at: Millis, key: SymmetricKey) -> String {
+        hmac("approval2|\(id)|\(permissions)|\(fingerprint)|\(at)", key)
+    }
+    /// The form used up to 1.9.26, only to recognise approvals made then.
+    static func sign(id: String, sha: String, at: Millis, key: SymmetricKey) -> String { hmac("approval|\(id)|\(sha)|\(at)", key) }
+
+    private static func hmac(_ text: String, _ key: SymmetricKey) -> String {
+        HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: key).map { String(format: "%02x", $0) }.joined()
     }
 }
 

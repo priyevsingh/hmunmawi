@@ -334,6 +334,23 @@ final class ScriptedIMAP: IMAPTransport, @unchecked Sendable {
         let smaller = ApprovedPermissions(emits: ["review.new"], hosts: ["api.appstoreconnect.apple.com"], secrets: ["key"], mac: [])
         #expect(PermissionDiff.lines(old: old, new: smaller) == ["No longer: revenue.daily"])
     }
+
+    @Test func whereAKeyMayGoCounts() throws {
+        func perms(_ limits: [String: [String]]) -> ApprovedPermissions {
+            ApprovedPermissions(emits: [], hosts: ["a.example", "b.example"], secrets: ["key"], mac: [], secretHosts: limits)
+        }
+        let narrow = perms(["key": ["a.example"]]), wide = perms(["key": ["b.example", "a.example"]]), open = perms([:])
+        #expect(Set([narrow, wide, open].map { $0.stableHash() }).count == 3)
+        #expect(wide.stableHash() == perms(["key": ["a.example", "b.example"]]).stableHash())
+        #expect(PermissionDiff.lines(old: narrow, new: wide) == ["Now may also send the key “key” to: b.example"])
+        #expect(PermissionDiff.lines(old: narrow, new: open) == ["Now may also send the key “key” to: b.example"])
+        #expect(PermissionDiff.lines(old: open, new: narrow) == ["No longer sends the key “key” to: b.example"])
+        // A record and a hash from before key limits were kept.
+        let record = try JSONDecoder().decode(ApprovedPermissions.self, from: Data(#"{"emits":[],"hosts":["a.example","b.example"],"secrets":["key"],"mac":[]}"#.utf8))
+        #expect(record.secretHosts == nil)
+        #expect(record.stableHash() == open.stableHash() && record.stableHash() == narrow.hashWithoutKeyLimits())
+        for new in [narrow, open] { #expect(PermissionDiff.lines(old: record, new: new) == PermissionDiff.lines(old: nil, new: new)) }
+    }
 }
 
 @Suite struct InsightWordingTests {

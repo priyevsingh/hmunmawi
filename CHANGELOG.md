@@ -2,6 +2,12 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+**Changed**
+
+- Connections: an add-on you added yourself asks for your OK again after any change to its files, and the screen also says which sites each of its keys may go to. Connections that come with Hmunmawi carry on after an update as before, and add-ons that didn't change stay allowed. An add-on that changed since you last allowed it may ask once after this update.
+
 ## 1.9.26 (build 242), 27 Dec 2026
 
 **In plain English**

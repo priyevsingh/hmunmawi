@@ -84,7 +84,7 @@ my-service.hmplugin/
 └── my-service-addon        # the program (any language; must be executable)
 ```
 
-Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it at the next launch and shows it in Settings → Connections, waiting for your approval. Built-in add-ons live inside the app bundle and follow the same rules.
+Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it at the next launch and shows it in Settings → Connections, waiting for your approval. Built-in add-ons live inside the app bundle and follow the same rules, except that they keep their approval when an app update changes them.
 
 ## manifest.json
 
@@ -113,7 +113,7 @@ Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it a
 
 | Field | Meaning |
 |---|---|
-| `id` | Lowercase letters, digits, dots or dashes; up to 64 characters. |
+| `id` | Lowercase letters, digits, dots or dashes; up to 64 characters. A few names the app uses itself (such as `mail`, `live` or `ai`) are refused. |
 | `protocol` | Must be `1`. |
 | `executable` | A file name inside the folder (no slashes). |
 | `poll.everySeconds` | How often the app asks for news; at least 60. Leave `poll` out if the add-on only acts. |
@@ -121,6 +121,7 @@ Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it a
 | `actions` | Names of things it can do, such as `notify`; rules can use them. |
 | `permissions.hosts` | Exact host names it may call, https only. |
 | `permissions.secrets` | Names of the keys it may use in requests (stored in the Keychain). |
+| `permissions.secretHosts` | Optional: which of the hosts each key may go to, such as `{ "apiKey": ["api.my-service.com"] }`. A key not listed may go to any host in `permissions.hosts`. |
 | `permissions.mac` | Abilities only the signed app may use, such as `messages.send`. |
 | `settings` | Fields shown in Settings → Connections. `type` is `text`, `number`, `toggle` or `secret`. Secret fields go to the Keychain; the others are sent to the add-on. |
 

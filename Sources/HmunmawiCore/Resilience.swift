@@ -447,11 +447,14 @@ extension Resilience {
                 if !mainA.isEmpty, !curA.isEmpty {
                     // The signature travels with its approval when both files have it (an older backup doesn't).
                     let sig = mainA.contains("signature") && curA.contains("signature")
+                    // What it covers goes along, or the signature wouldn't match.
+                    let extra = (sig ? ["signature"] : []) + (mainA.contains("permissions_sha") && curA.contains("permissions_sha") ? ["permissions_sha"] : [])
+                    let more = extra.map { ", " + $0 }.joined()
                     try db.execute("""
-                        INSERT INTO main.plugin_approvals (plugin_id, manifest_sha, approved_at, approved_by\(sig ? ", signature" : ""))
-                        SELECT plugin_id, manifest_sha, approved_at, approved_by\(sig ? ", signature" : "") FROM cur.plugin_approvals WHERE true
+                        INSERT INTO main.plugin_approvals (plugin_id, manifest_sha, approved_at, approved_by\(more))
+                        SELECT plugin_id, manifest_sha, approved_at, approved_by\(more) FROM cur.plugin_approvals WHERE true
                         ON CONFLICT(plugin_id) DO UPDATE SET manifest_sha = excluded.manifest_sha,
-                          approved_at = excluded.approved_at, approved_by = excluded.approved_by\(sig ? ", signature = excluded.signature" : "")
+                          approved_at = excluded.approved_at, approved_by = excluded.approved_by\(extra.map { ", \($0) = excluded.\($0)" }.joined())
                         WHERE excluded.approved_at > main.plugin_approvals.approved_at
                         """)
                 }
