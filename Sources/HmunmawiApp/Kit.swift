@@ -231,6 +231,19 @@ struct PillButtonStyle: ButtonStyle {
     }
 }
 
+/// An on/off pill: filled when on. A `.button` toggle under `.buttonStyle(.pill)` looks the same both ways.
+struct PillToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: { configuration.label }
+            .buttonStyle(PillButtonStyle(prominent: configuration.isOn))
+            .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
+    }
+}
+
+extension ToggleStyle where Self == PillToggleStyle {
+    static var pill: PillToggleStyle { PillToggleStyle() }
+}
+
 extension ButtonStyle where Self == PillButtonStyle {
     static var pill: PillButtonStyle { PillButtonStyle() }
     static var pillProminent: PillButtonStyle { PillButtonStyle(prominent: true) }
