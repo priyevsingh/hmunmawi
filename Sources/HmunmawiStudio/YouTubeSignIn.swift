@@ -19,6 +19,21 @@ public struct GoogleClient: Sendable, Equatable {
         self.id = id; self.secret = secret
     }
 
+    /// The newest “Desktop app” client file Google saved into `folder`, so nothing has to be typed.
+    public static func downloaded(in folder: URL) -> GoogleClient? {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
+        return files.filter { $0.lastPathComponent.hasPrefix("client_secret") && $0.pathExtension == "json" }
+            .compactMap { url -> (date: Date, client: GoogleClient)? in
+                guard let v = try? url.resourceValues(forKeys: keys), v.isRegularFile == true, (v.fileSize ?? .max) <= 20_000,
+                      let data = try? Data(contentsOf: url),
+                      (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["installed"] != nil,
+                      let client = try? GoogleClient(json: data) else { return nil }
+                return (v.contentModificationDate ?? .distantPast, client)
+            }
+            .max { $0.date < $1.date }?.client
+    }
+
     /// The file Google offers for a client, or a saved sign-in.
     public init(json: Data) throws {
         guard json.count <= 20_000, let all = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else { throw StudioError("This file can't be read.") }

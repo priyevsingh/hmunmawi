@@ -98,7 +98,8 @@ struct StudioForm: View {
                 Button("Change") { if let f = StudioModel.pickFile([], "Choose where new Shorts are kept", folder: true) { folder = f.path } }
             } label: {
                 Text("Folder for videos")
-                Text((StudioPrefs.root.path as NSString).abbreviatingWithTildeInPath)
+                // Read from `folder`, so a newly chosen folder shows at once.
+                Text(((folder.hasPrefix("/") ? folder : StudioPrefs.root.path) as NSString).abbreviatingWithTildeInPath)
             }
             LabeledContent {
                 Button("Find folder") { Task { await studio.findFolder() } }

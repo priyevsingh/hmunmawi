@@ -144,6 +144,8 @@ struct StudioGoogleSteps: View {
     /// The client of the sign-in from before, so an expired one is renewed with one click.
     @State private var known: GoogleClient?
     @State private var other = false
+    /// A “Desktop app” client file waiting in Downloads.
+    @State private var found: GoogleClient?
 
     var body: some View {
         if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("studio.google.problem") }
@@ -180,7 +182,12 @@ struct StudioGoogleSteps: View {
             step(2, "Turn on two APIs in it", "Search for YouTube Data API v3 (uploads) and YouTube Analytics API (percent watched), and press Enable on each.") {
                 Button("Open the library") { _ = StudioModel.browse(StudioGoogle.library) }
             }
-            step(3, "Paste what Google shows for the client", "The secret is shown only once.") { Button("Choose file") { choose() } }
+            step(3, "Give Studio the client", "On Google's page press “Download JSON”: Studio finds that file in Downloads. Or choose it, or paste the two values.") {
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let found { Button("Use the downloaded file") { id = found.id; secret = found.secret; problem = nil }.accessibilityIdentifier("studio.google.found") }
+                    Button("Choose file") { choose() }
+                }
+            }
             VStack(spacing: 8) {
                 TextField("Client ID", text: $id, prompt: Text("Client ID, ends with .apps.googleusercontent.com")).accessibilityIdentifier("studio.google.id")
                 SecureField("Client secret", text: $secret, prompt: Text("Client secret")).accessibilityIdentifier("studio.google.secret")
@@ -203,6 +210,9 @@ struct StudioGoogleSteps: View {
             guard known == nil, !other else { return }
             known = await Task.detached { StudioGoogle.saved().flatMap { try? GoogleClient(json: Data($0.utf8)) } }.value
         }
+        .task { await look() }
+        // Back from the browser, the file is there.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await look() } }
     }
 
     private func step(_ n: Int, _ title: String, _ sub: String, @ViewBuilder _ button: () -> some View) -> some View {
@@ -212,6 +222,11 @@ struct StudioGoogleSteps: View {
             Spacer(minLength: 8)
             button()
         }
+    }
+
+    private func look() async {
+        guard let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
+        found = await Task.detached { GoogleClient.downloaded(in: downloads) }.value
     }
 
     private func choose() {

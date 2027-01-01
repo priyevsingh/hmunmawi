@@ -97,6 +97,19 @@ private func item(_ u: URL, _ n: String) -> String { URLComponents(url: u, resol
         }
     }
 
+    @Test func onlyADownloadedDesktopFileIsOffered() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "client-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(GoogleClient.downloaded(in: folder) == nil)
+        let body = #"{"client_id":"1-abc.apps.googleusercontent.com","client_secret":"not-a-real-secret"}"#
+        try Data(#"{"web":\#(body)}"#.utf8).write(to: folder.appending(path: "client_secret_web.json"))
+        try Data(#"{"installed":\#(body)}"#.utf8).write(to: folder.appending(path: "other.json"))
+        #expect(GoogleClient.downloaded(in: folder) == nil)                                          // a website client, or another file
+        try Data(#"{"installed":\#(body)}"#.utf8).write(to: folder.appending(path: "client_secret_desktop.json"))
+        #expect(GoogleClient.downloaded(in: folder) == (try GoogleClient(id: "1-abc.apps.googleusercontent.com", secret: "not-a-real-secret")))
+    }
+
     @Test func endingItAtGoogle() async throws {
         let g = google(), s = YouTubeSignIn(transport: g), saved = #"{"client_id":"a","client_secret":"b","refresh_token":"lasting-secret"}"#
         try await s.revoke(saved)

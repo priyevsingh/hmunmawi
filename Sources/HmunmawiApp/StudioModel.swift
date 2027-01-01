@@ -269,6 +269,9 @@ final class StudioModel {
     func withoutYouTube() { UserDefaults.standard.set(false, forKey: "HMStudioYouTube"); settingsChanged() }
 
     static func pickFile(_ types: [UTType], _ title: String, folder: Bool = false) -> URL? {
+        // The window that asked (Settings) comes back to the front afterwards, not the main window.
+        let asker = NSApp.keyWindow
+        defer { asker?.makeKeyAndOrderFront(nil) }
         let p = NSOpenPanel()
         p.message = title; p.canChooseFiles = !folder; p.canChooseDirectories = folder; p.canCreateDirectories = folder; p.allowsMultipleSelection = false
         if !folder { p.allowedContentTypes = types }
