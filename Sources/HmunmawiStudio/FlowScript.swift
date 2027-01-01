@@ -15,7 +15,8 @@ public enum FlowScript {
     var R=function(e){return e.getAttribute('role')||(e.tagName==='BUTTON'?'button':'link')};
     // Flow keeps a picture's or clip's own menu hidden until the pointer is over it.
     var tile='flow-image-tile,flow-video-tile';
-    var els=all('button,a[href],[role=button],[role=menuitem],[role=option],[role=switch]').filter(function(e){return vis(e)||(!!e.closest(tile)&&e.getBoundingClientRect().width>0)});
+    // Pictures shown in the chat's history aren't in the prompt box any more.
+    var els=all('button,a[href],[role=button],[role=menuitem],[role=option],[role=switch]').filter(function(e){return !e.closest('flow-chat-ingredient-row')&&(vis(e)||(!!e.closest(tile)&&e.getBoundingClientRect().width>0))});
     window.__hmFlow=els;
     var items=els.map(function(e,i){var c=e.getAttribute('aria-checked');return {i:i,role:R(e),label:L(e),aria:!!e.getAttribute('aria-label'),on:!(e.disabled||e.getAttribute('aria-disabled')==='true'),checked:c===null?null:c==='true'}});
     var from=-1;items.forEach(function(x){if(from<0&&x.label.indexOf('left_panel_close')===0)from=x.i});
