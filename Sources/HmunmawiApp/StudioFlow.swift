@@ -333,14 +333,14 @@ final class StudioFlow {
 
     /// Opens Flow, reads the account and the credits, and looks whether the buttons can be found and reached. `downloads`: how
     /// many of the project's own pictures or clips to save into `folder`. Nothing here can make, add or agree to anything.
-    func check(project: String? = nil, downloads: Int = 0, folder: URL? = nil) {
+    func check(project: String? = nil, downloads: Int = 0, folder: URL? = nil, upload: URL? = nil) {
         guard StudioPrefs.isOn, task == nil else { return }
         checking = true; checkProblem = nil; report = nil; found = nil; line = "Opening Google Flow…"
         let account = StudioPrefs.account
         let address = project ?? account.flowProject.flatMap(FlowAddress.project) ?? FlowAddress.home
         begin {
             await StudioModel.shared.refresh()   // the page stops watching Downloads
-            let seen = try await self.visit(address, mark: nil, front: true) { robot in try await Self.look(robot, self, account) }
+            let seen = try await self.visit(address, mark: nil, front: true) { robot in try await Self.look(robot, self, account, upload) }
             var r = seen.value
             if downloads > 0 {
                 let to = folder ?? FileManager.default.temporaryDirectory.appending(path: "studio-flow-check-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory), n = min(downloads, seen.media.count)
@@ -358,7 +358,7 @@ final class StudioFlow {
 
     private struct Report: @unchecked Sendable { let value: [String: Any], media: [String] }
 
-    private nonisolated static func look(_ robot: FlowRobot, _ me: StudioFlow, _ account: StudioAccount) async throws -> Report {
+    private nonisolated static func look(_ robot: FlowRobot, _ me: StudioFlow, _ account: StudioAccount, _ upload: URL?) async throws -> Report {
         let v = try await robot.look()
         guard let who = FlowIdentity(label: v.account) else { throw StudioError(FlowBlock.noAccount.text) }
         let project = FlowAddress.project(v.url)
@@ -390,6 +390,18 @@ final class StudioFlow {
                 }
             } catch { r["create_button_problem"] = StudioModel.plain(error) }
             if type { do { try await hand.clearBox() } catch { r["clear_problem"] = StudioModel.plain(error) } }
+        }
+        // The upload on its own, when asked: the picture is put by the prompt box and taken out again. Costs nothing.
+        if let upload {
+            let now = try await robot.look()
+            if FlowName.plain(now.written).isEmpty, now.attached == 0 {
+                do {
+                    let jpeg = try Data(contentsOf: upload, options: .mappedIfSafe)
+                    try await hand.attach(jpeg, name: StudioEngine.flowName(jpeg))
+                    r["picture_upload"] = try await robot.look().attached > 0 ? "added by the prompt box" : "not seen by the prompt box"
+                } catch { r["upload_problem"] = StudioModel.plain(error) }
+                do { try await hand.clearBox() } catch { r["clear_problem"] = StudioModel.plain(error) }
+            } else { r["upload_problem"] = "Flow's prompt box already has something in it." }
         }
         return Report(value: r, media: names)
     }

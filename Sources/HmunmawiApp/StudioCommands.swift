@@ -110,7 +110,13 @@ enum StudioCommands {
                 // Into the Short's own folder, beside its files: it isn't used for the Short by that.
                 var folder: URL?
                 if args["id"] != nil { folder = await e.folder(try await pick(args, e).id)?.appending(path: "from-flow", directoryHint: .isDirectory) }
-                flow.check(project: project, downloads: n, folder: folder)
+                var picture: URL?
+                if args["upload"] == "yes" {
+                    let s = try await pick(args, e)
+                    guard let p = Self.addPicture(s, await e.folder(s.id)) else { return bad("There is no presenter picture to try the upload with.") }
+                    picture = p
+                }
+                flow.check(project: project, downloads: n, folder: folder, upload: picture)
                 return ["ok": true, "result": ["state": "started", "note": "Safari comes to the front and the mouse may move; leave the Mac alone. Nothing is made and no credits are used.", "next_step": "studio-flow-check result=yes in about a minute."]]
             case "studio-clips-add":
                 let s = try await pick(args, e)

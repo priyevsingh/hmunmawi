@@ -183,8 +183,8 @@ private final class FakeMouse: FlowMouse, Sendable {
         #expect(clicking == ["FlowRobot.swift"])
         let flow = try String(contentsOf: src.appending(path: "HmunmawiApp/StudioFlow.swift"), encoding: .utf8)
         let check = try #require(flow.components(separatedBy: "// MARK: Checking, without using anything").last)
-        // It may write a test line (to light up the create button) and clear it; nothing that spends, starts or uploads.
-        #expect(!check.contains(".spend") && !check.contains("begin(a") && !check.contains(".attach(") && !check.contains(".press("))
+        // It may write a test line (to light up the create button) and clear it; nothing that spends or starts.
+        #expect(!check.contains(".spend") && !check.contains("begin(a") && !check.contains(".press("))
         #expect(!FlowGate.prepare.permits(.startGeneration, label: "Start generation", aria: true))
         #expect(StudioCommands.ownerOnly.isSuperset(of: ["flowStarts", "addFromFlow"]))
     }
