@@ -30,6 +30,7 @@ Give this guide to your coding agent when you want it to help connect and inspec
 | **Apps & Reviews** | `hm review-list`, `hm data-read` | `hm_act` (`review-reply`, `shield-fix item=submit`) |
 | **Routines & Jobs** | `hm routine-list`, `hm usage`, `hm unfollow-status` | `hm_change` (`routine-add`, `routine-remove`, `set`) |
 | **Web & Outreach** | `hm deals-list`, `hm deals-links`, `hm subscribers-list` (once you allow it) | `hm_act` (`deploy-redeploy`, `outreach-send`, `release-notify-draft`) |
+| **Studio** (when on) | `hm studio-status`, `hm studio-topics`, `hm studio-prompt`, `hm studio-preview` | `hm_act` (`studio-new`, `studio-clips-add`, `studio-check`, `studio-publish`: the owner decides on the Studio page) |
 
 ## How the Human + Agent Handoff Works
 

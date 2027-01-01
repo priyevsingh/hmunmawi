@@ -24,7 +24,7 @@ The full list of what Hmunmawi does is in [CAPABILITIES.md](CAPABILITIES.md). Hm
 | Mac jobs | Your scheduled Mac jobs: runs, failures, Run now and Pause |
 | iMessage, ntfy | Alerts to your phone |
 
-Hmunmawi tracks, plans, queues and reminds. It never posts to YouTube, Instagram, Reddit, Discord or X for you, and anything that changes something waits for your OK.
+Hmunmawi tracks, plans, queues and reminds. It uploads a video to YouTube only after you approve that video (Studio, off by default), and never posts to Instagram, Reddit, Discord or X for you, and anything that changes something waits for your OK.
 
 The Search Console and Bing add-ons only read: submitting pages or sitemaps to search engines is left to your own scripts. A few things are fed without an add-on, through files your scripts write: the Search health card, job lists on the Automations map, AI usage and the X file. See [Hand-off files](PRIVATE-WORKSPACE.md#hand-off-files).
 

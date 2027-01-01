@@ -81,7 +81,8 @@ Any script you run can send drafts and plans in, so your creative work is tracke
 plan or stats, an Instagram Reel or carousel, a Reddit or Discord post idea, an X post, an article outline. Hmunmawi
 has no built-in Instagram, Reddit, Discord or Shorts connection: your script (or an AI job you run) does the
 thinking and prints a card whose `items` carry an `action` (a plain sentence saying what to do), so each idea
-shows as a to-do line on its card. Hmunmawi tracks, queues and reminds; it never posts to any platform for you.
+shows as a to-do line on its card. Hmunmawi tracks, queues and reminds; it uploads a video
+to YouTube only after you approve that video (Studio), and never posts to any other platform for you.
 For example, a card with today's two to-dos:
 
 ```json

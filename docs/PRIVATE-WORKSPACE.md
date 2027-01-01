@@ -242,7 +242,7 @@ docs/SCRIPT-FEED.md."
 
 ## How the work maps to what Hmunmawi can do
 
-Hmunmawi tracks, plans, queues and reminds. It never posts to YouTube, Instagram, Reddit, Discord or X for you.
+Hmunmawi tracks, plans, queues and reminds. It uploads a video to YouTube only after you approve that video (Studio, off by default), and never posts to Instagram, Reddit, Discord or X for you.
 Your scripts (or an AI job you run) do the thinking and hand over cards, to-dos and drafts; you do the posting.
 
 | You want | Your workspace does | Hmunmawi shows |
@@ -474,7 +474,7 @@ flowchart LR
 ### Social and content planning
 
 - **For:** YouTube Shorts, Instagram Reels and carousels, Reddit and Discord posts, and X, planned and reminded,
-  never posted for you.
+  never posted for you (only Studio uploads a video to YouTube, after you approve that video).
 - **Built in:** YouTube and X numbers; X post drafts and reply ideas ([below](#x-post-drafts-and-reply-reminders)).
 - **Your workspace:** a research or AI job writes plans and drafts into `out/` (a Short's script, a carousel's
   slides, a Reddit post for a community whose rules allow it). A script prints a `section.snapshot` card whose

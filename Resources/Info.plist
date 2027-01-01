@@ -38,7 +38,7 @@
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Hmunmawi looks in Documents only when you ask it to find a key file or a script you chose.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Hmunmawi looks in Downloads only when you ask it to find a key file you saved there (for example an App Store Connect .p8 key).</string>
+	<string>Hmunmawi looks in Downloads only when you ask it to find a key file you saved there (for example an App Store Connect .p8 key), or while Studio waits for a picture or clips you are downloading for a video.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Licensed under Apache-2.0</string>
 	<key>SUEnableAutomaticChecks</key>

@@ -8,7 +8,7 @@
 <p align="center"><img src="images/real-today.png" width="860" alt="Hmunmawi's Today page on a real developer's Mac"></p>
 
 <p align="center">
-☀️ <a href="#today-">Today</a> &nbsp;·&nbsp; 📱 <a href="#apps-">Apps</a> &nbsp;·&nbsp; 📬 <a href="#log-">Log</a> &nbsp;·&nbsp; ⚙️ <a href="#automations-">Automations</a> &nbsp;·&nbsp; 🔔 <a href="#menu-bar-and-notifications-">Menu bar</a><br>
+☀️ <a href="#today-">Today</a> &nbsp;·&nbsp; 📱 <a href="#apps-">Apps</a> &nbsp;·&nbsp; 📬 <a href="#log-">Log</a> &nbsp;·&nbsp; ⚙️ <a href="#automations-">Automations</a> &nbsp;·&nbsp; 🎬 <a href="#studio">Studio</a> &nbsp;·&nbsp; 🔔 <a href="#menu-bar-and-notifications-">Menu bar</a><br>
 🎛️ <a href="#settings-">Settings</a> &nbsp;·&nbsp; 🌐 <a href="#your-own-portal-">Your own portal</a> &nbsp;·&nbsp; 🔌 <a href="#connections-">Connections</a> &nbsp;·&nbsp; 🤖 <a href="#agents-and-the-hm-command-">Agents</a>
 </p>
 
@@ -500,6 +500,32 @@ Helpers that should never stop (a relay, a local server), with safety nets and w
 
 <br>
 
+## Studio
+
+> [!TIP]
+> **What you get:** a short vertical video about your app, with a presenter you choose, in three steps. Beta, off until you switch it on in **Settings → Studio**. It then shows as the fifth page (⌘5).
+
+**Before the first one:** a picture of your presenter (only one you have the rights to use), the video website you use, and, if you like, your YouTube channel.
+
+1. **Idea.** Pick the app, the topic, and the place and outfit. Your saved AI key writes the words (inside its monthly budget), else Apple's AI on this Mac; or press **Write the words myself**. Ideas also come from new versions of your own apps.
+2. **Make.** Press **Open website**: the text is copied and your browser opens the site. Add the picture shown on the page, paste, and press create there. New files in Downloads are picked up while a Short waits for them, or drop them on the page. First the picture, then four clips. You look at both before they are used. If one message doesn't give you separate clips, **Copy one text per clip** always works. Then Hmunmawi checks the words, adds captions, your app screen and the end card, and sets the sound level, all on this Mac.
+3. **Watch.** See it to the end, change the title, text, time, app screen or one clip, then **Yes, schedule it** or **Only save it**.
+
+<details><summary>How it works</summary>
+
+- **What it costs:** Hmunmawi pays for nothing. The website uses your own account and credits there; the page shows an estimate for Google Flow from a dated price list, and your credits left only if you typed them.
+- **Your Yes:** it counts for exactly the video, title, description, time, channel and cover on screen, once. Anything changed since then means you look again. No `hm` command, card or notification can give it. The video is uploaded as private with its public time, marked as AI-made, with your made-for-kids answer. After that it is changed or stopped in YouTube Studio.
+- **Google sign-in:** the Beta uses the sign-in file saved for the YouTube connection (client id, client secret, refresh token), with the rights `youtube.upload` and `youtube.readonly`. Without it, videos are saved on this Mac. A sign-in from a Google project still in "Testing" stops working after 7 days.
+- **Checks:** every file from a website is opened first by a small helper without network or keys, and refused if it isn't a normal picture or video. The word check uses macOS's on-device speech recognition; a language this Mac doesn't have shows "not checked", never a tick. Scripts that sound like health advice show a warning.
+- **When something stops:** the page says why in one sentence, with one button to go on. After a restart a Short carries on from its last finished step; a cut-off upload asks you first and never uploads twice.
+- **Where things are:** one folder per Short in `~/Movies/Hmunmawi Studio` (you can change it). Videos are never in Hmunmawi's backups. 30 days after a Short is done, its raw clips are offered for the Trash.
+- **Speed:** finishing runs in a helper at low priority and waits while the Mac is hot or in Low Power Mode, unless you press **Finish now**. With Studio off, nothing of it runs.
+- **Not in the Beta:** making videos with your own key, filling in the website's text for you, and a guided Google sign-in.
+
+</details>
+
+<br>
+
 ## Menu bar and notifications 🔔
 
 > [!TIP]
@@ -538,7 +564,7 @@ For 1 hour, until tomorrow, or until you switch them on. *Send a test notificati
 > [!TIP]
 > **What you get:** it works your way: your currency, your quiet hours, your AI (or none), your backups.
 
-Settings (⌘,) lists its panes in a sidebar on the left, grouped like System Settings: General and Menu bar; Connections, Projects and Jobs; Rules and Permissions; Publish and Backups; About. Every pane is always in view, at any window size.
+Settings (⌘,) lists its panes in a sidebar on the left, grouped like System Settings: General and Menu bar; Connections, Projects, Jobs and Studio; Rules and Permissions; Publish and Backups; About. Every pane is always in view, at any window size.
 
 #### 🧩 General
 **Make it behave exactly the way you like.**

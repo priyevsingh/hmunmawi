@@ -40,6 +40,25 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-
 | `subscribers-add` | emails=<csv/list> [apps=<app1,app2\|all>] | Add or merge customer emails for release notifications (auto-allowed under Smart Autopilot) | routines |
 | `subscribers-remove` | email=<address> [app=<name>] | Remove a subscriber (a do-not-mail record stays) or take them off one app | deletes |
 | `release-notify-draft` | app=<name> [version=<ver>] [notes=<text>] | Queue a plain-text release notification batch (`release.notify`) in Log → Needs your OK for the owner's Approve click; never sends directly | messages (and always the owner) |
+| `studio-status` | [id=<Short id>] | Studio: the open Shorts, or one Short with its state, its files and whose turn it is (read only). All studio-* commands answer "Studio is off" until the owner switches it on | nothing |
+| `studio-topics` |  | Ideas for Shorts: saved topics and new versions of the owner's apps (read only) | nothing |
+| `studio-topic-add` | app=<name> topic=<text> | Save a topic for later | nothing |
+| `studio-new` | app=<name> topic=<text> [look=<place and outfit>] [lines=<line 1\|line 2\|line 3\|line 4>] [title=<title>] [about=<description>] | Start a Short. Without lines an AI writes them: the owner's paid AI key only with 'paidVideos' allowed, else Apple's AI on this Mac | nothing |
+| `studio-look` | id=<Short id> [look=<place and outfit>] [app=<name>] [topic=<text>] [lines=<line 1\|line 2\|line 3\|line 4>] | Change the idea of a Short; the picture is made next | nothing |
+| `studio-prompt` | [id=<Short id>] | The texts to paste on the video website for this step, and the picture to add there (read only) | nothing |
+| `studio-open-site` | [id=<Short id>] | Open the owner's chosen video website in their browser (a fixed address) | nothing |
+| `studio-clips-add` | [id=<Short id>] files=</full/path\|/full/path> [clip=<number>] | Hand in the picture or the clips, from Downloads, the Shorts folder or the workspace folder. Each file is opened in a sandbox first | nothing |
+| `studio-check` | [id=<Short id>] [ok=<names looked at>] [again=yes] [remove=<clip>] [swap=<clip,clip>] | Look at the picture or the clips that arrived, and accept or refuse them | nothing |
+| `studio-screen` | [id=<Short id>] file=</full/path> [clip=<number>] [word=<word it appears at>] \| remove=yes | Show a picture of the app in the video, or take it out | nothing |
+| `studio-edit` | [id=<Short id>] [title=<title>] [about=<description>] [time=<2030-01-31T18:00:00Z>] [redo_clip=<number>] | Change title, description or public time, or make one clip again. The cover can't be changed | nothing |
+| `studio-finish` | [id=<Short id>] | Finish now, or carry on with a stopped or stuck Short | nothing |
+| `studio-preview` | [id=<Short id>] | The finished video, its cover, texts and checks (read only) | nothing |
+| `studio-save` | [id=<Short id>] | Keep the finished video in its folder without uploading it | nothing |
+| `studio-stop` | [id=<Short id>] | Stop a Short. A video that is on YouTube already stays there | nothing |
+| `studio-results` |  | Public Shorts with their views (read only) | nothing |
+| `studio-cost` |  | Expected website credits for a Short, and the credits left the owner typed (read only) | nothing |
+| `studio-generate` | [id=<Short id>] | Make the videos with the owner's own key. Not in this version: it says so and starts nothing | paidVideos; always waits for the owner |
+| `studio-publish` | [id=<Short id>] | Ask the owner to watch the Short and schedule it on YouTube. The card only opens the Studio page; the owner's click there counts | uploadVideos; always waits for the owner |
 | `deals-list` | [app=<name>] | List built-in/custom free deal directories and tracked submissions (read only) | nothing |
 | `deals-links` | [app=<name>] | List copy-ready live listed URLs for approved/merged deals (read only) | nothing |
 | `deals-prepare-pr` | submission_id=<id> | Run pre-flight checks and queue a `deal.pr` item in Log → Needs your OK for the owner's Open PR click; never opens a PR directly | releases (and always the owner) |
@@ -78,7 +97,7 @@ Settings → Rules → Agents (or Smart Autopilot for safe prep: refresh, check,
 change-add, plan-add, bank-add, outreach-add, outreach-followed-up, subscribers-add, benign `set`, and reversible `shield-fix` prep);
 otherwise it waits for the owner's OK and you get `"waiting"` back.
 **Critical actions always wait for the owner in the app** (`alwaysAsk`), even under Smart Autopilot or Full Autopilot:
-`shield-fix item=submit`, `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `deals-prepare-pr`, `review-reply`, `set-key`, `remove-connection`, `routine-remove`, `change-remove`, `plan-remove`, `publish`, and script routines.
+`shield-fix item=submit`, `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `deals-prepare-pr`, `review-reply`, `set-key`, `remove-connection`, `routine-remove`, `change-remove`, `plan-remove`, `publish`, `studio-generate`, `studio-publish` (these two only open the Studio page; no card can approve them), and script routines.
 Agents can read these permissions (`agent_may_do_without_asking`, `smart_autopilot`, and `agent_rules` for rules set for one badged agent:
 "ask" always waits for the owner, "allow" runs without asking) but can never change them.
 When the owner turns on Full Autopilot (`steroid_mode_until`), non-`alwaysAsk` agent permissions run without asking until it wears
