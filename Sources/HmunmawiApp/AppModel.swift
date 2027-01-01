@@ -463,6 +463,11 @@ final class AppModel {
                     AgentPolicy.shared.signCurrent(trust)
                     TrustFlags.set("trust-signed")
                 }
+                // Approvals made up to 1.9.26 are tied to the add-on's exact files once; after that the earlier form
+                // no longer counts for an add-on you added.
+                if !TrustFlags.isSet("approvals-bound"), (try? await live.bindApprovalsToFiles()) != nil {
+                    TrustFlags.set("approvals-bound")
+                }
             }
             if !AgentPolicy.shared.verify(trust) {
                 try? await live.appendAudit(actor: "app", action: "trust.agent_policy_changed",
@@ -513,7 +518,8 @@ final class AppModel {
                                   logsDirectory: URL.libraryDirectory.appending(path: "Logs/Hmunmawi"),
                                   mac: AppMacAbilities())
             await host.setStagingDirectory(supportDirectory.appending(path: "AddOnRun", directoryHint: .isDirectory))
-            await host.discover(in: [Bundle.main.resourceURL?.appending(path: "Add-ons"), addOnsDir].compactMap { $0 })
+            let bundledAddOns = Bundle.main.resourceURL?.appending(path: "Add-ons")
+            await host.discover(in: [bundledAddOns, addOnsDir].compactMap { $0 }, bundled: bundledAddOns)
             for plugin in await host.plugins {
                 await host.setSettings(config.settingsJSON(for: plugin.manifest.id), for: plugin.manifest.id)
             }
@@ -1141,14 +1147,12 @@ final class AppModel {
         let ever = (try? await liveStore?.everApprovedPlugins()) ?? []
         // Ones you chose to keep off ("Keep off") don't ask again; Allow still works any time.
         let keptOff = Self.keptOff
-        // Re-approve when only the helper fingerprint changed and saved settings are still complete (a rebuild).
+        // Connections that ship inside the app carry on after an app update when their settings are still complete.
+        // An add-on you added never does: changed, it waits for your OK (banner and Settings → Connections).
         var rebound = false
         if pass < 3 {
-            // Only an approval this app really signed carries over: a made-up or unreadable one waits for you.
-            let ours = Set(((try? await liveStore?.approvalSignatures()) ?? []).filter(\.ours).map(\.id))
-            for r in rows where !r.approved && ours.contains(r.id) && r.missing.isEmpty && !keptOff.contains(r.id) {
-                try? await host.approve(r.id, by: "you (re-approved after update)")
-                if (try? await host.isApproved(r.id)) == true { rebound = true }
+            for r in rows where !r.approved && r.missing.isEmpty && !keptOff.contains(r.id) {
+                if await host.keepBundledApproval(r.id) { rebound = true }
             }
         }
         if rebound {
@@ -1158,7 +1162,8 @@ final class AppModel {
         addOns = rows
         if !snapshotCache.isEmpty { snapshotCache = visibleSnapshots(snapshotCache) }
         // First time this version sees an approved connection: remember what it may do now, for later comparison.
-        for r in rows where r.approved && Self.approvedPermissions(r.id) == nil { Self.recordApproved(r.id, ApprovedPermissions(r.manifest)) }
+        // (A record from before key limits were kept is completed the same way.)
+        for r in rows where r.approved && Self.approvedPermissions(r.id)?.secretHosts == nil { Self.recordApproved(r.id, ApprovedPermissions(r.manifest)) }
         changedAddOns = rows.filter { !$0.approved && ever.contains($0.id) && !keptOff.contains($0.id) }.map(\.manifest.name).sorted()
         let wasDemo = isDemo
         isDemo = !Fixtures.noHub && !rows.contains { $0.approved && $0.missing.isEmpty }

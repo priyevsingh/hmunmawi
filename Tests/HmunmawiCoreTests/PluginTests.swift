@@ -114,6 +114,52 @@ private struct Rig {
         #expect(try await !rig.host.isApproved("test"))
     }
 
+    /// The same add-on, changed (program folder, then key limits), once as your own and once inside the app.
+    @Test func onlyAddOnsInsideTheAppCarryTheirApprovalOverAChange() async throws {
+        for inApp in [false, true] {
+            let folder = try makePluginFolder(hosts: ["api.example.com", "b.example.com"])
+            let root = folder.deletingLastPathComponent()
+            let store = try Store(path: ":memory:")
+            await store.setTrustKey(SymmetricKey(size: .bits256))
+            await store.setRequireSignedApprovals(true)
+            let host = PluginHost(store: store, gate: NetworkGate(secrets: MemorySecretStore([:]), transport: FakeTransport()))
+            func reload() async { await host.discover(in: [root], bundled: inApp ? root : nil) }
+            await reload()
+            #expect(await !host.keepBundledApproval("test"))          // never approved: nothing to keep
+            try await host.approve("test", by: "you")
+            await reload()
+            #expect(try await host.isApproved("test"))                // unchanged
+
+            try Data("x = 1".utf8).write(to: folder.appending(path: "helper.py"))
+            await reload()
+            #expect(try await host.isApproved("test") == inApp)
+            #expect(await host.keepBundledApproval("test") == inApp)
+            if !inApp {
+                await #expect(throws: WireError.self) { try await host.process(for: "test") }
+                #expect(try await store.everApprovedPlugins() == ["test"])   // so the app shows it as changed
+                try await host.approve("test", by: "you")
+                #expect(try await host.isApproved("test"))
+            }
+
+            let url = folder.appending(path: "manifest.json")
+            let limited = try String(contentsOf: url, encoding: .utf8)
+                .replacingOccurrences(of: #""secrets":["token"]"#, with: #""secretHosts":{"token":["b.example.com"]},"secrets":["token"]"#)
+            #expect(limited.contains("secretHosts"))
+            try limited.write(to: url, atomically: true, encoding: .utf8)
+            await reload()
+            #expect(try await host.isApproved("test") == inApp)
+            if !inApp { try await host.approve("test", by: "you") }
+
+            // One more site: even inside the app the stored approval doesn't cover it until the app carries it over.
+            try limited.replacingOccurrences(of: #""api.example.com""#, with: #""api.example.com","c.example.com""#)
+                .write(to: url, atomically: true, encoding: .utf8)
+            await reload()
+            #expect(try await !host.isApproved("test"))
+            #expect(await host.keepBundledApproval("test") == inApp)
+            #expect(try await host.isApproved("test") == inApp)
+        }
+    }
+
     @Test func addOnSwappedOnDiskAfterApprovalIsNotStarted() async throws {
         let folder = try makePluginFolder()
         let rig = try await Rig(folder: folder)
@@ -410,6 +456,58 @@ private struct Rig {
         #expect(try InstalledPlugin.load(from: dir).fingerprint == changed)
     }
 
+    /// An add-on folder whose program is a system tool: signed, with several architectures. Never run here.
+    private func signedProgram() throws -> (URL, URL) {
+        let dir = try makePluginFolder(), program = dir.appending(path: "plugin")
+        try FileManager.default.removeItem(at: program)
+        try Data(contentsOf: URL(fileURLWithPath: "/usr/bin/true")).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        return (dir, program)
+    }
+
+    @Test func aChangeInAnotherArchitectureChangesTheFingerprint() throws {
+        let (dir, program) = try signedProgram()
+        let before = try InstalledPlugin.load(from: dir).fingerprint
+        var bytes = try Data(contentsOf: program)
+        try #require(bytes.starts(with: [0xCA, 0xFE, 0xBA, 0xBE]))
+        func number(_ at: Int) -> Int { bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) } }
+        // The one for the other kind of Mac (0x01000007 Intel, 0x0100000C Apple silicon).
+        #if arch(arm64)
+        let other = 0x0100_0007
+        #else
+        let other = 0x0100_000C
+        #endif
+        let entry = try #require((0..<number(4)).map { 8 + $0 * 20 }.first { number($0) == other })
+        let middle = number(entry + 8) + number(entry + 12) / 4
+        bytes[middle] ^= 0xFF
+        try bytes.write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        #expect(InstalledPlugin.signedCodeHash(program) == nil)
+        #expect(try InstalledPlugin.load(from: dir).fingerprint != before)
+    }
+
+    /// Bytes after the signed part of a program keep its code hash, so the whole file counts then.
+    @Test func dataAddedToASignedProgramChangesTheFingerprint() throws {
+        let (dir, program) = try signedProgram()
+        let code = try #require(InstalledPlugin.signedCodeHash(program))
+        let before = try InstalledPlugin.load(from: dir).fingerprint
+        // The fingerprint of a normally signed program is still made from its code hash.
+        var hasher = SHA256()
+        hasher.update(data: try Data(contentsOf: dir.appending(path: "manifest.json")))
+        hasher.update(data: code)
+        #expect(before == hasher.finalize().map { String(format: "%02x", $0) }.joined())
+        var prints: Set<String> = [before]
+        for extra in ["one", "two"] {
+            let handle = try FileHandle(forWritingTo: program)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(extra.utf8))
+            try handle.close()
+            #expect(InstalledPlugin.signedCodeHash(program) == nil)
+            prints.insert(try InstalledPlugin.load(from: dir).fingerprint)
+        }
+        #expect(prints.count == 3)
+    }
+
     @Test func eventsOutsideTheDeclaredTypesAreDropped() async throws {
         let rig = try await Rig(folder: try makePluginFolder(emits: ["other.kind"]))
         await Engine(store: rig.store, host: rig.host, rules: []).poll("test")
@@ -446,15 +544,15 @@ import CryptoKit
         // Same plugin fingerprints, new trust key (for example a new Developer certificate on the same Mac).
         let key2 = SymmetricKey(size: .bits256)
         await store.setTrustKey(key2)
-        // Only what the first key really signed comes across (its permissions are what is signed; the made-up row isn't)...
-        #expect(try await store.resignApprovals(from: key) == 2)
+        // Only what the first key really signed comes across (the made-up row and the one with other files aren't)...
+        #expect(try await store.resignApprovals(from: key) == 1)
         #expect(try await store.isPluginApproved(id: "old", fingerprint: "sha-old"))
-        #expect(try await store.approvalSignatures().filter(\.ours).map(\.id) == ["a", "old"])
+        #expect(try await store.approvalSignatures().filter(\.ours).map(\.id) == ["old"])
         // ...until you approve them once more.
         #expect(try await store.resignApprovals(ids: ["evil"]) == 1)
         #expect(try await store.isPluginApproved(id: "evil", fingerprint: "sha-e"))
         #expect(try await store.isPluginApproved(id: "old", fingerprint: "sha-old"))
-        #expect(try await store.isPluginApproved(id: "a", fingerprint: "sha-x", permissionsHash: "sha-a"))
+        #expect(try await !store.isPluginApproved(id: "a", fingerprint: "sha-x"))
         // No key (Keychain unavailable): approvals as stored, as before.
         await store.setTrustKey(nil)
         #expect(try await store.isPluginApproved(id: "evil", fingerprint: "sha-e"))
@@ -462,13 +560,105 @@ import CryptoKit
         #expect(logged >= 2)
     }
 
-    @Test func approvalSurvivesFingerprintChangeWhenPermissionsUnchanged() async throws {
+    /// Writes an approval the way 1.9.26 and earlier signed it: on the permissions only.
+    private func earlierApproval(_ store: Store, _ id: String, files: String, perms: String, by: String = "you", key: SymmetricKey) async throws {
+        try await store.rawExecute("""
+            INSERT OR REPLACE INTO plugin_approvals (plugin_id, manifest_sha, permissions_sha, approved_at, approved_by, signature)
+            VALUES ('\(id)', '\(files)', '\(perms)', 5, '\(by)', '\(Store.sign(id: id, sha: perms, at: 5, key: key))')
+            """)
+    }
+
+    @Test func anAddedAddOnWithChangedFilesIsNotApproved() async throws {
+        let store = try Store(path: ":memory:")
+        await store.setTrustKey(SymmetricKey(size: .bits256))
+        try await store.approvePlugin(id: "feed", fingerprint: "fp-old", permissionsHash: "p", by: "you")
+        #expect(try await store.isPluginApproved(id: "feed", fingerprint: "fp-old", permissionsHash: "p"))
+        #expect(try await !store.isPluginApproved(id: "feed", fingerprint: "fp-new", permissionsHash: "p"))
+        // Refusing doesn't move the approval to the new files, and is logged once.
+        #expect(try await !store.isPluginApproved(id: "feed", fingerprint: "fp-new", permissionsHash: "p"))
+        #expect(try await store.recentAudit(limit: 50).filter { $0.action == "plugin.needs_approval" }.count == 1)
+        #expect(try await store.isPluginApproved(id: "feed", fingerprint: "fp-old", permissionsHash: "p"))
+        // The stored files are signed too: naming others in the database doesn't help.
+        try await store.rawExecute("UPDATE plugin_approvals SET manifest_sha = 'fp-new'")
+        #expect(try await !store.isPluginApproved(id: "feed", fingerprint: "fp-new", permissionsHash: "p"))
+        // Without a key (tools) the files still have to be the same.
+        await store.setTrustKey(nil)
+        #expect(try await !store.isPluginApproved(id: "feed", fingerprint: "fp-other", permissionsHash: "p"))
+    }
+
+    @Test func aBundledAddOnKeepsItsApprovalWhenOnlyItsFilesChange() async throws {
+        let store = try Store(path: ":memory:")
+        await store.setTrustKey(SymmetricKey(size: .bits256))
+        try await store.approvePlugin(id: "feed", fingerprint: "fp-old", permissionsHash: "p", by: "you")
+        #expect(try await store.isPluginApproved(id: "feed", fingerprint: "fp-new", permissionsHash: "p", bundled: true))
+        #expect(try await store.isPluginApproved(id: "feed", fingerprint: "fp-new", permissionsHash: "p", bundled: true))
+        #expect(try await !store.isPluginApproved(id: "feed", fingerprint: "fp-new", permissionsHash: "p2", bundled: true))
+        #expect(try await store.approvalSignatures().allSatisfy(\.ours))
+    }
+
+    @Test func approvalsFromBeforeStayValidForUnchangedAddOns() async throws {
         let store = try Store(path: ":memory:")
         let key = SymmetricKey(size: .bits256)
         await store.setTrustKey(key)
-        let perms = "perm-stable"
-        try await store.approvePlugin(id: "feed", fingerprint: "fp-old", permissionsHash: perms, by: "you")
-        #expect(try await store.isPluginApproved(id: "feed", fingerprint: "fp-new", permissionsHash: perms))
+        try await earlierApproval(store, "mine", files: "fp", perms: "p", key: key)
+        try await earlierApproval(store, "renewed", files: "fp", perms: "p", by: Store.carriedOver, key: key)
+        try await earlierApproval(store, "app", files: "fp", perms: "p", by: Store.carriedOver, key: key)
+        try await earlierApproval(store, "forged", files: "fp", perms: "p", key: SymmetricKey(size: .bits256))
+        #expect(try await store.bindApprovalsToFiles() == 1)
+        // Unchanged: still approved, although the hash of its permissions now also counts key limits.
+        #expect(try await store.isPluginApproved(id: "mine", fingerprint: "fp", permissionsHash: "p-with-limits"))
+        #expect(try await !store.isPluginApproved(id: "mine", fingerprint: "fp2", permissionsHash: "p"))
+        // Changed earlier and renewed by the app, not by you: asks.
+        #expect(try await !store.isPluginApproved(id: "renewed", fingerprint: "fp", permissionsHash: "p"))
+        #expect(try await !store.isPluginApproved(id: "forged", fingerprint: "fp", permissionsHash: "p"))
+        // Inside the app: carries on, also when only the way of hashing changed.
+        #expect(try await store.isPluginApproved(id: "app", fingerprint: "fp2", permissionsHash: "p-with-limits", bundled: true, earlierPermissionsHash: "p"))
+        #expect(try await store.isPluginApproved(id: "app", fingerprint: "fp2", permissionsHash: "p-with-limits", bundled: true))
+    }
+
+    @Test func anEarlierSignaturePutBackLaterDoesNotCount() async throws {
+        let store = try Store(path: ":memory:")
+        let key = SymmetricKey(size: .bits256)
+        await store.setTrustKey(key)
+        try await earlierApproval(store, "mine", files: "fp", perms: "p", key: key)
+        try await store.bindApprovalsToFiles()
+        try await earlierApproval(store, "mine", files: "fp-other", perms: "p", key: key)
+        #expect(try await !store.isPluginApproved(id: "mine", fingerprint: "fp-other", permissionsHash: "p"))
+    }
+
+    @Test func aReplacedKeyKeepsTheFormOfEachApproval() async throws {
+        let store = try Store(path: ":memory:")
+        let first = SymmetricKey(size: .bits256)
+        await store.setTrustKey(first)
+        try await store.approvePlugin(id: "new", fingerprint: "fp", permissionsHash: "p", by: "you")
+        try await earlierApproval(store, "mine", files: "fp", perms: "p", key: first)
+        try await earlierApproval(store, "renewed", files: "fp", perms: "p", by: Store.carriedOver, key: first)
+        await store.setTrustKey(SymmetricKey(size: .bits256))
+        #expect(try await store.resignApprovals(from: first) == 3)
+        #expect(try await store.bindApprovalsToFiles() == 1)
+        #expect(try await store.isPluginApproved(id: "new", fingerprint: "fp", permissionsHash: "p"))
+        #expect(try await store.isPluginApproved(id: "mine", fingerprint: "fp", permissionsHash: "p"))
+        #expect(try await !store.isPluginApproved(id: "renewed", fingerprint: "fp", permissionsHash: "p"))
+    }
+
+    @Test func aBackupFromBeforeDoesNotReplaceTheSameApprovalSignedAgain() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "hm-sig-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let live = dir.appending(path: "hmunmawi.sqlite").path, copy = dir.appending(path: "copy.sqlite").path
+        let key = SymmetricKey(size: .bits256)
+        do {
+            let s = try Store(path: live)
+            await s.setTrustKey(key)
+            try await earlierApproval(s, "mine", files: "fp", perms: "p", key: key)
+            try await s.backUp(to: copy)
+            #expect(try await s.bindApprovalsToFiles() == 1)                      // after the backup, same date
+        }
+        try JSONSerialization.data(withJSONObject: ["path": copy, "kind": "full"]).write(to: Resilience.pendingRestoreFile(dir))
+        #expect(Resilience.applyPendingRestore(support: dir) != nil)
+        let back = try Store(path: live)
+        await back.setTrustKey(key)
+        #expect(try await back.isPluginApproved(id: "mine", fingerprint: "fp", permissionsHash: "p"))
     }
 
     @Test func restoreCarriesSignatures() async throws {
@@ -481,13 +671,13 @@ import CryptoKit
             let s = try Store(path: live)
             await s.setTrustKey(key)
             try await s.backUp(to: copy)
-            try await s.approvePlugin(id: "asc", fingerprint: "sha-new", by: "you")   // after the backup
+            try await s.approvePlugin(id: "asc", fingerprint: "sha-new", permissionsHash: "p", by: "you")   // after the backup
         }
         try JSONSerialization.data(withJSONObject: ["path": copy, "kind": "full"]).write(to: Resilience.pendingRestoreFile(dir))
         #expect(Resilience.applyPendingRestore(support: dir) != nil)
         let back = try Store(path: live)
         await back.setTrustKey(key)
-        #expect(try await back.isPluginApproved(id: "asc", fingerprint: "sha-new"))     // kept, still signed
+        #expect(try await back.isPluginApproved(id: "asc", fingerprint: "sha-new", permissionsHash: "p"))     // kept, still signed
     }
 }
 

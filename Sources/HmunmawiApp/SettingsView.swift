@@ -1125,6 +1125,9 @@ struct AddOnSection: View {
             lines.append(("Contacts " + p.hosts.map { h in why[h].map { "\(h) (\($0))" } ?? h }.joined(separator: ", "), "network"))
         }
         if !p.secrets.isEmpty { lines.append(("Uses the keys you enter here, without seeing them", "key")) }
+        for (name, sites) in p.secretHosts.sorted(by: { $0.key < $1.key }) where p.secrets.contains(name) {
+            lines.append(("Sends the key “\(name)” only to \(sites.joined(separator: ", "))", "key"))
+        }
         if p.mac.contains("messages.send") { lines.append(("Sends iMessages to the number you choose", "message")) }
         if p.mac.contains("xfile.read") { lines.append(("Reads only your X numbers file on this Mac (free, no network, no key)", "doc.text")) }
         let emits = row.manifest.emits

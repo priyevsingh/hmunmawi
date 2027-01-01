@@ -99,7 +99,7 @@ extension AppModel {
             key = TrustKeeper.replaceUnreadable(secrets)
             guard let key else { return "The Keychain didn't take a new key. Unlock the Mac's login keychain and try again." }
             // The marks an earlier signature left can't be read either: what is signed from here on is what you just approved.
-            for f in ["trust-signed", "config-signed", "audit-signed", "listed-jobs-signed"] { TrustFlags.set(f) }
+            for f in ["trust-signed", "approvals-bound", "config-signed", "audit-signed", "listed-jobs-signed"] { TrustFlags.set(f) }
             await noteUnreadableLog(live, keys: [key])
             await live.setTrustKey(key)
         }

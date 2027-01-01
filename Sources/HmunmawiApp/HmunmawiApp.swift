@@ -84,7 +84,7 @@ struct HmunmawiApp: App {
                         failed.withLock { $0 = true }
                         continue
                     }
-                    // Signed on its permissions, like an approval in Settings, so a re-signed build still counts.
+                    // Signed like an approval in Settings: on what it may do and its exact files.
                     try await store.approvePlugin(id: id, fingerprint: plugin.fingerprint,
                                                   permissionsHash: ApprovedPermissions(plugin.manifest).stableHash(), by: "you (command line)")
                     print("approved \(id)")
