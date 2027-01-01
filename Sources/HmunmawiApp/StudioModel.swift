@@ -105,8 +105,12 @@ final class StudioModel {
     var money = StudioLedger.State()
     /// Services with a saved Studio key.
     var keys: Set<StudioServiceID> = []
-    /// The paid buttons on the page.
-    var offers = PaidOffers()
+    /// The paid buttons on the page, always those of the step the Short is at.
+    var offers: PaidOffers {
+        get { short.map(fixedOffers.fitting) ?? PaidOffers() }
+        set { fixedOffers = newValue }
+    }
+    private var fixedOffers = PaidOffers()
     var picking = false
     private(set) var settingCover = false
     private(set) var hasPresenter = false
@@ -346,7 +350,7 @@ final class StudioModel {
         if let s, let p = shown, p.approval.shortID != s.id || s.state != .ready { shown = nil }
         await watchDownloads()
         let paid = StudioPrefs.withKey ? await engine.paidOffers(id, onScreen: pageShown) : PaidOffers()
-        if short?.id == id, paid != offers { offers = paid }
+        if short?.id == id, paid != fixedOffers { offers = paid }
         if s?.state == .ready { await fix() } else { publishProblem = nil }
     }
 

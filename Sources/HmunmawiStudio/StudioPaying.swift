@@ -47,6 +47,21 @@ public struct PaidOffer: Sendable, Equatable, Identifiable {
     }
     /// The most this can cost.
     public var price: MicroUSD { agreed.parts.reduce(0) { $0 + $1.price } }
+    var parts: [Int] { agreed.parts.map(\.part) }
+}
+
+extension Short {
+    /// The step it is at, also while it shows a problem with a paid run.
+    var paidStep: ShortState { state == .problem && problem?.way == .payAgain ? resume ?? .idea : state }
+
+    /// What the main paid button would make right now: the picture, or the clips that are missing.
+    var paidParts: [Int] {
+        switch paidStep {
+        case .picture: picture == nil ? [PaidRun.picture] : Array(lines.indices)
+        case .clips: clipsMissing
+        default: []
+        }
+    }
 }
 
 /// The paid buttons of one Short right now.
@@ -60,6 +75,13 @@ public struct PaidOffers: Sendable, Equatable {
     /// Something differs from what the owner last saw here: a new look (`looked`) comes before any paid click.
     public var changed = false
     public init() {}
+
+    /// Only what belongs to the step this Short is at now. A price of the step before never stands on the button of the next.
+    public func fitting(_ s: Short) -> PaidOffers {
+        guard let main else { return self }
+        guard main.short == s.id, main.parts == s.paidParts else { return PaidOffers() }
+        return self
+    }
 }
 
 extension StudioEngine {
@@ -85,20 +107,9 @@ extension StudioEngine {
         return try StudioFolder(folder).file(name, maxBytes: 50_000_000)
     }
 
-    /// The step a Short is at, also while it shows a problem with a paid run.
-    private func step(_ s: Short) -> ShortState { s.state == .problem && s.problem?.way == .payAgain ? s.resume ?? .idea : s.state }
-
-    private func wanted(_ s: Short) -> [Int] {
-        switch step(s) {
-        case .picture: s.picture == nil ? [PaidRun.picture] : Array(s.lines.indices)
-        case .clips: s.clipsMissing
-        default: []
-        }
-    }
-
     /// What the main paid button would stand for right now, or nil.
     private func current(_ id: String) -> PaidOffer.Agreed? {
-        guard let p = tools.paying, let (s, folder) = try? load(id), !s.isMaking, case let parts = wanted(s), !parts.isEmpty else { return nil }
+        guard let p = tools.paying, let (s, folder) = try? load(id), !s.isMaking, case let parts = s.paidParts, !parts.isEmpty else { return nil }
         return try? agreed(s, folder, parts, p)
     }
 
@@ -124,7 +135,7 @@ extension StudioEngine {
         do {
             let state = await p.ledger.state()
             let (s, folder) = try load(id)
-            let parts = wanted(s)
+            let parts = s.paidParts
             guard !s.isMaking, making[id] == nil, !parts.isEmpty else { offers = offers.filter { $0.value.short != id }; return made }
             if let why = state.stopped { made.problem = why }
             func fix(_ parts: [Int]) throws -> PaidOffer {
@@ -132,7 +143,7 @@ extension StudioEngine {
                 if let same = offers.values.first(where: { $0.agreed == a }) { return same }
                 return PaidOffer(id: UUID(), agreed: a)
             }
-            let main = try fix(parts), another = step(s) == .picture && s.picture != nil ? try fix([PaidRun.picture]) : nil
+            let main = try fix(parts), another = s.paidStep == .picture && s.picture != nil ? try fix([PaidRun.picture]) : nil
             if made.problem == nil, main.price > state.left {
                 made.problem = "Your monthly limit of \(state.limit.dollars) doesn't allow this: \(state.left.droppedDollars) is left and it can cost up to \(main.price.dollars)."
             }
@@ -151,7 +162,8 @@ extension StudioEngine {
         guard let o = offers[click], let p = tools.paying, !paidChanged.contains(o.short) else { throw StudioError(Self.changedText) }
         offers = offers.filter { $0.value.short != o.short }   // the button beside it was for the same moment
         let (s, folder) = try load(o.short)
-        guard !s.isMaking, try agreed(s, folder, o.agreed.parts.map(\.part), p) == o.agreed else { throw StudioError(Self.changedText) }
+        let another = o.parts == [PaidRun.picture] && s.paidStep == .picture
+        guard !s.isMaking, another || o.parts == s.paidParts, try agreed(s, folder, o.parts, p) == o.agreed else { throw StudioError(Self.changedText) }
         paidSeen[o.short] = o.agreed
         return try await begin(o.agreed, free: false)
     }
@@ -409,7 +421,7 @@ extension StudioEngine {
     @discardableResult
     public func goOn(_ id: String) async -> Bool {
         guard let p = tools.paying, opened, making[id] == nil, let (s, folder) = try? load(id), !s.isMaking, s.warnings.isEmpty, s.redo == nil, s.state == .picture || s.state == .clips else { return false }
-        let parts = wanted(s)
+        let parts = s.paidParts
         guard !parts.isEmpty, await p.ledger.freeParts(id, of: parts) == parts else { return false }
         do { _ = try await begin(try agreed(s, folder, parts, p), free: true); return true } catch {
             await p.ledger.endFree(id)

@@ -86,6 +86,23 @@ private extension Studio {
         #expect(s.service.parts.last == 2 && s.service.count == 6)
     }
 
+    /// The page shows a Short as soon as it changes and asks for its prices after that: in between, no price of another step.
+    @Test func aPriceStandsOnlyOnTheButtonOfItsOwnStep() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.setUp()
+        let id = try await s.atPicture()
+        let picture = await s.engine.paidOffers(id)
+        #expect(picture.fitting(try await s.engine.short(id)).main?.price == 80_000)
+        _ = try await s.engine.pay(#require(picture.main).id); try await s.still(id)
+        #expect(picture.fitting(try await s.engine.short(id)) == PaidOffers())
+        let clips = await s.engine.paidOffers(id)
+        _ = try await s.engine.pay(#require(clips.main).id); try await s.reach(id, .ready)
+        _ = try await s.engine.redoClip(id, 2)
+        let again = try await s.engine.short(id)
+        for old in [picture, clips] { #expect(old.fitting(again) == PaidOffers()) }
+        let now = await s.engine.paidOffers(id).fitting(again)
+        #expect(now.main?.price == 600_000 && now.main?.words == ["3. c"])
+    }
+
     @Test func aClickWorksOnceAndOnlyForWhatWasShown() async throws {
         let s = try Studio(); defer { s.clean() }; try await s.setUp()
         let id = try await s.pictured()
