@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 import HmunmawiCore
 
-/// The one way Hmunmawi uses a Safari tab on its own (X unfollows and numbers, the Zoho reader, Payouts, Offer codes).
+/// The one way Hmunmawi uses a Safari tab on its own (X unfollows and numbers, the Zoho reader, Payouts, Offer codes, Studio on Google Flow).
 ///
 /// 1. A job that needs a page opens its OWN new tab, does its work and closes it, whatever happened. It never depends
 ///    on a tab already being open.
@@ -19,7 +19,7 @@ enum SafariAuto {
     static let tagPrefix = "hm-auto:"
     static let legacyMarks = ["hmwatch", "etm-uf-", "hm-uf-", "etm-auto"]
     /// Pages automation opens. A sweep only looks at tabs on these hosts.
-    static let sweepHosts = ["x.com", "mail.zoho.", "platform.claude.com", "accounts.google.com", "appstoreconnect.apple.com"]
+    static let sweepHosts = ["x.com", "mail.zoho.", "platform.claude.com", "accounts.google.com", "appstoreconnect.apple.com", "flow.google.com"]
     static let leftoverAfter: TimeInterval = 120
 
     enum Failure: Error, Equatable { case busy, noTab, script(String) }
@@ -69,7 +69,7 @@ enum SafariAuto {
             let end = Date.now.addingTimeInterval(timeout)
             while flock(f, LOCK_EX | LOCK_NB) != 0 {
                 if Date.now >= end { _ = Darwin.close(f); throw Failure.busy }
-                try? await Task.sleep(for: .seconds(poll))
+                do { try await Task.sleep(for: .seconds(poll)) } catch { _ = Darwin.close(f); throw error }   // cancelled: never spins
             }
             fd = f
         }

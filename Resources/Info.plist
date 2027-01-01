@@ -28,7 +28,7 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Hmunmawi uses Messages to send alerts to your own phone number when your rules say so, Mail to read the list of replies to your outreach if you choose Apple Mail, and Safari only for a tracker page you ask it to read or the Zoho Mail source you switch on.</string>
+	<string>Hmunmawi uses Messages to send alerts to your own phone number when your rules say so, Mail to read the list of replies to your outreach if you choose Apple Mail, and Safari only for a tracker page you ask it to read, the Zoho Mail source you switch on, or Google Flow when Studio makes your video there.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Hmunmawi adds an event to its own "Hmunmawi" calendar when a routine you switched on "Also put it in my Calendar" has something to tell you. It does not read or change your other calendars.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>

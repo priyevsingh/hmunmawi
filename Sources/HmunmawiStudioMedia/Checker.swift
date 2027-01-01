@@ -37,8 +37,17 @@ public struct Checker: Sendable {
         let clip = try await MediaFiles.clip(source)
         let image = try await Self.still(clip.asset, at: clip.seconds / 2, side: Self.thumbnailSide)
         let sound = try MediaFiles.sound(clip)
+        var likeness: [Double]?
+        if let lines = item.lines, !lines.isEmpty, lines.count <= 20, let language = item.language {
+            let spoken = folder.temporary.appending(path: "check.wav")
+            defer { try? FileManager.default.removeItem(at: spoken) }
+            if (try? SpeechWords.write(sound, to: spoken)) != nil, let heard = await SpeechWords.heard(in: spoken, language: language) {
+                let said = heard.map(\.text).joined(separator: " ")
+                likeness = lines.map { Captions.likeness($0, said, language: language) }
+            }
+        }
         return .init(file: item.file, kind: .clip, picture: try save(image, name: item.name, side: Self.thumbnailSide), seconds: clip.seconds,
-                     hasSound: sound.left.contains { abs($0) > 0.001 } || sound.right.contains { abs($0) > 0.001 }, upright: clip.size.height > clip.size.width)
+                     hasSound: sound.left.contains { abs($0) > 0.001 } || sound.right.contains { abs($0) > 0.001 }, upright: clip.size.height > clip.size.width, likeness: likeness)
     }
 
     static func still(_ asset: AVAsset, at seconds: Double, side: Int) async throws -> CGImage {

@@ -32,7 +32,8 @@ import Testing
         func height<V: View>(_ c: NSHostingController<V>) -> CGFloat { c.sizeThatFits(in: CGSize(width: 400, height: 10_000)).height }
         for h in [40.0, 120, 60] {
             size.height = h
-            try await Task.sleep(for: .milliseconds(100))
+            // Other tests share the main thread: wait until the plain stack has the change, then the grid must have it too.
+            for _ in 0..<50 { try await Task.sleep(for: .milliseconds(100)); if abs(height(stack) - h - 20) < 0.5 { break } }
             #expect(abs(height(stack) - h - 20) < 0.5)
             #expect(abs(height(grid) - h) < 0.5)
         }

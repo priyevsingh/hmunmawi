@@ -4,7 +4,7 @@
       "id": "flow",
       "name": "Google Flow",
       "address": "https://labs.google/fx/tools/flow",
-      "setupHelp": "Google recommends Chrome or Edge for Flow.",
+      "setupHelp": "Google recommends Chrome or Edge for Flow. Studio itself works in Safari.",
       "agentHelp": "If Flow shows a switch called Agent, turn it on first. Allow it when it asks before using credits.",
       "allClipsFirst": true,
       "creditsPerClip": 24,

@@ -357,7 +357,10 @@ public actor StudioEngine {
     }
 
     /// Takes in files from the website: each is checked by the helper first and shown before it is used.
-    public func add(_ files: [URL], to id: String, clip: Int? = nil) async throws -> Short {
+    public func add(_ files: [URL], to id: String, clip: Int? = nil) async throws -> Short { try await take(files, to: id, clip: clip, byWords: false).short }
+
+    /// `byWords`: the clips come in any order, so each one goes to the line it says. `sure`: every clip clearly says its line.
+    func take(_ files: [URL], to id: String, clip: Int?, byWords: Bool) async throws -> (short: Short, sure: Bool) {
         let (start, folder) = try load(id)
         try mustBe(start, .picture, .clips); try notMaking(start)
         try enoughSpace(folder)
@@ -368,19 +371,21 @@ public actor StudioEngine {
             do {
                 let raw = try bring(file, into: folder)
                 names[raw] = StudioScript.clean(file.lastPathComponent, 80)
-                items.append(.init(file: raw, kind: nil, name: (wantsPicture ? "picture-" : "clip-") + UUID().uuidString.prefix(8).lowercased()))
+                items.append(.init(file: raw, kind: nil, name: (wantsPicture ? "picture-" : "clip-") + UUID().uuidString.prefix(8).lowercased(),
+                                   lines: byWords && !wantsPicture ? start.lines.map(\.text) : nil, language: byWords ? start.language : nil))
             } catch { refused.append((error as? StudioError)?.message ?? "A file can't be opened.") }
         }
         var answers: [StudioIntake.Answer] = []
         if !items.isEmpty {
             do { answers = try await checked(StudioIntake(items: items), folder) } catch { drop(items.map(\.file), folder); throw error }
         }
+        let order = byWords && clip == nil && start.clipsMissing == Array(start.lines.indices) ? FlowOrder.places(answers.map { $0.likeness ?? [] }) : nil
         var leftover: [String?] = items.map(\.file) + answers.map(\.picture)
         defer { drop(leftover, folder) }
         let result = try change(id) { s in
             // Stopped or moved on while the files were being checked: they aren't used.
             guard s.state == start.state, s.redo == start.redo, !s.isMaking else { throw StudioError("This Short moved on in the meantime, so the files weren't used.") }
-            for a in answers {
+            for (n, a) in answers.enumerated() {
                 let name = names[a.file] ?? "A file"
                 if let p = a.problem { refused.append(p.replacingOccurrences(of: a.file, with: name)); continue }
                 guard let picture = a.picture else { continue }
@@ -392,7 +397,7 @@ public actor StudioEngine {
                     if (a.seconds ?? 0) > 20, s.clips.count > 1 {
                         refused.append("“\(name)” looks like one joined video. Use one text per clip instead, so each clip is its own file."); continue
                     }
-                    guard let place = clip ?? s.clipsMissing.first else { refused.append("“\(name)” wasn't needed: all clips are there."); continue }
+                    guard let place = clip ?? order?.places[n] ?? s.clipsMissing.first else { refused.append("“\(name)” wasn't needed: all clips are there."); continue }
                     if let old = s.clips[place] { leftover += [old.file, old.picture] }
                     if s.redo == place, let old = s.kept { leftover += [old.file, old.picture]; s.kept = nil }
                     s.clips[place] = .init(file: a.file, picture: picture, seconds: a.seconds ?? 0, hasSound: a.hasSound ?? false)
@@ -402,7 +407,7 @@ public actor StudioEngine {
             s.refused = Array(refused.prefix(20))
             s.taken = Array(((s.taken ?? []) + files.prefix(20).compactMap(StudioPickup.mark)).suffix(200))
         }
-        return result
+        return (result, order?.sure ?? false)
     }
 
     /// Downloads handed in already, for any Short that changed since then.

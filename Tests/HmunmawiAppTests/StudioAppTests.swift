@@ -332,8 +332,8 @@ private struct YouTube: StudioTransport {
     @Test func pageAndCommandsDoTheSame() throws {
         let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
         func read(_ p: String) throws -> String { try String(contentsOf: src.appending(path: p), encoding: .utf8) }
-        let engine = Set((try read("HmunmawiStudio/StudioEngine.swift") + read("HmunmawiStudio/StudioPaying.swift")).matches(of: /public func (\w+)\(/).map { String($0.output.1) })
-        let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift", "StudioMoney.swift", "StudioPaidViews.swift", "StudioYouTube.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
+        let engine = Set((try read("HmunmawiStudio/StudioEngine.swift") + read("HmunmawiStudio/StudioPaying.swift") + read("HmunmawiStudio/StudioFlow.swift")).matches(of: /public func (\w+)\(/).map { String($0.output.1) })
+        let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift", "StudioMoney.swift", "StudioPaidViews.swift", "StudioYouTube.swift", "StudioFlow.swift", "StudioFlowViews.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
         let commands = try read("HmunmawiApp/StudioCommands.swift")
         func used(_ text: String) -> Set<String> { Set(text.matches(of: /\b(?:e|engine|\$0)\??\.(\w+)\(/).map { String($0.output.1) }).intersection(engine) }
         let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover", "shownFiles", "takenFiles", "collectOnly", "newSignIn"]

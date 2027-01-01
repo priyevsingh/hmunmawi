@@ -141,6 +141,9 @@ struct StudioAccount: Codable, Equatable, Identifiable {
     var day = ""
     /// When it resets, in seconds since 1970; 0 when not given.
     var resets = 0.0
+    /// For Google Flow: the project's address, and a fingerprint of the signed-in account (never its address). Missing until chosen.
+    var flowProject: String?
+    var flowMark: String?
 }
 
 /// A topic the user or an agent wrote down.
@@ -270,7 +273,7 @@ final class StudioModel {
     func setOn(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: StudioPrefs.onKey)
         if on { Task { await act { _ = $0 } } } else {
-            pickup = nil; cancelSignIn(); watchedState = .unknown
+            pickup = nil; cancelSignIn(); watchedState = .unknown; StudioFlow.shared.stop()
             for w in powerWatch { NotificationCenter.default.removeObserver(w) }
             powerWatch = []
             // Kept: a paid call is left to finish, and it says so here.
@@ -474,7 +477,7 @@ final class StudioModel {
         await act { self.short = try await $0.short(id) }
     }
 
-    static func plain(_ error: any Error) -> String {
+    nonisolated static func plain(_ error: any Error) -> String {
         (error as? StudioError)?.message ?? (error as? YouTubeProblem)?.text ?? (error as? WireError)?.message
             ?? (error is URLError ? "YouTube can't be reached right now." : "Something went wrong. Try again.")
     }
@@ -616,7 +619,8 @@ final class StudioModel {
 
     /// Looks at Downloads only while a Short waits for files and the website was opened for it.
     private func watchDownloads() async {
-        guard let s = short, s.state == .picture || s.state == .clips, let since = s.openedSite, s.state == .picture ? s.picture == nil : !s.clipsMissing.isEmpty else { pickup = nil; return }
+        // While Studio itself downloads from Flow, nobody else takes files out of Downloads.
+        guard !StudioFlow.shared.busy, let s = short, s.state == .picture || s.state == .clips, let since = s.openedSite, s.state == .picture ? s.picture == nil : !s.clipsMissing.isEmpty else { pickup = nil; return }
         if pickup?.id == s.id, pickup?.since == since { return }
         let taken = await engine?.takenFiles(since: since) ?? []
         guard short?.id == s.id, short?.openedSite == since, pickup?.id != s.id || pickup?.since != since else { return }

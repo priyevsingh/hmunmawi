@@ -9,7 +9,7 @@ enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
     static let noKey = "The owner makes videos on a website, so nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow"]
 
     /// Runs one command. `agent` may be told to write the words itself, or use the owner's paid AI key only when allowed.
     static func run(_ command: String, _ args: [String: String], agent: String) async -> [String: Any] {
@@ -86,6 +86,25 @@ enum StudioCommands {
                 guard let url = studio.siteAddress, StudioModel.browse(url) else { return bad("No website is set in Settings → Studio.") }
                 await studio.refresh()
                 return ["ok": true, "result": "The video website is open in the owner's browser. Next: studio-prompt for the text, studio-clips-add for the files."]
+            case "studio-flow-check":
+                let flow = StudioFlow.shared
+                guard StudioPrefs.site == "flow", !StudioPrefs.withKey else { return bad("The owner doesn't use Google Flow.") }
+                if flow.checking { return ["ok": true, "result": ["state": "checking", "now": flow.paused ? "waiting until nobody uses the Mac" : flow.line, "next_step": "studio-flow-check result=yes in a few seconds."]] }
+                if args["result"] == "yes" {
+                    if let p = flow.checkProblem { return bad(p) }
+                    guard let r = flow.report else { return bad("There is no result yet. studio-flow-check starts a check.") }
+                    return ["ok": true, "result": r]
+                }
+                guard !flow.busy else { return bad(StudioFlow.busyText) }
+                var project: String?
+                if let raw = args["project"] { guard let p = FlowAddress.project(raw) else { return bad("Give project=<address of a Flow project>.") }; project = p }
+                let n = args["download"].map { Int($0) ?? -1 } ?? 0
+                guard (0...4).contains(n) else { return bad("download= takes a number from 1 to 4.") }
+                // Into the Short's own folder, beside its files: it isn't used for the Short by that.
+                var folder: URL?
+                if args["id"] != nil { folder = await e.folder(try await pick(args, e).id)?.appending(path: "from-flow", directoryHint: .isDirectory) }
+                flow.check(project: project, downloads: n, folder: folder)
+                return ["ok": true, "result": ["state": "started", "note": "Safari comes to the front and the mouse may move; leave the Mac alone. Nothing is made and no credits are used.", "next_step": "studio-flow-check result=yes in about a minute."]]
             case "studio-clips-add":
                 let s = try await pick(args, e)
                 let files = try (args["files"] ?? "").split(separator: "|").map { try allowed(String($0)) }

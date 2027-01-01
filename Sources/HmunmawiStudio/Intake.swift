@@ -11,7 +11,12 @@ public struct StudioIntake: Codable, Sendable {
         public var kind: Kind?
         /// Name (without ending) of the safe copies to make.
         public var name: String
-        public init(file: String, kind: Kind?, name: String) { self.file = file; self.kind = kind; self.name = name }
+        /// Of a clip: say how much its spoken words are like each of these lines, in this language.
+        public var lines: [String]?
+        public var language: String?
+        public init(file: String, kind: Kind?, name: String, lines: [String]? = nil, language: String? = nil) {
+            self.file = file; self.kind = kind; self.name = name; self.lines = lines; self.language = language
+        }
     }
     /// What the helper found. `problem` is set when the file was refused.
     public struct Answer: Codable, Sendable, Equatable {
@@ -23,9 +28,11 @@ public struct StudioIntake: Codable, Sendable {
         public var hasSound: Bool?
         public var upright: Bool?
         public var problem: String?
-        public init(file: String, kind: Kind? = nil, picture: String? = nil, seconds: Double? = nil, hasSound: Bool? = nil, upright: Bool? = nil, problem: String? = nil) {
+        /// One number per asked line, 0 to 1. Missing when this Mac can't recognise the language.
+        public var likeness: [Double]?
+        public init(file: String, kind: Kind? = nil, picture: String? = nil, seconds: Double? = nil, hasSound: Bool? = nil, upright: Bool? = nil, problem: String? = nil, likeness: [Double]? = nil) {
             self.file = file; self.kind = kind; self.picture = picture; self.seconds = seconds
-            self.hasSound = hasSound; self.upright = upright; self.problem = problem
+            self.hasSound = hasSound; self.upright = upright; self.problem = problem; self.likeness = likeness
         }
     }
     package static let askName = "check.json", answerName = "checked.json"

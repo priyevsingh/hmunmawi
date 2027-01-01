@@ -6,6 +6,7 @@ struct StudioHow: View {
     @AppStorage("HMStudioHowOpen") private var open = true
     @AppStorage("HMStudioYouTube") private var youTube = false
     @AppStorage("HMStudioWay") private var way = "site"
+    @AppStorage(StudioPrefs.flowWayKey) private var flowWay = "auto"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -14,7 +15,7 @@ struct StudioHow: View {
             }
             .buttonStyle(.plain).accessibilityIdentifier("studio.how").accessibilityValue(open ? "Shown" : "Hidden")
             if open {
-                KitCard { StudioHowCard(site: studio.site?.name ?? "the video website", withKey: way == "key", channel: youTube ? studio.channelName ?? "your channel" : nil) }
+                KitCard { StudioHowCard(site: studio.site?.name ?? "the video website", withKey: way == "key", itself: studio.site?.id == "flow" && flowWay != "hand", channel: youTube ? studio.channelName ?? "your channel" : nil) }
             }
         }
     }
@@ -24,6 +25,8 @@ struct StudioHow: View {
 struct StudioHowCard: View {
     let site: String
     let withKey: Bool
+    /// Studio works on the website itself.
+    var itself = false
     /// Nil while YouTube isn't connected.
     let channel: String?
 
@@ -31,13 +34,15 @@ struct StudioHowCard: View {
         VStack(alignment: .leading, spacing: 16) {
             lane("1", "Make the clips", withKey ? "With your own key" : "On \(site), using the account you are signed in to there",
                  withKey ? [("hand.tap", "You see the price and say yes"), ("sparkles", "Studio orders the clips, paid by your key"), ("film.stack", "The clips arrive")]
+                 : itself ? [("hand.tap", "You press start"), ("cursorarrow.click", "Studio works there in Safari"), ("eye", "You check the picture"), ("film.stack", "The clips arrive")]
                          : [("doc.on.doc", "Studio copies the text"), ("sparkles", "You press create"), ("arrow.down.circle", "You download"), ("film.stack", "Studio takes the files")])
             Divider()
             lane("2", channel == nil ? "Keep the video" : "Publish on YouTube", channel.map { "Always \($0), from inside Hmunmawi" } ?? "YouTube isn't connected",
                  channel == nil ? [("wand.and.stars", "Studio finishes it"), ("eye", "You watch it"), ("externaldrive", "Saved on this Mac")]
                                 : [("wand.and.stars", "Studio finishes it"), ("eye", "You watch it"), ("checkmark.circle", "You say yes"), ("calendar", "Public on your days")])
             if !withKey {
-                Label(channel == nil ? "Studio can't see your credits. Choose your account and enter what's left."
+                Label(itself ? "Studio reads your credits there before it starts anything and never buys any. Leave the mouse alone while it clicks. Prefer to do it yourself? Choose By hand in Studio settings."
+                                     : channel == nil ? "Studio can't see your credits. Choose your account and enter what's left."
                                      : "Switching accounts on \(site) doesn't change your YouTube channel. Studio can't see your credits: choose your account and enter what's left.",
                       systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

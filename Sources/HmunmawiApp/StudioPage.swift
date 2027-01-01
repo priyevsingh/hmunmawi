@@ -327,6 +327,7 @@ private struct StudioMake: View {
     @State private var words = false
     @State private var texts = false
     @State private var over = false
+    @AppStorage(StudioPrefs.flowWayKey) private var flowWay = "auto"
 
     /// With the owner's key; clips that are all there already are used the same way as from a website.
     private var paid: Bool { short.isMaking || (StudioPrefs.withKey && !(short.state == .clips && short.clipsMissing.isEmpty)) }
@@ -335,7 +336,7 @@ private struct StudioMake: View {
 
     var body: some View {
         StudioSplit {
-            if paid { StudioPaidStep(studio: studio, short: short) { words = true } } else if short.state == .picture, let p = short.picture { look(p) } else if short.state == .clips, short.clipsMissing.isEmpty { got } else { press }
+            if paid { StudioPaidStep(studio: studio, short: short) { words = true } } else if short.state == .picture, let p = short.picture { look(p) } else if short.state == .clips, short.clipsMissing.isEmpty { got } else if StudioPrefs.flowItself, flowWay != "hand" { StudioFlowStep(studio: studio, short: short) { words = true }; if short.state == .clips, short.clipsArrived > 0 { clips } } else { press }
             if !short.warnings.isEmpty { Label(short.warnings.joined(separator: " "), systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true) }
             if !short.refused.isEmpty { Text(short.refused.joined(separator: "\n")).font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true) }
             if let b = studio.busy { HStack { ProgressView().controlSize(.small); Text(b).foregroundStyle(.secondary) } }
@@ -383,9 +384,9 @@ private struct StudioMake: View {
     }
 
     @ViewBuilder private func look(_ p: String) -> some View {
-        StudioTitle(text: "Does your presenter look right?", sub: "Check the face, hands, outfit and place.")
+        StudioTitle(text: "Does your presenter look right?", sub: "Check the face, hands, outfit and place.\(StudioPrefs.flowItself && StudioPrefs.flowAgreed ? studio.site?.creditsPerClip.map { " With your yes Studio makes the clips on Google Flow, for about \($0 * short.lines.count) credits." } ?? "" : "")")
         HStack {
-            Button("Yes, make the video") { Task { await studio.act { _ = try await $0.usePicture(short.id, p) } } }.buttonStyle(.pillProminent).accessibilityIdentifier("studio.usePicture")
+            Button("Yes, make the video") { Task { if await studio.act(nil, { _ = try await $0.usePicture(short.id, p) }) { StudioFlow.shared.start(short.id) } } }.buttonStyle(.pillProminent).accessibilityIdentifier("studio.usePicture")
             Button("Try another") { Task { await studio.act { _ = try await $0.byOwner(short.id) { try $0.anotherPicture(short.id) } } } }
             Button("Show the words") { words = true }
             StudioStop(studio: studio, id: short.id)

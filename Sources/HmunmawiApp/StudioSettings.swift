@@ -25,7 +25,7 @@ struct StudioForm: View {
                 }
                 .accessibilityIdentifier("settings.studio")
             } footer: {
-                Text("Use a video website with your own account there, or your own key. With a website Hmunmawi never pays for anything and never presses its create button. With your key it pays only after your click or inside \u{201C}Make Shorts by itself\u{201D}, up to your monthly limit. A video goes to YouTube only after you click \u{201C}Yes, schedule it\u{201D} for it.")
+                Text("Use a video website with your own account there, or your own key. With a website Hmunmawi never pays for anything or buys credits. On Google Flow it can press the create button for you, which uses the credits you have there; choose \u{201C}By hand\u{201D} to do it yourself. With your key it pays only after your click or inside \u{201C}Make Shorts by itself\u{201D}, up to your monthly limit. A video goes to YouTube only after you click \u{201C}Yes, schedule it\u{201D} for it.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if on { choices }
@@ -58,6 +58,7 @@ struct StudioForm: View {
                 LabeledContent("Its address") { TextField("", text: $address, prompt: Text("https://")).multilineTextAlignment(.trailing).frame(width: 320).accessibilityLabel("Address of the video website") }
                 if !address.isEmpty, InputCheck.httpsURL(address) == nil { Text("The address must start with https://").font(.callout).foregroundStyle(Brand.caution) }
             }
+            if site == "flow" || site.isEmpty { StudioFlowRows(studio: studio) }
             StudioAccountRows(studio: studio)
             }
             LabeledContent {
@@ -145,7 +146,7 @@ private struct StudioAccountRows: View {
                 }
             } label: {
                 Text("Credits left")
-                Text(account.day.isEmpty ? "The number your video website shows. Only for the estimate on the page." : "You typed this on \(account.day).")
+                Text(account.day.isEmpty ? "The number your video website shows. Only for the estimate on the page." : "As of \(account.day).")
             }
             LabeledContent {
                 if account.resets > 0 {
