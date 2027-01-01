@@ -447,7 +447,8 @@ extension Resilience {
                 if !mainA.isEmpty, !curA.isEmpty {
                     // The signature travels with its approval when both files have it (an older backup doesn't).
                     let sig = mainA.contains("signature") && curA.contains("signature")
-                    // What it covers goes along, or the signature wouldn't match.
+                    // What it covers goes along, or the signature wouldn't match. The same approval in both files: the
+                    // one from before the restore wins, as it may have been signed again since the backup.
                     let extra = (sig ? ["signature"] : []) + (mainA.contains("permissions_sha") && curA.contains("permissions_sha") ? ["permissions_sha"] : [])
                     let more = extra.map { ", " + $0 }.joined()
                     try db.execute("""
@@ -455,7 +456,7 @@ extension Resilience {
                         SELECT plugin_id, manifest_sha, approved_at, approved_by\(more) FROM cur.plugin_approvals WHERE true
                         ON CONFLICT(plugin_id) DO UPDATE SET manifest_sha = excluded.manifest_sha,
                           approved_at = excluded.approved_at, approved_by = excluded.approved_by\(extra.map { ", \($0) = excluded.\($0)" }.joined())
-                        WHERE excluded.approved_at > main.plugin_approvals.approved_at
+                        WHERE excluded.approved_at >= main.plugin_approvals.approved_at
                         """)
                 }
             }

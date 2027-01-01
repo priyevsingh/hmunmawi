@@ -456,6 +456,58 @@ private struct Rig {
         #expect(try InstalledPlugin.load(from: dir).fingerprint == changed)
     }
 
+    /// An add-on folder whose program is a system tool: signed, with several architectures. Never run here.
+    private func signedProgram() throws -> (URL, URL) {
+        let dir = try makePluginFolder(), program = dir.appending(path: "plugin")
+        try FileManager.default.removeItem(at: program)
+        try Data(contentsOf: URL(fileURLWithPath: "/usr/bin/true")).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        return (dir, program)
+    }
+
+    @Test func aChangeInAnotherArchitectureChangesTheFingerprint() throws {
+        let (dir, program) = try signedProgram()
+        let before = try InstalledPlugin.load(from: dir).fingerprint
+        var bytes = try Data(contentsOf: program)
+        try #require(bytes.starts(with: [0xCA, 0xFE, 0xBA, 0xBE]))
+        func number(_ at: Int) -> Int { bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) } }
+        // The one for the other kind of Mac (0x01000007 Intel, 0x0100000C Apple silicon).
+        #if arch(arm64)
+        let other = 0x0100_0007
+        #else
+        let other = 0x0100_000C
+        #endif
+        let entry = try #require((0..<number(4)).map { 8 + $0 * 20 }.first { number($0) == other })
+        let middle = number(entry + 8) + number(entry + 12) / 4
+        bytes[middle] ^= 0xFF
+        try bytes.write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        #expect(InstalledPlugin.signedCodeHash(program) == nil)
+        #expect(try InstalledPlugin.load(from: dir).fingerprint != before)
+    }
+
+    /// Bytes after the signed part of a program keep its code hash, so the whole file counts then.
+    @Test func dataAddedToASignedProgramChangesTheFingerprint() throws {
+        let (dir, program) = try signedProgram()
+        let code = try #require(InstalledPlugin.signedCodeHash(program))
+        let before = try InstalledPlugin.load(from: dir).fingerprint
+        // The fingerprint of a normally signed program is still made from its code hash.
+        var hasher = SHA256()
+        hasher.update(data: try Data(contentsOf: dir.appending(path: "manifest.json")))
+        hasher.update(data: code)
+        #expect(before == hasher.finalize().map { String(format: "%02x", $0) }.joined())
+        var prints: Set<String> = [before]
+        for extra in ["one", "two"] {
+            let handle = try FileHandle(forWritingTo: program)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(extra.utf8))
+            try handle.close()
+            #expect(InstalledPlugin.signedCodeHash(program) == nil)
+            prints.insert(try InstalledPlugin.load(from: dir).fingerprint)
+        }
+        #expect(prints.count == 3)
+    }
+
     @Test func eventsOutsideTheDeclaredTypesAreDropped() async throws {
         let rig = try await Rig(folder: try makePluginFolder(emits: ["other.kind"]))
         await Engine(store: rig.store, host: rig.host, rules: []).poll("test")
@@ -587,6 +639,26 @@ import CryptoKit
         #expect(try await store.isPluginApproved(id: "new", fingerprint: "fp", permissionsHash: "p"))
         #expect(try await store.isPluginApproved(id: "mine", fingerprint: "fp", permissionsHash: "p"))
         #expect(try await !store.isPluginApproved(id: "renewed", fingerprint: "fp", permissionsHash: "p"))
+    }
+
+    @Test func aBackupFromBeforeDoesNotReplaceTheSameApprovalSignedAgain() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "hm-sig-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let live = dir.appending(path: "hmunmawi.sqlite").path, copy = dir.appending(path: "copy.sqlite").path
+        let key = SymmetricKey(size: .bits256)
+        do {
+            let s = try Store(path: live)
+            await s.setTrustKey(key)
+            try await earlierApproval(s, "mine", files: "fp", perms: "p", key: key)
+            try await s.backUp(to: copy)
+            #expect(try await s.bindApprovalsToFiles() == 1)                      // after the backup, same date
+        }
+        try JSONSerialization.data(withJSONObject: ["path": copy, "kind": "full"]).write(to: Resilience.pendingRestoreFile(dir))
+        #expect(Resilience.applyPendingRestore(support: dir) != nil)
+        let back = try Store(path: live)
+        await back.setTrustKey(key)
+        #expect(try await back.isPluginApproved(id: "mine", fingerprint: "fp", permissionsHash: "p"))
     }
 
     @Test func restoreCarriesSignatures() async throws {

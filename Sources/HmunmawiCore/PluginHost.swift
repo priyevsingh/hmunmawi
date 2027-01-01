@@ -69,18 +69,34 @@ public struct InstalledPlugin: Sendable, Equatable {
 
     /// The code-signing hash (cdhash) of a validly signed executable. It changes only when the code changes,
     /// not when the same code is re-signed, so rebuilding the app doesn't reset approvals needlessly.
+    /// Nil when anything in the file isn't covered by a valid signature (every architecture, nothing extra in the
+    /// file): the caller then counts the whole file.
     static func signedCodeHash(_ url: URL) -> Data? {
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(url.resolvingSymlinksInPath() as CFURL, [], &code) == errSecSuccess,
-              let code, SecStaticCodeCheckValidity(code, [], nil) == errSecSuccess
+              let code
+        else { return nil }
+        // The hash below is of this Mac's architecture only; the requirement makes the others come from the same signer.
+        var signer: SecRequirement?
+        guard SecCodeCopyDesignatedRequirement(code, [], &signer) == errSecSuccess, let signer,
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures), signer) == errSecSuccess
         else { return nil }
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
               let dict = info as? [String: Any],
               let unique = dict[kSecCodeInfoUnique as String] as? Data,
-              dict[kSecCodeInfoFlags as String] as? UInt32 != SecCodeSignatureFlags.adhoc.rawValue
+              let flags = dict[kSecCodeInfoFlags as String] as? UInt32, flags != SecCodeSignatureFlags.adhoc.rawValue
         else { return nil }
+        // Ad-hoc signed has no signer to compare, so a program with several architectures counts as a whole file.
+        if flags & SecCodeSignatureFlags.adhoc.rawValue != 0, hasSeveralArchitectures(url) { return nil }
         return unique
+    }
+
+    private static func hasSeveralArchitectures(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return true }
+        defer { try? handle.close() }
+        guard let magic = try? handle.read(upToCount: 4) else { return true }
+        return magic.starts(with: [0xCA, 0xFE, 0xBA])
     }
 }
 
