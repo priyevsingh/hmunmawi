@@ -41,7 +41,8 @@ final class FakeKeychain: KeychainBackend, @unchecked Sendable {
     func accounts() -> [String] { lock.lock(); defer { lock.unlock() }; return items.keys.sorted() }
 }
 
-@Suite struct KeychainIdentityChangeTests {
+/// One at a time: several tests change the same saved list of disconnected connections.
+@Suite(.serialized) struct KeychainIdentityChangeTests {
     private func store(_ k: FakeKeychain) -> KeychainSecretStore { KeychainSecretStore(service: "t", backend: k) }
 
     @Test func itemFromAnotherSignatureIsUnreadableButExists() throws {
