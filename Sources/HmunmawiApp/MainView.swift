@@ -58,6 +58,12 @@ enum Page: String, CaseIterable, Identifiable {
     case apps = "Apps"
     case log = "Log"
     case automations = "Automations"
+    case studio = "Studio"
+
+    /// The pages in the switch. Studio is there only while it is switched on.
+    static var shown: [Page] { StudioPrefs.isOn ? allCases : allCases.filter { $0 != .studio } }
+    /// A page by its name, when it is one you can open right now.
+    static func named(_ raw: String) -> Page? { Page(rawValue: raw.capitalized).flatMap { shown.contains($0) ? $0 : nil } }
 
     var id: Self { self }
 
@@ -67,6 +73,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .apps: "app.badge.fill"
         case .log: "tray.full.fill"
         case .automations: "point.3.connected.trianglepath.dotted"
+        case .studio: "film.stack"
         }
     }
 
@@ -100,6 +107,7 @@ struct MainView: View {
     let model: AppModel
     // `open Hmunmawi.app --args -HMPage Revenue` opens a page directly (handy for screenshots).
     @AppStorage("HMPage") private var page: Page = .today
+    @AppStorage(StudioPrefs.onKey) private var studioOn = false
     @State private var detail = DetailPresenter()
     @State private var permissions = Permissions.shared
     @AppStorage("HMSetupStep") private var setupStep = 0
@@ -145,6 +153,13 @@ struct MainView: View {
                         .accessibilityHidden(page != .automations)
                         .zIndex(page == .automations ? 1 : 0)
                 }
+                if studioOn, visited.contains(.studio) {
+                    StudioPage(model: model, isActiveTab: page == .studio)
+                        .opacity(page == .studio ? 1 : 0)
+                        .allowsHitTesting(page == .studio)
+                        .accessibilityHidden(page != .studio)
+                        .zIndex(page == .studio ? 1 : 0)
+                }
                 if visited.contains(.log) {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 24) {
@@ -161,7 +176,7 @@ struct MainView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(TrackpadSwipeHandler { direction in
-                let all = Page.allCases
+                let all = Page.shown
                 guard let idx = all.firstIndex(of: page) else { return }
                 let next = idx + direction
                 guard all.indices.contains(next) else { return }
@@ -181,6 +196,7 @@ struct MainView: View {
         .environment(detail)
         .environment(model)
         .onAppear {
+            if !studioOn, page == .studio { page = .today }   // remembered from before Studio was switched off
             visited.insert(page)
             if model.requestedApp != nil { page = .apps }
         }
@@ -192,6 +208,7 @@ struct MainView: View {
             visited.insert(new)
             detail.closeAll()
         }
+        .onChange(of: studioOn) { _, on in if !on, page == .studio { page = .today } }
         .onChange(of: model.requestedApp) { _, new in
             if new != nil { page = .apps }
         }
@@ -232,15 +249,15 @@ struct MainView: View {
             // Three spaces in one Liquid Glass switch; the story itself carries the rest.
             ToolbarItem(placement: .principal) {
                 Picker("Space", selection: $page) {
-                    ForEach(Page.allCases) { p in
+                    ForEach(studioOn ? Page.allCases : Page.shown) { p in
                         Text(p == .log && model.visibleWaiting.count > 0 ? "Log (\(model.visibleWaiting.count))" : p.rawValue).tag(p)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(minWidth: 440, idealWidth: 480)
+                .frame(minWidth: studioOn ? 520 : 440, idealWidth: studioOn ? 560 : 480)
                 .background {
-                    // ⌘1-⌘4 switch spaces (shortcuts only: one way to each page, no extra menu).
-                    ForEach(Page.allCases) { p in
+                    // ⌘1-⌘4 (and ⌘5 with Studio on) switch spaces (shortcuts only: one way to each page, no extra menu).
+                    ForEach(studioOn ? Page.allCases : Page.shown) { p in
                         Button("") { page = p }.keyboardShortcut(p.shortcut, modifiers: .command).hidden()
                     }
                 }

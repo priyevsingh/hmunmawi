@@ -10,10 +10,14 @@ actor IconCache {
     private var memory: [URL: NSImage] = [:]
     private let folder = URL.hmSupport.appending(path: "Icons", directoryHint: .isDirectory)
 
+    /// Where an icon is kept once it was loaded.
+    nonisolated func file(for url: URL) -> URL {
+        folder.appending(path: SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined() + ".png")
+    }
+
     func image(for url: URL) async -> NSImage? {
         if let hit = memory[url] { return hit }
-        let name = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
-        let file = folder.appending(path: "\(name).png")
+        let file = file(for: url)
         if let data = try? Data(contentsOf: file), let image = NSImage(data: data) {
             memory[url] = image
             return image

@@ -439,6 +439,18 @@ public actor StudioEngine {
         return words.indices.dropFirst(words.count / 2).first { i in words[i].count >= 3 && low.count { $0 == low[i] } == 1 }.map { words[$0] }
     }
 
+    /// A picture that belongs to no Short (the presenter): checked by the helper in a folder of its own, then the safe copy is kept.
+    public func importPicture(_ file: URL, to target: URL) async throws {
+        let fm = FileManager.default, work = tools.privateFolder.appending(path: "check-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: work) }
+        let raw = try bring(file, into: work)
+        guard let a = try await checked(.init(items: [.init(file: raw, kind: .picture, name: "picture")]), work).first, let safe = a.picture else {
+            throw StudioError("“\(StudioScript.clean(file.lastPathComponent, 80))” isn't a normal picture (PNG, JPEG or HEIC).")
+        }
+        try StudioFolder(work).swapIn(work.appending(path: safe), as: target)
+    }
+
     // MARK: Finishing
 
     static func project(_ s: Short) throws -> StudioProject {

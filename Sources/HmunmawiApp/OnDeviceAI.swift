@@ -51,10 +51,10 @@ enum OnDeviceAI {
 
     /// One short draft. Throws when the model is unavailable or declines (Apple's safety check, a refusal, the
     /// language); callers skip that post and never retry around a safety check.
-    static func draft(_ prompt: String, instructions: String) async throws -> String {
+    static func draft(_ prompt: String, instructions: String, tokens: Int = 120) async throws -> String {
         guard available else { throw DraftError(status.reason ?? "unavailable") }
         let session = LanguageModelSession(instructions: instructions)
-        let r = try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.7, maximumResponseTokens: 120))
+        let r = try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.7, maximumResponseTokens: tokens))
         return r.content
     }
 

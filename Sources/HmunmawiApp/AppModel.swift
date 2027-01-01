@@ -508,6 +508,7 @@ final class AppModel {
                 TrustFlags.set("audit-signed")
             }
             AgentBridge.shared.start(model: self)
+            StudioModel.shared.startIfOn()
             OfferCodes.shared.importPendingPortalFile()
             Money.shared.loadCache()                       // so the saved currency has its rate before anything is drawn
             Money.shared.setTarget(config.displayCurrency)
@@ -1872,6 +1873,8 @@ final class AppModel {
         // One approval per item: a double click (or owner and agent at once) must not run it twice. Checked and
         // claimed before any await, so the main actor can't interleave two runs.
         guard !approving.contains(initialJob.id), !skipping.contains(initialJob.id) else { return }
+        // A Short is decided on the Studio page, next to exactly what is uploaded; a card only opens it.
+        if let short = Self.studioShort(initialJob) { StudioModel.shared.reveal(short); return }
         jobErrors.removeValue(forKey: initialJob.id)
         approving.insert(initialJob.id); defer { approving.remove(initialJob.id) }
         // Always read the latest waiting payload from the store (or refreshed waiting list) by ID so a SwiftUI closure
@@ -2117,7 +2120,7 @@ final class AppModel {
         if job.kind == "agent.request" {
             let cmd = job.payload[path: "command"]?.string ?? ""
             if ["deploy-redeploy", "python-repair", "outreach-send", "release-notify-draft", "review-reply", "set-key", "publish",
-                "remove-connection", "routine-remove", "change-remove", "plan-remove"].contains(cmd) {
+                "remove-connection", "routine-remove", "change-remove", "plan-remove", "studio-generate", "studio-publish"].contains(cmd) {
                 return true
             }
             if cmd == "shield-fix",
@@ -2399,6 +2402,12 @@ final class AppModel {
             secrets.deleteSecret(plugin: "agent-pending", name: p["pending"]?.string ?? "\(a["connection"]?.string ?? "").\(a["field"]?.string ?? "")")
         }
         await act { try await $0.skip(job.id, by: "you") }
+    }
+
+    /// The Short a waiting card is about, when it is one of the two that only the Studio page can decide ("" without an id).
+    nonisolated static func studioShort(_ job: Job) -> String? {
+        guard job.kind == "agent.request", ["studio-generate", "studio-publish"].contains(job.payload[path: "command"]?.string ?? "") else { return nil }
+        return job.payload[path: "args.id"]?.string ?? ""
     }
 
     /// The app itself closes a request that no longer applies (recorded as skipped by "hmunmawi", not by you).

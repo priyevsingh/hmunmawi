@@ -20,7 +20,7 @@ AX = BASE / "ax"
 BUNDLE = "io.github.priyevsingh.Hmunmawi.freshtest"
 LIMITS = {"start s": 10, "page switch cpu s": 1.6, "open card cpu s": 1.5, "idle cpu %": 10, "freeze s": 0.5, "memory growth MB": 200}
 PAGES = ["Today", "Apps", "Log", "Automations"]
-PANES = ["General", "Menu bar", "Connections", "Projects", "Jobs", "Rules", "Permissions", "Publish", "Backups", "About"]
+PANES = ["General", "Menu bar", "Connections", "Projects", "Jobs", "Studio", "Rules", "Permissions", "Publish", "Backups", "About"]
 TIP = "More information"
 # Never pressed: sends, publishes, saves, installs, opens another app or a macOS panel, or ends the copy.
 SKIP = re.compile(r"copy|share|export|quit|install|wall|github|safari|web ?site|web page|show me|system settings|reveal|finder|privacy|help"

@@ -1,0 +1,512 @@
+import AppKit
+import HmunmawiCore
+import HmunmawiStudio
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Studio's choices. Kept in the app's preferences, so they are part of every backup; nothing here is a secret.
+enum StudioPrefs {
+    static let onKey = "HMStudio"
+    /// Off by default. Off: no page, no work, no folder or file is looked at.
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: onKey) }
+
+    static var defaultRoot: URL { URL.homeDirectory.appending(path: "Movies/Hmunmawi Studio", directoryHint: .isDirectory) }
+    static var root: URL {
+        guard let p = UserDefaults.standard.string(forKey: "HMStudioFolder"), p.hasPrefix("/") else { return defaultRoot }
+        return URL(fileURLWithPath: p, isDirectory: true)
+    }
+    static var site: String { UserDefaults.standard.string(forKey: "HMStudioSite") ?? "flow" }
+    static var otherAddress: URL? { UserDefaults.standard.string(forKey: "HMStudioSiteAddress").flatMap(InputCheck.httpsURL) }
+    static var siteChosen: Bool { UserDefaults.standard.string(forKey: "HMStudioSite") != nil }
+    static var kids: Bool? { UserDefaults.standard.object(forKey: "HMStudioKids") as? Bool }
+    static var days: Set<Int> { Set((UserDefaults.standard.array(forKey: "HMStudioDays") as? [Int] ?? []).filter { (1...7).contains($0) }) }
+    static var minute: Int { UserDefaults.standard.object(forKey: "HMStudioMinute") as? Int ?? 19 * 60 }
+    /// What the owner typed: the credits left at the website, and the day.
+    static var credits: (left: Int, day: String)? {
+        let d = UserDefaults.standard
+        guard let n = d.object(forKey: "HMStudioCredits") as? Int, let day = d.string(forKey: "HMStudioCreditsDay") else { return nil }
+        return (n, day)
+    }
+    static var youTube: Bool { UserDefaults.standard.bool(forKey: "HMStudioYouTube") }
+    static var youTubeAnswered: Bool { UserDefaults.standard.object(forKey: "HMStudioYouTube") != nil }
+    static var language: String { UserDefaults.standard.string(forKey: "HMStudioLanguage") ?? "en-US" }
+
+    static var folder: URL { URL.hmSupport.appending(path: "Studio", directoryHint: .isDirectory) }
+    static var presenter: URL { folder.appending(path: "presenter.jpg") }
+
+    static func settings() -> StudioSettings {
+        StudioSettings(root: root, language: language, plan: days.isEmpty ? nil : PostingPlan(days: days, minute: minute), madeForKids: kids)
+    }
+}
+
+/// Rows of the Shorts in the app's own database.
+struct StudioStoreIndex: ShortIndex {
+    let store: Store
+    func rows() async throws -> [ShortRow] {
+        let d = JSONDecoder()
+        return try await store.studioRows().compactMap { try? d.decode(ShortRow.self, from: Data($0.utf8)) }
+    }
+    func put(_ row: ShortRow) async throws {
+        try await store.putStudioRow(id: row.id, updated: Millis(row.updated.timeIntervalSince1970 * 1000), row: String(decoding: JSONEncoder().encode(row), as: UTF8.self))
+    }
+}
+
+/// Upload addresses count as secrets: Keychain only, never a file.
+struct StudioKeychain: StudioVault {
+    static let area = "studio-upload"
+    func get(_ name: String) -> String? { (try? KeychainSecretStore().peekSecret(plugin: Self.area, name: name)) ?? nil }
+    func set(_ name: String, _ value: String) throws { try KeychainSecretStore().setSecret(value, plugin: Self.area, name: name) }
+    func remove(_ name: String) { KeychainSecretStore().deleteSecret(plugin: Self.area, name: name) }
+}
+
+struct StudioNetwork: StudioTransport {
+    /// Redirects are refused and answers are capped there.
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { try await URLSessionTransport().send(request) }
+}
+
+/// A topic the user or an agent wrote down.
+struct StudioTopic: Codable, Identifiable, Equatable {
+    var id = UUID().uuidString.lowercased()
+    var app: String
+    var text: String
+}
+
+/// What the Studio page shows. It only mirrors the engine: every file, hash and helper job runs there, off the main thread.
+@MainActor @Observable
+final class StudioModel {
+    static let shared = StudioModel()
+
+    private(set) var engine: StudioEngine?
+    private(set) var rows: [ShortRow] = []
+    /// The Short on the page.
+    private(set) var short: Short?
+    private(set) var folder: URL?
+    private(set) var progress: [String: Double] = [:]
+    private(set) var waiting: String?
+    private(set) var shown: ShownShort?
+    /// Why it can only be saved, or what is missing for the Yes.
+    private(set) var publishProblem: String?
+    private(set) var looking = false
+    private(set) var busy: String?
+    var message: String?
+    private(set) var sites: StudioSites?
+    private(set) var topics: [StudioTopic] = []
+    private(set) var old: [ShortRow] = []
+    private(set) var uploading = false
+    private(set) var settingCover = false
+    private(set) var hasPresenter = false
+    /// Counts up with every new presenter picture, so the old one isn't shown from memory.
+    private(set) var presenterTurn = 0
+    /// What is still to choose before the first Short.
+    private(set) var setupOpen = true
+    private(set) var channelName: String?
+    /// The page is the one on screen (the window may still be behind others).
+    var pageShown = false { didSet { if pageShown, !oldValue { Task { await looked() } } } }
+
+    private var opening: Task<StudioEngine, any Error>?
+    private var listening: Task<Void, Never>?
+    private var pickup: StudioDownloads?
+    private var awake: (any NSObjectProtocol)?
+    private var afterUpload: [() -> Void] = []
+    private var powerWatch: [any NSObjectProtocol] = []
+
+    // MARK: On and off
+
+    /// The engine, started on first use. Throws while Studio is off or the app is still opening its database.
+    func ready() async throws -> StudioEngine {
+        guard StudioPrefs.isOn else { throw StudioError("Studio is off.") }
+        if let engine { return engine }
+        if let opening { return try await opening.value }
+        guard let store = AppDelegate.model?.liveStore else { throw StudioError("The app is still starting. Try again in a moment.") }
+        let t = Task { () throws -> StudioEngine in
+            let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/hmunmawi-studio-helper")
+            let e = StudioEngine(.init(index: StudioStoreIndex(store: store), vault: StudioKeychain(),
+                                       youTube: YouTubeClient(signIn: { StudioPrefs.youTube ? ((try? KeychainSecretStore().peekSecret(plugin: "youtube", name: "signIn")) ?? nil) : nil }, transport: StudioNetwork()),
+                                       helper: StudioHelper(program: helper), privateFolder: StudioPrefs.folder.appending(path: "Approved", directoryHint: .isDirectory),
+                                       settings: { StudioPrefs.settings() }, wordProblem: { Wording.rules.problem($0) }, waitReason: { Self.waitReason() }))
+            try await e.open()
+            return e
+        }
+        opening = t
+        defer { opening = nil }
+        let e = try await t.value
+        guard StudioPrefs.isOn else { await e.close(); throw StudioError("Studio is off.") }
+        if engine == nil { engine = e; listen(e); watchPower(e); load() }
+        return e
+    }
+    /// Unit tests only: an engine with stand-ins for the website's files and YouTube.
+    func attach(testEngine e: StudioEngine) async { engine = e; listen(e); load(); await refresh() }
+
+    /// Called once after launch, only when Studio is on: finishes what was cut off.
+    func startIfOn() {
+        guard StudioPrefs.isOn else { return }
+        Task { try? await Task.sleep(for: .seconds(6)); _ = try? await ready() }
+    }
+
+    func setOn(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: StudioPrefs.onKey)
+        if on { Task { await act { _ = $0 } } } else {
+            pickup = nil; listening?.cancel(); listening = nil
+            for w in powerWatch { NotificationCenter.default.removeObserver(w) }
+            powerWatch = []
+            if let e = engine { Task { await e.close() } }
+            sleepAllowed(); uploading = false
+            let after = afterUpload; afterUpload = []; for f in after { f() }
+            engine = nil; short = nil; shown = nil; rows = []; progress = [:]; publishProblem = nil; sites = nil; topics = []
+        }
+    }
+
+    nonisolated static func waitReason() -> String? {
+        let p = ProcessInfo.processInfo
+        if p.isLowPowerModeEnabled { return "Your Mac is in Low Power Mode, so this waits." }
+        return [.serious, .critical].contains(p.thermalState) ? "Your Mac is hot, so this waits until it has cooled down." : nil
+    }
+
+    private func watchPower(_ e: StudioEngine) {
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+            powerWatch.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in Task { await e.wake() } })
+        }
+    }
+
+    private func load() {
+        if let url = BundledFile.url("studio-sites.json"), let data = try? Data(contentsOf: url) { sites = try? StudioSites(data: data) }
+        topics = (try? JSONDecoder().decode([StudioTopic].self, from: Data(contentsOf: Self.topicsFile))) ?? []
+        settingsChanged()
+    }
+
+    // MARK: Settings
+
+    func settingsChanged() {
+        hasPresenter = FileManager.default.fileExists(atPath: StudioPrefs.presenter.path)
+        setupOpen = !(hasPresenter && StudioPrefs.siteChosen && StudioPrefs.youTubeAnswered)
+        if !StudioPrefs.youTube { channelName = nil }
+        if short?.state == .ready { Task { await refresh() } }
+    }
+
+    /// Only after the owner said they have the rights to the picture.
+    func choosePresenter() async {
+        guard let file = Self.pickFile([.png, .jpeg, .heic], "Choose the picture of your presenter") else { return }
+        await act("Checking the picture…") { e in
+            try FileManager.default.createDirectory(at: StudioPrefs.folder, withIntermediateDirectories: true)
+            try await e.importPicture(file, to: StudioPrefs.presenter)
+            self.presenterTurn += 1
+        }
+        settingsChanged()
+    }
+
+    /// Uses the Google sign-in that is saved already. Nil when it works, else why videos can only be saved for now.
+    func connectYouTube() async -> String? {
+        guard busy == nil else { return nil }
+        busy = "Asking YouTube…"; defer { busy = nil }
+        guard let saved = (try? KeychainSecretStore().peekSecret(plugin: "youtube", name: "signIn")) ?? nil, !saved.isEmpty else {
+            return "No Google sign-in is saved yet, so videos are only saved for now."
+        }
+        let client = YouTubeClient(signIn: { saved }, transport: StudioNetwork())
+        do {
+            if let p = try await client.missingRights() { return p }
+            channelName = try await client.channel().title
+            UserDefaults.standard.set(true, forKey: "HMStudioYouTube")
+            settingsChanged()
+            return nil
+        } catch { return Self.plain(error) }
+    }
+
+    /// Studio stops using the sign-in. The saved sign-in itself belongs to the YouTube connection and stays.
+    func withoutYouTube() { UserDefaults.standard.set(false, forKey: "HMStudioYouTube"); settingsChanged() }
+
+    static func pickFile(_ types: [UTType], _ title: String, folder: Bool = false) -> URL? {
+        let p = NSOpenPanel()
+        p.message = title; p.canChooseFiles = !folder; p.canChooseDirectories = folder; p.canCreateDirectories = folder; p.allowsMultipleSelection = false
+        if !folder { p.allowedContentTypes = types }
+        return p.runModal() == .OK ? p.url : nil
+    }
+
+    /// A Short whose folder was moved, or that is missing after a restore.
+    func findFolder() async {
+        guard let folder = Self.pickFile([], "Choose the folder of the Short", folder: true) else { return }
+        await act { self.short = try await $0.found(folder) }
+    }
+
+    private func listen(_ e: StudioEngine) {
+        listening = Task { [weak self] in
+            await self?.refresh()
+            for await event in e.events {
+                guard let self, !Task.isCancelled else { return }
+                await self.take(event)
+            }
+        }
+    }
+
+    private func take(_ event: StudioEngine.Event) async {
+        switch event {
+        case .progress(let id, let done): progress[id] = done
+        case .changed(let id):
+            if [.ready, .scheduled, .stopped, .saved].contains(rows.first { $0.id == id }?.state) { progress[id] = nil }
+            await refresh()
+            if let row = rows.first(where: { $0.id == id }), row.state != .ready { await settleCards(id) }
+        case .ready(let id):
+            progress[id] = nil
+            await refresh(); tell(id, "Your Short is ready", "Watch it to the end, then decide.")
+        case .stuck(let id): await refresh(); tell(id, "Your Short needs you", "Open Studio to see what happened.")
+        case .scheduled(let id): progress[id] = nil; await refresh(); tell(id, "Your Short is scheduled", "It stays private until its time.")
+        case .uploading(let on):
+            uploading = on
+            if on { stayAwake() } else { sleepAllowed(); let after = afterUpload; afterUpload = []; for f in after { f() } }
+            await refresh()
+        }
+    }
+
+    private func tell(_ id: String, _ title: String, _ text: String) {
+        if pageShown, NSApp?.isActive == true, short?.id == id { return }
+        MacNotifier.shared.studio(title: title, text: (rows.first { $0.id == id }.map { "“\($0.title.prefix(80))”. " } ?? "") + text)
+    }
+
+    /// Lists and the open Short, read again. The list comes from memory, never from folders.
+    func refresh() async {
+        guard let engine else { return }
+        let now = await engine.rows()
+        if now != rows { rows = now }
+        old = await engine.oldOnes()
+        guard let id = short?.id else { return }
+        await show(id)
+    }
+
+    private func show(_ id: String) async {
+        guard let engine else { return }
+        let s = try? await engine.short(id)
+        folder = await engine.folder(id)
+        waiting = await engine.waiting(id)
+        settingCover = await engine.isSettingCover(id)
+        if s != short { short = s }
+        if let s, let p = shown, p.approval.shortID != s.id || s.state != .ready { shown = nil }
+        watchDownloads()
+        if s?.state == .ready { await fix() } else { publishProblem = nil }
+    }
+
+    /// Fixes what is on screen at Watch: the values, the file and its hash, and the live channel.
+    private func fix() async {
+        guard let engine, let s = short, s.state == .ready, pageShown else { return }
+        guard StudioPrefs.youTube else { shown = nil; publishProblem = nil; return }
+        looking = true; defer { looking = false }
+        do {
+            let p = try await engine.show(s.id)
+            guard short?.id == s.id else { return }
+            if p != shown { shown = p }
+            publishProblem = nil
+            if let now = try? await engine.short(s.id), now != short { short = now }
+        } catch { shown = nil; publishProblem = Self.plain(error) }
+    }
+
+    private func looked() async {
+        guard StudioPrefs.isOn else { return }
+        _ = try? await ready()
+        await refresh()
+        if short == nil, let open = rows.first(where: { !$0.state.isOver && !$0.missing }) { await open_(open.id) }
+        if StudioPrefs.youTube { await engine?.refreshViews(); await refresh() }
+    }
+
+    func open_(_ id: String?) async {
+        message = nil; shown = nil; publishProblem = nil
+        guard let id else { short = nil; folder = nil; pickup = nil; return }
+        await act { self.short = try await $0.short(id) }
+    }
+
+    static func plain(_ error: any Error) -> String {
+        (error as? StudioError)?.message ?? (error as? YouTubeProblem)?.text ?? (error as? WireError)?.message
+            ?? (error is URLError ? "YouTube can't be reached right now." : "Something went wrong. Try again.")
+    }
+
+    /// Runs one step and shows its problem, if any, in plain words.
+    @discardableResult
+    func act(_ busy: String? = nil, _ step: (StudioEngine) async throws -> Void) async -> Bool {
+        message = nil
+        if let busy { guard self.busy == nil else { return false }; self.busy = busy }
+        defer { if busy != nil { self.busy = nil } }
+        do { try await step(try await ready()); await refresh(); return true } catch is CancellationError { return false } catch {
+            let text = Self.plain(error)
+            await refresh()
+            message = text
+            return false
+        }
+    }
+
+    // MARK: Ideas and words
+
+    static var topicsFile: URL { StudioPrefs.folder.appending(path: "topics.json") }
+
+    private func saveTopics() {
+        try? FileManager.default.createDirectory(at: StudioPrefs.folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(topics).write(to: Self.topicsFile, options: .atomic)
+    }
+
+    func addTopic(app: String, text: String) throws {
+        let text = StudioScript(title: text, lines: ["x"])?.title ?? ""
+        guard !text.isEmpty else { throw StudioError("Say what the Short is about.") }
+        guard topics.count < 200 else { throw StudioError("There are 200 topics already.") }
+        guard !topics.contains(where: { $0.text.caseInsensitiveCompare(text) == .orderedSame && $0.app == app }) else { throw StudioError("This topic is on the list already.") }
+        topics.append(.init(app: InputRule.name.clean(app), text: text)); saveTopics()
+    }
+    func dropTopic(app: String, text: String) { topics.removeAll { $0.app == app && $0.text == text }; saveTopics() }
+
+    static func apps(_ model: AppModel) -> [String] {
+        var seen: Set<String> = []
+        return model.snapshots("app.snapshot").compactMap { $0.app.map(ComingSoon.shortName) }.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// The saved topics first, then the newest version of each of the user's own apps.
+    func ideas(_ model: AppModel, app: String? = nil) -> [StudioTopic] {
+        let used = Set(rows.map { $0.title.lowercased() })
+        let fresh = Self.apps(model).compactMap { a in ReleaseDates.shared.live[a].map { StudioTopic(id: "version-\(a)", app: a, text: "What's new in \(a) \($0.version)") } }
+        return (topics + fresh).filter { (app == nil || $0.app == app || $0.app.isEmpty) && !used.contains($0.text.lowercased()) }
+    }
+
+    /// The saved AI key (inside its budget), else Apple's AI on this Mac, else nothing: then the user or an agent writes it.
+    static func write(app: String, topic: String, look: String, mayPay: Bool) async throws -> StudioScript {
+        let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language)
+        var answer: String?
+        let ai = AISettings.shared
+        if mayPay, ai.hasKey, ai.budgetLeft, !ai.model.isEmpty { answer = try await AIWriter.draft(prompt) }
+        else if OnDeviceAI.available { answer = try await OnDeviceAI.draft(prompt, instructions: "You write short, honest video scripts. Answer with JSON only.", tokens: 700) }
+        guard let answer else { throw StudioError("No AI is set up to write the words. Write them yourself below, ask your agent, or add an AI key in Settings → General.") }
+        guard let script = StudioScript(answer: answer) else { throw StudioError("The AI's answer can't be used. Try again or write the words yourself.") }
+        return script
+    }
+
+    /// "Make this Short": writes the words if there are none yet, then the picture is next.
+    func make(app: String, topic: String, look: String, lines: [String]?) async -> Bool {
+        await act("Writing the words…") { e in
+            var id = self.short?.state == .idea ? self.short?.id : nil
+            if let known = id { self.short = try await e.setIdea(known, app: app, topic: topic, look: look) }
+            if id == nil { let s = try await e.new(app: app, topic: topic, look: look, script: nil); id = s.id; self.short = s }
+            guard let id else { return }
+            if let lines, let script = StudioScript(title: "", lines: lines) { _ = try await e.setScript(id, script) }
+            else if self.short?.lines.isEmpty == true || look.isEmpty {
+                _ = try await e.setScript(id, try await Self.write(app: app, topic: topic, look: look, mayPay: true))
+            }
+            await self.addIcon(id, e)
+            self.short = try await e.make(id)
+            self.dropTopic(app: app, text: topic)
+        }
+    }
+
+    /// The app's own icon for the end card, when the app has one saved.
+    func addIcon(_ id: String, _ e: StudioEngine) async {
+        guard let s = try? await e.short(id), s.icon == nil, let url = AppDelegate.model?.iconURL(for: s.app) else { return }
+        let file = IconCache.shared.file(for: url)
+        if FileManager.default.isReadableFile(atPath: file.path) { _ = try? await e.setPicture(id, file, icon: true) }
+    }
+
+    // MARK: The website
+
+    var site: StudioSites.Site? { sites?.site(StudioPrefs.site) }
+    var siteAddress: URL? { site?.address.flatMap { URL(string: $0) } ?? StudioPrefs.otherAddress }
+
+    /// The text for the current step: the picture, one clip, or all clips in one message.
+    func text(_ s: Short, clip: Int? = nil) -> String? {
+        guard let sites else { return nil }
+        if s.state == .picture { return sites.picture(s) }
+        if let clip { return sites.clip(s, clip) }
+        if let redo = s.redo { return sites.clip(s, redo) }
+        if site?.allClipsFirst == true, s.clipsArrived == 0 { return sites.allClips(s) }
+        return s.clipsMissing.first.flatMap { sites.clip(s, $0) }
+    }
+
+    static func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+
+    /// Copies the text and opens the website in the user's own browser. From now on new downloads are noticed.
+    func openSite(copying: Bool = true) async {
+        guard let s = short else { return }
+        await act { e in
+            if copying, let t = self.text(s) { Self.copy(t) }
+            self.short = try await e.siteOpened(s.id)
+            if let url = self.siteAddress, !NSWorkspace.shared.open(url) { throw StudioError("The website can't be opened. Open it yourself; the text is copied.") }
+        }
+    }
+
+    /// Looks at Downloads only while a Short waits for files and the website was opened for it.
+    private func watchDownloads() {
+        guard let s = short, s.state == .picture || s.state == .clips, let since = s.openedSite, s.state == .picture ? s.picture == nil : !s.clipsMissing.isEmpty else { pickup = nil; return }
+        if pickup?.id == s.id, pickup?.since == since { return }
+        pickup = StudioDownloads(id: s.id, since: since) { [weak self] files in Task { await self?.arrived(files, for: s.id) } }
+    }
+
+    private func arrived(_ files: [URL], for id: String) async {
+        for _ in 0..<60 where busy != nil { try? await Task.sleep(for: .milliseconds(500)) }
+        await add(files, to: id)
+    }
+
+    func add(_ files: [URL], to id: String? = nil) async {
+        guard let id = id ?? short?.id, !files.isEmpty else { return }
+        await act("Checking the files…") { e in _ = try await e.add(files, to: id) }
+    }
+
+    // MARK: Publishing
+
+    /// The owner's click. Only the page's button calls this.
+    func yes(_ p: ShownShort) async {
+        shown = nil
+        await act("Starting the upload…") { e in self.short = try await e.yes(p.id) }
+    }
+
+    private func stayAwake() {
+        guard awake == nil else { return }
+        awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .automaticTerminationDisabled], reason: "Uploading a video")
+        Task { try? await Task.sleep(for: .seconds(1_800)); self.sleepAllowed() }
+    }
+    private func sleepAllowed() { if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil } }
+
+    /// An app update waits for a running upload.
+    func whenUploaded(_ then: @escaping () -> Void) { if uploading { afterUpload.append(then) } else { then() } }
+
+    /// Waiting agent cards for a Short that moved on are finished: the page is where it was decided.
+    private func settleCards(_ id: String) async {
+        guard let model = AppDelegate.model else { return }
+        for w in model.waiting where AppModel.studioShort(w.job) == id { await model.expire(w.job) }
+    }
+
+    /// From a card, notification or agent: shows this Short on the page.
+    func reveal(_ id: String?) {
+        if NSApp != nil { WindowOpener.show(page: "studio") }
+        if let id, !id.isEmpty { Task { await open_(id) } }
+    }
+}
+
+/// Notices new files in Downloads through the system, without asking again and again. Gone when nothing waits.
+private final class StudioDownloads: @unchecked Sendable {
+    let id: String, since: Date
+    private let source: any DispatchSourceFileSystemObject
+    private let queue = DispatchQueue(label: "studio.downloads", qos: .utility)
+    private var known: Set<String> = [], sizes: [String: Int] = [:], looking = false
+    private let found: @Sendable ([URL]) -> Void
+
+    init?(id: String, since: Date, found: @escaping @Sendable ([URL]) -> Void) {
+        self.id = id; self.since = since; self.found = found
+        let fd = open(URL.downloadsDirectory.path, O_EVTONLY)
+        guard fd >= 0 else { return nil }
+        source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename], queue: queue)
+        source.setCancelHandler { close(fd) }
+        source.setEventHandler { [weak self] in self?.soon() }
+        source.resume()
+        queue.async { [weak self] in self?.soon() }
+    }
+    deinit { source.cancel() }
+
+    private func soon() {
+        guard !looking else { return }
+        looking = true
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in self?.look() }
+    }
+
+    /// A file counts once its size stayed the same between two looks.
+    private func look() {
+        looking = false
+        let files = StudioPickup.newFiles(in: .downloadsDirectory, since: since, known: known)
+        var done: [URL] = [], growing = false
+        for f in files {
+            let size = (try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            if sizes[f.path] == size { done.append(f); known.insert(f.path) } else { sizes[f.path] = size; growing = true }
+        }
+        if !done.isEmpty { found(done) }
+        if growing { soon() }
+    }
+}

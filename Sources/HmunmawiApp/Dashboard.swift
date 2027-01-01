@@ -197,7 +197,7 @@ private struct TodayTile: View {
                 let approveWord = action.job.kind == "outreach.send" || action.job.kind == "release.notify" ? "Sending…" : "Working…"
                 HStack {
                     Button { Task { await model.approve(action.job) } } label: {
-                        WaitingBusyLabel(title: "Approve", busyTitle: approveWord, busy: model.isWaitingApproving(action.job.id))
+                        WaitingBusyLabel(title: AppModel.studioShort(action.job) == nil ? "Approve" : "Open Studio", busyTitle: approveWord, busy: model.isWaitingApproving(action.job.id))
                     }
                     .buttonStyle(.pillProminent)
                     .disabled(isBusy)

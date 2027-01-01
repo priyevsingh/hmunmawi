@@ -1,0 +1,166 @@
+import Foundation
+import Testing
+@testable import HmunmawiApp
+@testable import HmunmawiCore
+@testable import HmunmawiStudio
+
+private final class Rows: ShortIndex, @unchecked Sendable {
+    func rows() async throws -> [ShortRow] { [] }
+    func put(_ row: ShortRow) async throws {}
+}
+private struct NoVault: StudioVault {
+    func get(_ name: String) -> String? { nil }
+    func set(_ name: String, _ value: String) throws { throw StudioError("No uploads in this test.") }
+    func remove(_ name: String) {}
+}
+private struct Helper: StudioHelping {
+    func finish(_ folder: URL, onStep: @escaping @Sendable (FinishingHelper.Step) -> Void) async throws -> StudioResult {
+        try Data("video".utf8).write(to: folder.appending(path: StudioFolder.videoName))
+        try Data("cover".utf8).write(to: folder.appending(path: StudioFolder.coverName))
+        return StudioResult(video: StudioFolder.videoName, seconds: 30, cuts: [0], captions: [], wordChecks: [], loudness: -14.5, truePeak: -2, hardwareEncoder: true, workSeconds: 1, peakMemoryMB: 1)
+    }
+    func check(_ intake: StudioIntake, _ folder: URL) async throws -> [StudioIntake.Answer] {
+        intake.items.map { i in
+            try? Data("copy".utf8).write(to: folder.appending(path: i.name + ".jpg"))
+            return .init(file: i.file, kind: i.file.hasSuffix("png") ? .picture : .clip, picture: i.name + ".jpg", seconds: 8, hasSound: true, upright: true)
+        }
+    }
+    func stop() async {}
+}
+private struct YouTube: StudioTransport {
+    func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let json = switch r.url!.path() {
+        case "/token": #"{"access_token":"pass","expires_in":3600,"scope":"https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"}"#
+        case "/youtube/v3/channels": #"{"items":[{"id":"UCone","snippet":{"title":"My channel"},"contentDetails":{"relatedPlaylists":{"uploads":"UUone"}}}]}"#
+        default: #"{"items":[]}"#
+        }
+        return (Data(json.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct StudioAppTests {
+    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage"]
+
+    /// A door of its own, so other suites' models are never swapped.
+    private let bridge = AgentBridge()
+
+    private func with(_ run: (AppModel, URL) async throws -> Void) async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "hm-studio-\(UUID().uuidString)"), d = UserDefaults.standard
+        try FileManager.default.createDirectory(at: dir.appending(path: "Shorts"), withIntermediateDirectories: true)
+        let model = AppModel(supportDirectory: dir, runsEngine: false)
+        await model.attachTestStore(try Store(path: ":memory:"))
+        bridge.start(model: model)
+        d.set(true, forKey: StudioPrefs.onKey); d.set(dir.appending(path: "Shorts").path, forKey: "HMStudioFolder"); d.set(true, forKey: "HMStudioYouTube"); d.set(false, forKey: "HMStudioKids")
+        let e = StudioEngine(.init(index: Rows(), vault: NoVault(), youTube: YouTubeClient(signIn: { #"{"client_id":"a","client_secret":"b","refresh_token":"c"}"# }, transport: YouTube()), helper: Helper(),
+                                   privateFolder: dir.appending(path: "private"),
+                                   settings: { StudioSettings(root: dir.appending(path: "Shorts"), plan: .init(days: [1, 2, 3, 4, 5, 6, 7], minute: 600), madeForKids: false) },
+                                   wordProblem: { _ in nil }, waitReason: { nil }))
+        try await e.open()
+        await StudioModel.shared.attach(testEngine: e)
+        defer {
+            StudioModel.shared.setOn(false)
+            for k in Self.keys { d.removeObject(forKey: k) }
+            try? FileManager.default.removeItem(at: dir)
+        }
+        try await run(model, dir)
+    }
+
+    private func hm(_ command: String, _ args: [String: String] = [:]) async -> [String: Any] {
+        await bridge.handle(command, args, agent: "tester", reason: "")
+    }
+    private func result(_ r: [String: Any]) throws -> [String: Any] { try #require(r["result"] as? [String: Any], "\(r)") }
+
+    /// From an idea to a finished video with commands only.
+    private func ready(_ dir: URL) async throws -> String {
+        let s = try result(await hm("studio-new", ["app": "Example", "topic": "A topic", "look": "A park", "lines": "One two three four five|b|c|d", "title": "A title"]))
+        #expect(s["state"] as? String == "picture")
+        let id = try #require(s["id"] as? String)
+        let p = dir.appending(path: "Shorts/p.png"); try Data("x".utf8).write(to: p)
+        let withPicture = try result(await hm("studio-clips-add", ["id": id, "files": p.path]))
+        let name = try #require((withPicture["picture"] as? [String: Any])?["name"] as? String)
+        #expect(await hm("studio-check", ["id": id, "ok": "other.jpg"])["ok"] as? Bool == false)
+        #expect(try result(await hm("studio-check", ["id": id, "ok": name]))["state"] as? String == "clips")
+        let prompt = try result(await hm("studio-prompt", ["id": id]))
+        #expect((prompt["clips"] as? [Any])?.count == 4)
+        let clips = try (1...4).map { n in let u = dir.appending(path: "Shorts/\(n).mp4"); try Data("c\(n)".utf8).write(to: u); return u.path }
+        let all = try result(await hm("studio-clips-add", ["id": id, "files": clips.joined(separator: "|")]))
+        let names = try #require(all["clips"] as? [[String: Any]]).compactMap { $0["name"] as? String }
+        _ = try result(await hm("studio-check", ["id": id, "ok": names.joined(separator: ",")]))
+        for _ in 0..<1_000 { if try result(await hm("studio-status", ["id": id]))["state"] as? String == "ready" { break }; try await Task.sleep(for: .milliseconds(3)) }
+        #expect(try result(await hm("studio-status", ["id": id]))["state"] as? String == "ready")
+        return id
+    }
+
+    @Test func offMeansOff() async throws {
+        try await with { _, _ in
+            StudioModel.shared.setOn(false)
+            for row in AgentGuide.commands where row["name"]?.hasPrefix("studio-") == true {
+                let r = await hm(try #require(row["name"]))
+                #expect(r["ok"] as? Bool == false && r["error"] as? String == StudioCommands.off)
+            }
+            #expect(StudioModel.shared.engine == nil && !Page.shown.contains(.studio))
+            #expect(AgentSetting.page.validate("studio") == nil)
+        }
+    }
+
+    @Test func anAgentGetsToReadyAndThenTheOwnerDecides() async throws {
+        try await with { model, dir in
+            #expect(Page.shown.last == .studio)
+            let id = try await ready(dir)
+            #expect((try result(await hm("studio-preview", ["id": id])))["video"] != nil)
+            let first = await hm("studio-publish", ["id": id])
+            #expect(first["waiting"] != nil && first["waiting_id"] as? Int64 != nil, "\(first)")
+            // Asking again returns the same card.
+            #expect(await hm("studio-publish", ["id": id])["waiting_id"] as? Int64 == first["waiting_id"] as? Int64)
+            let card = try #require(model.waiting.first { AppModel.studioShort($0.job) == id })
+            #expect(AppModel.isCriticalWaiting(card.job))
+            // No card, batch or command can say yes.
+            await model.approve(card.job); await model.approveAllNonCritical(); await model.approveBatch([card.job])
+            #expect(await bridge.handle("studio-publish", ["id": id], agent: "tester", reason: "", approved: true)["ok"] as? Bool == false)
+            #expect(try result(await hm("studio-status", ["id": id]))["state"] as? String == "ready")
+            #expect(model.waiting.contains { $0.id == card.id })
+        }
+    }
+
+    @Test func paidVideosAreNotStartedAndNothingWaits() async throws {
+        try await with { model, _ in
+            #expect(await hm("studio-generate")["error"] as? String == StudioCommands.noKeyYet)
+            #expect(model.waiting.isEmpty)
+            #expect(AgentBridge.isAlwaysAsk(command: "studio-generate", args: [:]) && AgentBridge.isAlwaysAsk(command: "studio-publish", args: [:]))
+            #expect(AgentPolicy.smartAutoCommands.allSatisfy { !$0.hasPrefix("studio-") })
+        }
+    }
+
+    @Test func filesComeOnlyFromKnownFolders() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "hm-ws-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: root) }
+        try Data("x".utf8).write(to: root.appending(path: "a.mp4"))
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "link.mp4"), withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+        #expect(try StudioCommands.allowed(root.appending(path: "a.mp4").path, workspace: root).lastPathComponent == "a.mp4")
+        for bad in ["/etc/hosts", root.path + "/link.mp4", root.path + "/../x.mp4", root.path + "-other/a.mp4", "a.mp4"] {
+            #expect(throws: StudioError.self) { try StudioCommands.allowed(bad, workspace: root) }
+        }
+    }
+
+    /// Every step the page takes in the engine is also a command, or is named as the owner's alone.
+    @Test func pageAndCommandsDoTheSame() throws {
+        let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
+        func read(_ p: String) throws -> String { try String(contentsOf: src.appending(path: p), encoding: .utf8) }
+        let engine = Set(try read("HmunmawiStudio/StudioEngine.swift").matches(of: /public func (\w+)\(/).map { String($0.output.1) })
+        let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
+        let commands = try read("HmunmawiApp/StudioCommands.swift")
+        func used(_ text: String) -> Set<String> { Set(text.matches(of: /\b(?:e|engine|\$0)\??\.(\w+)\(/).map { String($0.output.1) }).intersection(engine) }
+        let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover"]
+        #expect(used(page).count > 15)
+        #expect(used(page).subtracting(used(commands)).subtracting(housekeeping).isSubset(of: StudioCommands.ownerOnly), "\(used(page).subtracting(used(commands)))")
+        #expect(used(commands).isDisjoint(with: StudioCommands.ownerOnly))
+    }
+
+    @Test func rowsSurviveInTheDatabase() async throws {
+        let index = StudioStoreIndex(store: try Store(path: ":memory:"))
+        let row = ShortRow(id: "a", folder: "/tmp/a", state: .saved, title: "T", app: "Example", updated: Date(timeIntervalSince1970: 1_000))
+        try await index.put(row)
+        #expect(try await index.rows() == [row])
+    }
+}

@@ -327,6 +327,14 @@ struct OpenSettingsButton<Label: View>: View {
         if Updates.shared.installing || Backups.restarting { return .terminateNow }
         if let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)),
            reason.typeCodeValue != 0 { return .terminateNow }   // logout / restart / shutdown
+        if StudioModel.shared.uploading {
+            let ask = NSAlert()
+            ask.messageText = "A video is being uploaded. Quit anyway?"
+            ask.informativeText = "The upload stops. Next time Hmunmawi shows you the Short again and asks before it carries on."
+            ask.addButton(withTitle: "Keep uploading")
+            ask.addButton(withTitle: "Quit")
+            return ask.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+        }
         let on = MyRoutines.read().filter { $0.who == "mac" && $0.does != nil && $0.off != true && ($0.elsewhere ?? "").isEmpty }
         guard !on.isEmpty, !TestProfile.runningUnitTests else { return .terminateNow }
         let alert = NSAlert()

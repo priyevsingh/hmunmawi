@@ -7,7 +7,7 @@ import Testing
 @Suite struct SettingsPaneTests {
     @Test func everyPaneListedOnceInOrder() {
         #expect(SettingsPane.allCases.map(\.rawValue) ==
-                ["general", "menubar", "connections", "projects", "jobs", "rules", "permissions", "publish", "backups", "about"])
+                ["general", "menubar", "connections", "projects", "jobs", "studio", "rules", "permissions", "publish", "backups", "about"])
         #expect(Set(SettingsPane.allCases.map(\.title)).count == SettingsPane.allCases.count)
         #expect(SettingsPane.allCases.allSatisfy { !$0.title.isEmpty && !$0.symbol.isEmpty })
     }

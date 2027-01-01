@@ -1,0 +1,252 @@
+import AppKit
+import HmunmawiCore
+import HmunmawiStudio
+
+/// The `hm studio-*` commands: the same steps as the page, through the same engine. What only the owner can do (the Yes for
+/// an upload, the settings, finding a folder, deciding whether a video is on YouTube) has no command.
+@MainActor
+enum StudioCommands {
+    static let off = "Studio is off. The owner can switch it on in Settings → Studio."
+    static let noKeyYet = "Making videos with the owner's own key isn't part of this version, and nothing was started or paid. Use studio-prompt and the video website instead."
+    /// Engine steps the page has and agents don't, on purpose.
+    static let ownerOnly: Set<String> = ["show", "yes", "setCover", "settle", "found", "clean", "importPicture"]
+
+    /// Runs one command. `agent` may be told to write the words itself, or use the owner's paid AI key only when allowed.
+    static func run(_ command: String, _ args: [String: String], agent: String) async -> [String: Any] {
+        let studio = StudioModel.shared
+        do {
+            let e = try await studio.ready()
+            switch command {
+            case "studio-status":
+                if args["id"] != nil { return try await answer(try await pick(args, e), e) }
+                let rows = studio.rows.isEmpty ? await e.rows() : studio.rows
+                return ["ok": true, "result": ["shorts": rows.filter { !$0.state.isOver || $0.state == .scheduled }.prefix(50).map(row), "over": rows.count { $0.state.isOver },
+                                               "next_step": rows.contains { !$0.state.isOver } ? "studio-status id=<id> says what is next for one Short." : "studio-topics for ideas, then studio-new."] as [String: Any]]
+            case "studio-topics":
+                guard let model = AppDelegate.model ?? testModel else { return bad("The app isn't ready yet.") }
+                return ["ok": true, "result": ["topics": studio.ideas(model).prefix(100).map { ["app": $0.app, "topic": $0.text] }, "apps": StudioModel.apps(model), "next_step": "studio-new with an app and a topic."] as [String: Any]]
+            case "studio-topic-add":
+                try studio.addTopic(app: args["app"] ?? "", text: args["topic"] ?? "")
+                return ["ok": true, "result": "Topic saved. Next: studio-new."]
+            case "studio-new":
+                let app = args["app"] ?? "", topic = args["topic"] ?? "", look = args["look"] ?? ""
+                guard !InputRule.name.clean(app).isEmpty, !topic.isEmpty else { return bad("Give app=<name> and topic=<what the Short is about>.") }
+                let script = try await words(args, app: app, topic: topic, look: look, agent: agent)
+                let s = try await e.new(app: app, topic: topic, look: look, script: script)
+                await studio.addIcon(s.id, e)
+                studio.dropTopic(app: app, text: topic)
+                return try await answer(try await start(s, e), e)
+            case "studio-look":
+                let s = try await pick(args, e)
+                if args["app"] != nil || args["topic"] != nil || args["look"] != nil || s.state == .ready || s.state == .clips {
+                    if s.state == .ready || s.state == .clips { _ = try await e.backToIdea(s.id) }
+                    _ = try await e.setIdea(s.id, app: args["app"], topic: args["topic"], look: args["look"])
+                }
+                let now = try await e.short(s.id)
+                if args["lines"] != nil || now.lines.isEmpty {
+                    guard let script = try await words(args, app: now.app, topic: now.topic, look: now.look, agent: agent) else { return bad("Give lines=<line 1|line 2|line 3|line 4>.") }
+                    _ = try await e.setScript(s.id, script)
+                }
+                return try await answer(try await start(try await e.short(s.id), e), e)
+            case "studio-prompt":
+                let s = try await pick(args, e)
+                guard s.state == .picture || s.state == .clips, let sites = studio.sites else { return bad("There is no text for this step. \(next(s).text)") }
+                var r: [String: Any] = ["id": s.id, "website": studio.site?.name ?? "", "add_this_picture": addPicture(s, await e.folder(s.id))?.path ?? NSNull()]
+                if s.state == .picture { r["picture"] = sites.picture(s) } else {
+                    r["clips"] = s.clipsMissing.compactMap { n in sites.clip(s, n).map { ["clip": n + 1, "text": $0] as [String: Any] } }
+                    if studio.site?.allClipsFirst == true, s.clipsArrived == 0, s.redo == nil { r["all_clips_in_one_message"] = sites.allClips(s) }
+                    if let help = studio.site?.agentHelp { r["help"] = help }
+                }
+                r["next_step"] = "Add the picture on the website, paste the text, make it, then studio-clips-add with the files."
+                return ["ok": true, "result": r]
+            case "studio-open-site":
+                let s = try await pick(args, e)
+                if !studio.pageShown || studio.short == nil { await studio.open_(s.id) }
+                _ = try await e.siteOpened(s.id)
+                guard let url = studio.siteAddress, NSWorkspace.shared.open(url) else { return bad("No website is set in Settings → Studio.") }
+                await studio.refresh()
+                return ["ok": true, "result": "The video website is open in the owner's browser. Next: studio-prompt for the text, studio-clips-add for the files."]
+            case "studio-clips-add":
+                let s = try await pick(args, e)
+                let files = try (args["files"] ?? "").split(separator: "|").map { try allowed(String($0)) }
+                guard !files.isEmpty else { return bad("Give files=</full/path|/full/path>.") }
+                return try await answer(try await e.add(files, to: s.id, clip: try clip(args["clip"], s)), e)
+            case "studio-check":
+                var s = try await pick(args, e)
+                if let n = try clip(args["remove"], s) { s = try await e.removeClip(s.id, n) }
+                if let swap = args["swap"]?.split(separator: ",").map(String.init), swap.count == 2, let a = try clip(swap[0], s), let b = try clip(swap[1], s) { s = try await e.swapClips(s.id, a, b) }
+                if args["again"] == "yes" { s = try await e.anotherPicture(s.id) }
+                if let seen = args["ok"] {
+                    // Only what was really looked at counts: the names have to match what is there now.
+                    let names = seen.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                    s = s.state == .picture ? try await e.usePicture(s.id, names.first ?? "") : try await e.useClips(s.id, names)
+                }
+                return try await answer(s, e)
+            case "studio-screen":
+                let s = try await pick(args, e)
+                if args["remove"] == "yes" { return try await answer(try await e.removeScreen(s.id), e) }
+                guard let file = args["file"] else { return bad("Give file=</full/path> or remove=yes.") }
+                return try await answer(try await e.setPicture(s.id, try allowed(file), clip: try clip(args["clip"], s), word: args["word"]), e)
+            case "studio-edit":
+                var s = try await pick(args, e)
+                if let n = try clip(args["redo_clip"], s) { return try await answer(try await e.redoClip(s.id, n), e) }
+                var at: Date?
+                if let t = args["time"] {
+                    guard let d = ISO8601DateFormatter().date(from: t) else { return bad("Give time as 2030-01-31T18:00:00Z.") }
+                    at = d
+                }
+                guard args["title"] != nil || args["about"] != nil || at != nil else { return bad("Give title=, about=, time= or redo_clip=<number>.") }
+                s = try await e.edit(s.id, title: args["title"], about: args["about"], publicAt: at)
+                return try await answer(s, e)
+            case "studio-finish":
+                let s = try await pick(args, e)
+                if s.state == .finishing { try await e.finishNow(s.id) } else { _ = try await e.carryOn(s.id) }
+                return try await answer(try await e.short(s.id), e)
+            case "studio-preview":
+                let s = try await pick(args, e)
+                guard s.checks != nil, let folder = await e.folder(s.id) else { return bad("There is no finished video yet. \(next(s).text)") }
+                var r = try await card(s, e)
+                r["video"] = folder.appending(path: StudioFolder.videoName).path
+                r["cover"] = folder.appending(path: StudioFolder.coverName).path
+                r["about"] = s.about
+                r["ai_mark"] = true
+                r["made_for_kids"] = StudioPrefs.kids.map { $0 as Any } ?? NSNull()
+                return ["ok": true, "result": r]
+            case "studio-save": return try await answer(try await e.save(try await pick(args, e).id), e)
+            case "studio-stop":
+                let id = try await pick(args, e).id
+                guard let s = try await e.stop(id) else { return ["ok": true, "result": "Stopped. Its folder can't be found right now; the stop counts when it comes back."] }
+                return try await answer(s, e)
+            case "studio-results":
+                if StudioPrefs.youTube { await e.refreshViews() }
+                return ["ok": true, "result": await e.rows().filter { $0.state == .public }.prefix(50).map(row)]
+            case "studio-cost":
+                let site = StudioPrefs.site
+                var r: [String: Any] = ["paid_with_key_usd": 0, "note": "This version uses the video website with the owner's own account there; it never pays for anything itself."]
+                if let c = studio.sites?.credits(site: site) { r["credits_per_short"] = c; r["credits_per_clip"] = studio.site?.creditsPerClip ?? 0; r["prices_from"] = studio.site?.pricesFrom ?? "" }
+                if let left = StudioPrefs.credits { r["credits_left_typed"] = left.left; r["credits_typed_on"] = left.day }
+                return ["ok": true, "result": r]
+            case "studio-generate": return bad(noKeyYet)
+            case "studio-publish": return bad("Only the owner's click on the Studio page can start an upload.")
+            default: return bad("Unknown command. See `hm guide`.")
+            }
+        } catch { return bad(StudioModel.plain(error)) }
+    }
+    static var testModel: AppModel?
+
+    /// Before a card waits for the owner: the Short must really be ready, and there is only ever one card for it.
+    static func beforeWaiting(_ command: String, _ args: [String: String], waiting: [WaitingAction]) async -> (short: Short?, answer: [String: Any]?) {
+        if command == "studio-generate" { return (nil, bad(noKeyYet)) }
+        do {
+            let e = try await StudioModel.shared.ready(), s = try await pick(args, e)
+            if let there = waiting.first(where: { AppModel.studioShort($0.job) == s.id }) {
+                return (s, ["ok": true, "waiting": "Already waiting for the owner on the Studio page.", "waiting_id": there.id])
+            }
+            guard s.state == .ready else { return (s, bad("This Short isn't ready to publish. \(next(s).text)")) }
+            guard StudioPrefs.youTube else { return (s, bad("YouTube isn't connected in Settings → Studio. studio-save keeps the video.")) }
+            if let p = await e.publishProblem(s.id) { return (s, bad(p)) }
+            return (s, nil)
+        } catch { return (nil, bad(StudioModel.plain(error))) }
+    }
+
+    private static func bad(_ text: String) -> [String: Any] { ["ok": false, "error": text] }
+
+    /// The Short with this id, or the only open one.
+    private static func pick(_ args: [String: String], _ e: StudioEngine) async throws -> Short {
+        if let id = args["id"] { return try await e.short(String(id.prefix(64))) }
+        let open = await e.rows().filter { !$0.state.isOver }
+        guard open.count == 1, let one = open.first else { throw StudioError("Give id=<Short id>; studio-status lists them.") }
+        return try await e.short(one.id)
+    }
+
+    /// Clips are counted from 1, as on the page.
+    private static func clip(_ raw: String?, _ s: Short) throws -> Int? {
+        guard let raw else { return nil }
+        guard let n = Int(raw), (1...max(1, s.lines.count)).contains(n) else { throw StudioError("Clip numbers go from 1 to \(s.lines.count).") }
+        return n - 1
+    }
+
+    private static func words(_ args: [String: String], app: String, topic: String, look: String, agent: String) async throws -> StudioScript? {
+        if let raw = args["lines"] {
+            guard let script = StudioScript(title: args["title"] ?? "", about: args["about"], look: look.isEmpty ? nil : look, lines: raw.split(separator: "|").map(String.init)) else {
+                throw StudioError("Give lines=<line 1|line 2|line 3|line 4>.")
+            }
+            return script
+        }
+        return try await StudioModel.write(app: app, topic: topic, look: look, mayPay: AgentPolicy.shared.allows(.paidVideos, agent: agent))
+    }
+
+    private static func start(_ s: Short, _ e: StudioEngine) async throws -> Short {
+        s.state == .idea && !s.lines.isEmpty && !s.look.isEmpty ? try await e.make(s.id) : s
+    }
+
+    /// Agents hand in files only from Downloads, the Shorts folder or the owner's workspace; links are followed first.
+    static func allowed(_ raw: String, workspace: URL? = Extras.current.workspace.url) throws -> URL {
+        let url = URL(fileURLWithPath: (raw.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath).resolvingSymlinksInPath().standardizedFileURL
+        let homes = [URL.downloadsDirectory, StudioPrefs.root, workspace].compactMap { $0?.resolvingSymlinksInPath().standardizedFileURL.path }
+        guard homes.contains(where: { url.path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }) else {
+            throw StudioError("Files can only come from Downloads, the Shorts folder or the workspace folder.")
+        }
+        return url
+    }
+
+    static func addPicture(_ s: Short, _ folder: URL?) -> URL? {
+        if s.state == .picture { return FileManager.default.fileExists(atPath: StudioPrefs.presenter.path) ? StudioPrefs.presenter : nil }
+        return s.picture.flatMap { p in folder?.appending(path: p) }
+    }
+
+    private static func answer(_ s: Short, _ e: StudioEngine) async throws -> [String: Any] { ["ok": true, "result": try await card(s, e)] }
+
+    private static func card(_ s: Short, _ e: StudioEngine) async throws -> [String: Any] {
+        let turn = next(s), folder = await e.folder(s.id)
+        var r: [String: Any] = ["id": s.id, "state": s.state.rawValue, "app": s.app, "topic": s.topic, "look": s.look, "title": s.title, "lines": s.lines.map(\.text), "turn": turn.who, "next_step": turn.text]
+        if let p = s.picture { r["picture"] = ["name": p, "file": folder?.appending(path: p).path ?? ""] }
+        if s.clipsArrived > 0 {
+            r["clips"] = s.clips.enumerated().compactMap { n, c in
+                c.map { ["clip": n + 1, "name": $0.picture, "picture": folder?.appending(path: $0.picture).path ?? "", "seconds": $0.seconds] as [String: Any] }
+            }
+        }
+        if s.state == .clips { r["clips_missing"] = s.clipsMissing.map { $0 + 1 } }
+        if !s.warnings.isEmpty { r["warnings"] = s.warnings }
+        if !s.refused.isEmpty { r["refused_files"] = s.refused }
+        if let p = s.problem { r["problem"] = p.text }
+        if let n = s.note { r["note"] = n }
+        if let c = s.checks { r["word_check"] = c.words.map(\.rawValue); r["seconds"] = c.seconds }
+        if let t = s.publicAt { r["public_time"] = ISO8601DateFormatter().string(from: t) }
+        if s.state == .finishing {
+            if let done = StudioModel.shared.progress[s.id] { r["progress_percent"] = Int(done * 100) }
+            if let why = await e.waiting(s.id) { r["waiting_because"] = why }
+        }
+        return r
+    }
+
+    private static func row(_ r: ShortRow) -> [String: Any] {
+        ["id": r.id, "title": r.title, "app": r.app, "state": r.missing ? "folder not found" : r.state.rawValue, "public_time": r.publicAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull(),
+         "views": r.views ?? NSNull(), "views_read": r.viewsAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()]
+    }
+
+    /// Whose turn it is, and what comes next.
+    static func next(_ s: Short) -> (who: String, text: String) {
+        switch s.state {
+        case .idea: s.lines.isEmpty ? ("agent", "studio-look with lines=<line 1|line 2|line 3|line 4> and look=<place and outfit>.") : ("agent", "studio-look with look=<place and outfit>; then the picture is next.")
+        case .picture: s.picture == nil ? ("agent or owner", "studio-prompt for the picture text, make it on the website, then studio-clips-add.")
+            : ("agent or owner", "Look at the picture. Right: studio-check ok=<its name>. Wrong: studio-check again=yes.")
+        case .clips: s.clipsMissing.isEmpty ? ("agent or owner", "Look at the clips. Right: studio-check ok=<their names in order, with commas>. Wrong: remove=<number> or swap=<a,b>.")
+            : ("agent or owner", "studio-prompt for the missing clips, make them on the website, then studio-clips-add.")
+        case .finishing: ("app", "The app is finishing the video; studio-status shows how far it is.")
+        case .ready: ("owner", "studio-preview, then studio-publish (the owner decides on the Studio page) or studio-save.")
+        case .approved, .uploading: ("app", "The app is uploading the video.")
+        case .scheduled: ("nobody", "It is on YouTube and stays private until its time. Changes are made in YouTube Studio.")
+        case .public: ("nobody", "It is public. studio-results shows the views.")
+        case .saved: ("nobody", "The video is saved in its folder. studio-finish opens it again.")
+        case .stopped: ("agent or owner", "Stopped. studio-finish carries on.")
+        case .problem:
+            switch s.problem?.way {
+            case .lookOnYouTube: ("owner", "The owner has to look in YouTube Studio whether the video is there.")
+            case .redoClip: ("agent or owner", "studio-edit redo_clip=\((s.problem?.clip ?? 0) + 1), or studio-finish to try again.")
+            case .openSettings: ("owner", "The owner has to look at Settings → Studio.")
+            default: ("agent or owner", "studio-finish to carry on.")
+            }
+        }
+    }
+}

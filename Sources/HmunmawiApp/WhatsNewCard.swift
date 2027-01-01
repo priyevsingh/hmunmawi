@@ -91,7 +91,7 @@ struct WhatsNewCard: View {
         guard parts.count == 2 else { return nil }
         switch parts[0] {
         case "settings": return "Open \(SettingsPane.from(parts[1]).title)"
-        case "page": return Page(rawValue: parts[1].capitalized).map { "Open \($0.rawValue)" }
+        case "page": return Page.named(parts[1]).map { "Open \($0.rawValue)" }
         default: return nil
         }
     }
@@ -102,7 +102,7 @@ struct WhatsNewCard: View {
         if parts[0] == "settings" {
             UserDefaults.standard.set(SettingsPane.from(parts[1]).rawValue, forKey: "HMSettingsTab")
             openWindow(id: "settings")
-        } else if parts[0] == "page", let p = Page(rawValue: parts[1].capitalized) {
+        } else if parts[0] == "page", let p = Page.named(parts[1]) {
             UserDefaults.standard.set(p.rawValue, forKey: "HMPage")
         }
     }
@@ -212,7 +212,7 @@ struct WhatsNewHistorySheet: View {
         if parts[0] == "settings" {
             UserDefaults.standard.set(SettingsPane.from(parts[1]).rawValue, forKey: "HMSettingsTab")
             openWindow(id: "settings")
-        } else if parts[0] == "page", let p = Page(rawValue: parts[1].capitalized) {
+        } else if parts[0] == "page", let p = Page.named(parts[1]) {
             UserDefaults.standard.set(p.rawValue, forKey: "HMPage")
         }
         dismiss()
