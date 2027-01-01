@@ -411,6 +411,9 @@ final class StudioModel {
         return s.clipsMissing.first.flatMap { sites.clip(s, $0) }
     }
 
+    /// Opens the website in the default browser. A sealed test copy can say HM_NO_BROWSER=1, so a test never opens one.
+    static func browse(_ url: URL) -> Bool { TestProfile.testOnlyEnv("HM_NO_BROWSER") != nil || NSWorkspace.shared.open(url) }
+
     static func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
 
     /// Copies the text and opens the website in the user's own browser. From now on new downloads are noticed.
@@ -419,7 +422,7 @@ final class StudioModel {
         await act { e in
             if copying, let t = self.text(s) { Self.copy(t) }
             self.short = try await e.siteOpened(s.id)
-            if let url = self.siteAddress, !NSWorkspace.shared.open(url) { throw StudioError("The website can't be opened. Open it yourself; the text is copied.") }
+            if let url = self.siteAddress, !Self.browse(url) { throw StudioError("The website can't be opened. Open it yourself; the text is copied.") }
         }
     }
 

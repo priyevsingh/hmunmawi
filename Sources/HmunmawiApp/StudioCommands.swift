@@ -63,7 +63,7 @@ enum StudioCommands {
                 let s = try await pick(args, e)
                 if !studio.pageShown || studio.short == nil { await studio.open_(s.id) }
                 _ = try await e.siteOpened(s.id)
-                guard let url = studio.siteAddress, NSWorkspace.shared.open(url) else { return bad("No website is set in Settings → Studio.") }
+                guard let url = studio.siteAddress, StudioModel.browse(url) else { return bad("No website is set in Settings → Studio.") }
                 await studio.refresh()
                 return ["ok": true, "result": "The video website is open in the owner's browser. Next: studio-prompt for the text, studio-clips-add for the files."]
             case "studio-clips-add":

@@ -254,7 +254,7 @@ struct MainView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(minWidth: studioOn ? 520 : 440, idealWidth: studioOn ? 560 : 480)
+                .frame(minWidth: 440, idealWidth: 480)
                 .background {
                     // ⌘1-⌘4 (and ⌘5 with Studio on) switch spaces (shortcuts only: one way to each page, no extra menu).
                     ForEach(studioOn ? Page.allCases : Page.shown) { p in

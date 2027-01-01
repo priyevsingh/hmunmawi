@@ -508,7 +508,7 @@ Helpers that should never stop (a relay, a local server), with safety nets and w
 **Before the first one:** a picture of your presenter (only one you have the rights to use), the video website you use, and, if you like, your YouTube channel.
 
 1. **Idea.** Pick the app, the topic, and the place and outfit. Your saved AI key writes the words (inside its monthly budget), else Apple's AI on this Mac; or press **Write the words myself**. Ideas also come from new versions of your own apps.
-2. **Make.** Press **Open website**: the text is copied and your browser opens the site. Add the picture shown on the page, paste, and press create there. New files in Downloads are picked up while a Short waits for them, or drop them on the page. First the picture, then four clips. You look at both before they are used. If one message doesn't give you separate clips, **Copy one text per clip** always works. Then Hmunmawi checks the words, adds captions, your app screen and the end card, and sets the sound level, all on this Mac.
+2. **Make.** Press **Open website**: the text is copied and your browser opens the site. Add the picture shown on the page, paste, and press create there. New files in Downloads are picked up while a Short waits for them, or drop them on the page. First the picture, then four clips. You look at both before they are used. If one message doesn't give you separate clips, **Copy one text per clip** always works. Then Hmunmawi checks the words, adds captions, your app screen and the end card (when it has your app's icon), and sets the sound level, all on this Mac.
 3. **Watch.** See it to the end, change the title, text, time, app screen or one clip, then **Yes, schedule it** or **Only save it**.
 
 <details><summary>How it works</summary>

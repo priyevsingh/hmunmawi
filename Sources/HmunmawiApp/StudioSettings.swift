@@ -7,7 +7,7 @@ struct StudioForm: View {
     let model: AppModel
     @State private var studio = StudioModel.shared
     @AppStorage(StudioPrefs.onKey) private var on = false
-    @AppStorage("HMStudioSite") private var site = "flow"
+    @AppStorage("HMStudioSite") private var site = ""
     @AppStorage("HMStudioSiteAddress") private var address = ""
     @AppStorage("HMStudioLanguage") private var language = "en-US"
     @AppStorage("HMStudioFolder") private var folder = ""

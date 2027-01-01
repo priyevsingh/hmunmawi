@@ -291,7 +291,7 @@ private struct StudioIdea: View {
     private func field(_ title: String, _ text: Binding<String>, prompt: String = "") -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout).foregroundStyle(.secondary)
-            TextField(title, text: text, prompt: Text(prompt)).textFieldStyle(.roundedBorder).controlSize(.large).input(.text(200), text)
+            TextField(title, text: text, prompt: Text(prompt)).textFieldStyle(.roundedBorder).controlSize(.large).input(.text(200), text).accessibilityLabel(title)
         }
     }
 
@@ -536,7 +536,7 @@ private struct StudioWatch: View {
                     .id("\(short.revision)").frame(width: 236, height: 236 * 16 / 9).clipShape(.rect(cornerRadius: 18)).accessibilityLabel("The finished Short")
             } else { StudioEmpty(text: "") }
         }
-        .sheet(isPresented: $texts) { StudioTextEdit(studio: studio, short: short) }
+        .sheet(isPresented: $texts) { StudioTextEdit(studio: studio, short: short) { change = .none } }
     }
 
     @ViewBuilder private var watch: some View {
@@ -578,6 +578,7 @@ private struct StudioWatch: View {
             }
             if words.isEmpty || words.contains(.notChecked) { Text("The words were not checked: this Mac can't recognise this language yet. Listen closely.").foregroundStyle(.secondary).font(.callout) }
         }
+        if short.icon == nil { Text("No end card: there is no saved icon for this app yet.").foregroundStyle(.secondary).font(.callout) }
         if let n = short.note { Text(n).foregroundStyle(.secondary).font(.callout) }
     }
 
@@ -590,6 +591,7 @@ private extension Array { subscript(safeAt i: Int) -> Element? { indices.contain
 
 private struct StudioTextEdit: View {
     let studio: StudioModel, short: Short
+    let done: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var about = ""
@@ -606,7 +608,7 @@ private struct StudioTextEdit: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done") {
                     let at = StudioPrefs.youTube && time != short.publicAt ? time : nil
-                    Task { if await studio.act(nil, { _ = try await $0.edit(short.id, title: title, about: about, publicAt: at) }) { dismiss() } }
+                    Task { if await studio.act(nil, { _ = try await $0.edit(short.id, title: title, about: about, publicAt: at) }) { dismiss(); done() } }
                 }.buttonStyle(.pillProminent).keyboardShortcut(.defaultAction)
             }
         }
@@ -630,15 +632,20 @@ private struct StudioScreen: View {
             }
         }
         HStack {
-            Button(short.screen == nil ? "Choose picture" : "Choose another picture") {
-                guard let f = StudioModel.pickFile([.png, .jpeg, .heic], "Choose a screenshot of your app") else { return }
-                Task { if await studio.act("Checking the picture…", { _ = try await $0.setPicture(short.id, f, clip: clip, word: word.isEmpty ? nil : word) }) { close() } }
-            }.buttonStyle(.pillProminent)
+            if let s = short.screen, let file = studio.folder?.appending(path: s.picture), s.clip != clip || (s.word ?? "") != word {
+                Button("Use it") { Task { if await studio.act("Checking the picture…", { _ = try await $0.setPicture(short.id, file, clip: clip, word: word.isEmpty ? nil : word) }) { close() } } }.buttonStyle(.pillProminent)
+            }
+            if short.screen == nil { Button("Choose picture", action: choose).buttonStyle(.pillProminent) } else { Button("Choose another picture", action: choose) }
             if short.screen != nil { Button("No app screen") { Task { if await studio.act(nil, { _ = try await $0.removeScreen(short.id) }) { close() } } } }
             Button("Back", action: close)
         }
         .disabled(studio.busy != nil)
         .onAppear { clip = short.screen?.clip ?? max(0, short.lines.count - 2); word = short.screen?.word ?? "" }
+    }
+
+    private func choose() {
+        guard let f = StudioModel.pickFile([.png, .jpeg, .heic], "Choose a screenshot of your app") else { return }
+        Task { if await studio.act("Checking the picture…", { _ = try await $0.setPicture(short.id, f, clip: clip, word: word.isEmpty ? nil : word) }) { close() } }
     }
 }
 
@@ -711,7 +718,8 @@ private struct StudioComing: View {
     var body: some View {
         let rows = studio.rows.filter { $0.state != .public }.sorted { ($0.publicAt ?? .distantFuture, $1.updated) < ($1.publicAt ?? .distantFuture, $0.updated) }
         KitCard {
-            CardHeader(symbol: "calendar", title: "Coming up", tint: Brand.Category.video)
+            CardHeader(symbol: "calendar", title: "Coming up", tint: Brand.Category.video,
+                       info: "Every Short that isn't public yet: unfinished, ready, scheduled, saved or stopped.\nSource: your Shorts folder on this Mac\nAs of: now")
             if rows.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
             ForEach(rows.prefix(8)) { r in
                 Button { Task { await studio.open_(r.id) } } label: {
@@ -738,8 +746,8 @@ private struct StudioComing: View {
         switch r.state {
         case .scheduled: return r.publicAt?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) ?? "Scheduled"
         case .idea: return "Idea"
-        case .picture: return "Needs its picture"
-        case .clips: return "Needs its clips"
+        case .picture: return "At the picture"
+        case .clips: return "At the clips"
         case .finishing: return "Being made"
         case .ready: return "Ready to watch"
         case .approved, .uploading: return "Uploading"
@@ -756,7 +764,8 @@ private struct StudioResults: View {
     var body: some View {
         let rows = studio.rows.filter { $0.state == .public }.sorted { ($0.publicAt ?? .distantPast) > ($1.publicAt ?? .distantPast) }
         KitCard {
-            CardHeader(symbol: "chart.bar.fill", title: "How they did", tint: Brand.Category.video, caption: rows.compactMap(\.viewsAt).max().map { "as of \($0.formatted(.dateTime.day().month(.abbreviated).hour().minute()))" })
+            CardHeader(symbol: "chart.bar.fill", title: "How they did", tint: Brand.Category.video, caption: rows.compactMap(\.viewsAt).max().map { "as of \($0.formatted(.dateTime.day().month(.abbreviated).hour().minute()))" },
+                       info: "Views of each public Short made here, all of them since it went public.\nSource: YouTube, asked at most once an hour while this page is open")
             if rows.isEmpty { Text("Views appear here once a Short is public").foregroundStyle(.secondary) }
             ForEach(rows.prefix(8)) { r in
                 Button { Task { await studio.open_(r.id) } } label: {

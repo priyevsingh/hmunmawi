@@ -277,7 +277,7 @@ def run(pid, began):
         only.clear()
         check(wait_for(pages, 5), "the Studio page appears in the switch")
         ok, used = go("Studio")
-        check(ok and wait_for(lambda: "Three things, then you can make your first Short" in ax("list"), 5), "the Studio page shows the first-time steps")
+        check(ok and wait_for(lambda: "One picture you have the rights to use" in ax("list"), 5), "the Studio page shows the first-time steps")
         check(used < LIMITS["page switch cpu s"], f"Studio opens with {used:.2f} s of processor time (limit {LIMITS['page switch cpu s']})")
         only["HM_AX_WINDOW"] = "settings"
         check(press() and wait_for(lambda: "Video service" not in ax("list"), 5), "switching Studio off hides its settings")
