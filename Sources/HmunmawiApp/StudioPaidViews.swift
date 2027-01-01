@@ -21,10 +21,9 @@ struct StudioPaidStep: View {
     @ViewBuilder private var making: some View {
         let here = short.clipsArrived, all = short.clips.count
         StudioTitle(text: isPicture ? "Making the picture" : short.redo.map { "Making clip \($0 + 1) again" } ?? "Making your video",
-                    sub: isPicture ? "This takes a minute or so." : "This takes a few minutes. You can close this page. Your Mac tells you when it's ready.")
+                    sub: short.note ?? (isPicture ? "This takes a minute or so." : "This takes a few minutes. You can close this page. Your Mac tells you when it's ready."))   // a note says what it waits for
         if !isPicture, short.redo == nil { Text("\(here) of \(all) clips are here").font(.headline) }
-        ProgressView().controlSize(.small).accessibilityLabel("Being made")
-        if let n = short.note { Text(n).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        if short.note == nil { ProgressView().controlSize(.small).accessibilityLabel("Being made") }
         StudioStop(studio: studio, id: short.id)
     }
 
@@ -84,6 +83,7 @@ struct StudioKeyRows: View {
     @State private var checking = false
     @State private var problem: String?
 
+    private static var priceDay: String { (try? Date(StudioPrices.date, strategy: .iso8601.year().month().day()))?.formatted(Date.FormatStyle(date: .long, time: .omitted, timeZone: .gmt)) ?? StudioPrices.date }
     private var picked: StudioServiceID? { StudioServiceID(rawValue: service) }
 
     var body: some View {
@@ -92,7 +92,7 @@ struct StudioKeyRows: View {
             ForEach(StudioServiceID.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
         } label: {
             Text("Video service")
-            Text(picked.map { s in let p = StudioPrices.of(s); return "A Short costs up to \(StudioMoney.whole(s).dollars): the picture \(p.picture.dollars), each of \(Short.clipCount) clips \(p.clip.dollars). Prices of \(StudioPrices.date)." }
+            Text(picked.map { s in let p = StudioPrices.of(s); return "A Short costs up to \(StudioMoney.whole(s).dollars): the picture \(p.picture.dollars), each of \(Short.clipCount) clips \(p.clip.dollars). Prices of \(Self.priceDay)." }
                  ?? "Your key and your account there. The price is shown before every step.")
         }
         .onChange(of: service) { key = ""; problem = nil; studio.settingsChanged(); Task { await studio.refresh() } }
