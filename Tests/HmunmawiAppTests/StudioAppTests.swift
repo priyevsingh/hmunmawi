@@ -316,3 +316,22 @@ private struct YouTube: StudioTransport {
         #expect(try await index.rows() == [row])
     }
 }
+
+struct StudioCreditsTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private var days27: Date { now.addingTimeInterval(27 * 86_400) }
+
+    @Test func theLineSaysWhatIsLeftAndWhenItResets() {
+        let line = StudioPrefs.creditsLine(perShort: 100, left: 1050, reset: days27, now: now)
+        #expect(line.contains("of your 1050 credits, enough for about 10 Shorts."))
+        #expect(line.contains("Resets ") && line.hasSuffix("in 27 days."))
+        #expect(StudioPrefs.creditsLine(perShort: 100, left: 1050, reset: nil, now: now) == "Uses about 100 of your 1050 credits, enough for about 10 Shorts.")
+        #expect(StudioPrefs.creditsLine(perShort: 100, left: nil, reset: nil, now: now) == "Uses about 100 credits at the video website.")
+    }
+
+    @Test func tooFewAndAlreadyResetAreSaidPlainly() {
+        #expect(StudioPrefs.creditsLine(perShort: 100, left: 40, reset: days27, now: now).hasPrefix("Not enough credits for a Short: 40 left"))
+        let after = StudioPrefs.creditsLine(perShort: 100, left: 40, reset: now.addingTimeInterval(-60), now: now)
+        #expect(after.contains("have reset since you typed 40") && !after.contains("Not enough"))
+    }
+}

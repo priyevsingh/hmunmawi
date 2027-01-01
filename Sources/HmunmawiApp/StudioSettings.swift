@@ -14,6 +14,7 @@ struct StudioForm: View {
     @AppStorage("HMStudioFolder") private var folder = ""
     @AppStorage("HMStudioYouTube") private var youTube = false
     @AppStorage("HMStudioCreditsDay") private var creditsDay = ""
+    @AppStorage("HMStudioCreditsResets") private var creditsResets = 0.0
     @State private var credits = StudioPrefs.credits.map { "\($0.left)" } ?? ""
     @State private var asking = false
 
@@ -65,11 +66,27 @@ struct StudioForm: View {
                     Button("Save") {
                         let d = UserDefaults.standard
                         if let n = Int(credits), (0...10_000_000).contains(n) { d.set(n, forKey: "HMStudioCredits"); creditsDay = Date.now.localDay } else { d.removeObject(forKey: "HMStudioCredits"); creditsDay = ""; credits = "" }
+                        // A reset day that has passed belongs to the old number.
+                        if creditsResets > 0, creditsResets <= Date.now.timeIntervalSince1970 { creditsResets = 0 }
+                        studio.settingsChanged()
                     }.controlSize(.small)
                 }
             } label: {
                 Text("Credits left")
                 Text(creditsDay.isEmpty ? "The number your video website shows. Only for the estimate on the page." : "You typed this on \(creditsDay).")
+            }
+            LabeledContent {
+                if creditsResets > 0 {
+                    HStack {
+                        DatePicker("Credits reset on", selection: Binding(get: { Date(timeIntervalSince1970: creditsResets) }, set: { creditsResets = $0.timeIntervalSince1970; studio.settingsChanged() }), displayedComponents: [.date, .hourAndMinute]).labelsHidden()
+                        Button("Remove") { creditsResets = 0; studio.settingsChanged() }.controlSize(.small)
+                    }
+                } else {
+                    Button("Add date") { creditsResets = (Calendar.current.date(byAdding: .month, value: 1, to: .now) ?? .now).timeIntervalSince1970; studio.settingsChanged() }.controlSize(.small)
+                }
+            } label: {
+                Text("Credits reset on")
+                Text(creditsResets > 0 ? StudioPrefs.resetText(Date(timeIntervalSince1970: creditsResets)) : "The date and time your video website shows.")
             }
             }
             Picker("Spoken language", selection: $language) {

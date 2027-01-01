@@ -27,6 +27,31 @@ enum StudioPrefs {
         guard let n = d.object(forKey: "HMStudioCredits") as? Int, let day = d.string(forKey: "HMStudioCreditsDay") else { return nil }
         return (n, day)
     }
+    /// When the website's credits reset, as the owner copied it from there. Nil when not given.
+    static var creditsReset: Date? {
+        let t = UserDefaults.standard.double(forKey: "HMStudioCreditsResets")
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    /// "Resets 28 January at 2:22 PM, in 27 days."
+    nonisolated static func resetText(_ reset: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        guard reset > now else { return "The reset day has passed." }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: reset)).day ?? 0
+        let away = days == 0 ? "today" : days == 1 ? "tomorrow" : "in \(days) days"
+        return "Resets \(reset.formatted(.dateTime.day().month(.wide).hour().minute())), \(away)."
+    }
+
+    /// The line under an idea: what a Short uses, what is left, and when that changes. Nothing is guessed after a reset.
+    nonisolated static func creditsLine(perShort n: Int, left: Int?, reset: Date?, now: Date = .now, calendar: Calendar = .current) -> String {
+        let plain = "Uses about \(n) credits at the video website."
+        guard let left else { return reset.map { "\(plain) \(resetText($0, now: now, calendar: calendar))" } ?? plain }
+        if let reset, reset <= now { return "\(plain) Your credits have reset since you typed \(left): type the new number in Studio settings." }
+        let shorts = n > 0 ? left / n : 0
+        let first = n > 0 && shorts == 0 ? "Not enough credits for a Short: \(left) left, about \(n) needed."
+            : "Uses about \(n) of your \(left) credits\(n > 0 ? ", enough for about \(shorts) \(shorts == 1 ? "Short" : "Shorts")" : "")."
+        return reset.map { "\(first) \(resetText($0, now: now, calendar: calendar))" } ?? first
+    }
+
     static var youTube: Bool { UserDefaults.standard.bool(forKey: "HMStudioYouTube") }
     static var youTubeAnswered: Bool { UserDefaults.standard.object(forKey: "HMStudioYouTube") != nil }
     static var language: String { UserDefaults.standard.string(forKey: "HMStudioLanguage") ?? "en-US" }

@@ -145,6 +145,7 @@ enum StudioCommands {
                 var r: [String: Any] = ["paid_with_key_usd": 0, "note": "Videos are made on a website with the owner's own account there; the app pays for nothing."]
                 if let c = studio.sites?.credits(site: site) { r["credits_per_short"] = c; r["credits_per_clip"] = studio.site?.creditsPerClip ?? 0; r["prices_from"] = studio.site?.pricesFrom ?? "" }
                 if let left = StudioPrefs.credits { r["credits_left_typed"] = left.left; r["credits_typed_on"] = left.day }
+                if let reset = StudioPrefs.creditsReset { r["credits_reset_at"] = reset.ISO8601Format(); r["credits_reset_passed"] = reset <= .now }
                 return ["ok": true, "result": r]
             case "studio-generate": return bad("Only the owner's click on the Studio page can start a paid step.")
             case "studio-publish": return bad("Only the owner's click on the Studio page can start an upload.")

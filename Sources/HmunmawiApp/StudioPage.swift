@@ -274,7 +274,7 @@ private struct StudioIdea: View {
             return StudioPrefs.service.map { "Costs up to \(StudioMoney.whole($0).dollars) in two steps, each with its price. \(studio.money.left.dollars) of your limit is left this month." }
         }
         guard let n = studio.sites?.credits(site: StudioPrefs.site) else { return nil }
-        return StudioPrefs.credits.map { "Uses about \(n) of your \($0.left) credits." } ?? "Uses about \(n) credits at the video website."
+        return StudioPrefs.creditsLine(perShort: n, left: StudioPrefs.credits?.left, reset: StudioPrefs.creditsReset)
     }
 
     private func fill() {
