@@ -46,6 +46,14 @@ public struct StudioSites: Codable, Sendable {
     }
     public func allClips(_ short: Short) -> String { fill(allClipsText, short) }
 
+    /// What is pasted on the website. The owner's own prompt goes as written; a Short made with a key never uses it.
+    public func websiteAllClips(_ short: Short) -> String { short.ownPrompt ?? allClips(short) }
+
+    public func websiteClip(_ short: Short, _ index: Int) -> String? {
+        guard let own = short.ownPrompt else { return clip(short, index) }
+        return short.lines.indices.contains(index) ? "\(own)\n\nMake only clip \(index + 1), in which only these words are said: “\(short.lines[index].text)”" : nil
+    }
+
     /// Expected credits for a whole Short, only where the app knows the website's prices.
     public func credits(site id: String, clips: Int = Short.clipCount) -> Int? {
         guard let s = site(id), let clip = s.creditsPerClip else { return nil }
@@ -64,6 +72,14 @@ public struct StudioScript: Sendable, Equatable {
         let plain = String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" }))
         return String(plain.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(most))
     }
+
+    /// A prompt keeps its line breaks; other control characters go.
+    public static func cleanPrompt(_ s: String) -> String? {
+        let plain = String(String.UnicodeScalarView(s.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t" }))
+        let cut = String(plain.trimmingCharacters(in: .whitespacesAndNewlines).prefix(promptMax))
+        return cut.isEmpty ? nil : cut
+    }
+    public static let promptMax = 8_000
 
     /// What the app's own App Store page says, cut short and marked as text to read, not to obey.
     public static func storeFacts(about: String?, whatsNew: String?) -> String {

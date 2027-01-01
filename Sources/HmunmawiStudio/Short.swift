@@ -79,6 +79,8 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     public var look: String
     public var language: String
     public var lines: [Line] = []
+    /// The owner's own video prompt for the website, sent as written. Nil uses the website's standard text.
+    public var ownPrompt: String?
     public var warnings: [String] = []
 
     /// A file from Downloads that was handed in already: never picked up again by itself, also not after Remove or a restart.

@@ -490,7 +490,7 @@ final class StudioModel {
     }
 
     /// "Make this Short": writes the words if there are none yet, then the picture is next.
-    func make(app: String, topic: String, look: String, lines: [String]?) async -> Bool {
+    func make(app: String, topic: String, look: String, lines: [String]?, ownPrompt: String? = nil) async -> Bool {
         await act("Writing the words…") { e in
             var id = self.short?.state == .idea ? self.short?.id : nil
             if let known = id { self.short = try await e.setIdea(known, app: app, topic: topic, look: look) }
@@ -503,6 +503,7 @@ final class StudioModel {
             else if self.short?.lines.isEmpty == true || look.isEmpty {
                 _ = try await e.setScript(id, try await Self.write(app: app, topic: topic, look: look, mayPay: true))
             }
+            _ = try await e.setOwnPrompt(id, ownPrompt)
             await self.addIcon(id, e)
             self.short = try await e.byOwner(id) { try $0.make(id) }
             self.dropTopic(app: app, text: topic)
@@ -526,10 +527,10 @@ final class StudioModel {
     func text(_ s: Short, clip: Int? = nil) -> String? {
         guard let sites else { return nil }
         if s.state == .picture { return sites.picture(s) }
-        if let clip { return sites.clip(s, clip) }
-        if let redo = s.redo { return sites.clip(s, redo) }
-        if site?.allClipsFirst == true, s.clipsArrived == 0 { return sites.allClips(s) }
-        return s.clipsMissing.first.flatMap { sites.clip(s, $0) }
+        if let clip { return sites.websiteClip(s, clip) }
+        if let redo = s.redo { return sites.websiteClip(s, redo) }
+        if site?.allClipsFirst == true, s.clipsArrived == 0 { return sites.websiteAllClips(s) }
+        return s.clipsMissing.first.flatMap { sites.websiteClip(s, $0) }
     }
 
     /// Opens the website in the default browser. A sealed test copy can say HM_NO_BROWSER=1, so a test never opens one.

@@ -288,6 +288,14 @@ public actor StudioEngine {
         }
     }
 
+    /// The owner's own prompt for the video website; empty goes back to the standard text.
+    public func setOwnPrompt(_ id: String, _ text: String?) throws -> Short {
+        try change(id) { s in
+            try mustBe(s, .idea, .picture); try notMaking(s)
+            s.ownPrompt = text.flatMap(StudioScript.cleanPrompt)
+        }
+    }
+
     public func setIdea(_ id: String, app: String? = nil, topic: String? = nil, look: String? = nil) throws -> Short {
         try change(id) { s in
             try mustBe(s, .idea, .picture); try notMaking(s)
@@ -295,7 +303,7 @@ public actor StudioEngine {
             if let app { s.app = StudioScript.clean(app, 100) }
             if let topic, case let t = StudioScript.clean(topic, 200), !t.isEmpty { s.topic = t }
             if let look { s.look = StudioScript.clean(look, 300) }
-            if s.topic != oldTopic || s.app != oldApp { s.lines = []; s.clips = []; s.redo = nil; s.kept = nil; s.title = String(s.topic.prefix(StudioRules.titleMax)); s.warnings = [] }
+            if s.topic != oldTopic || s.app != oldApp { s.lines = []; s.ownPrompt = nil; s.clips = []; s.redo = nil; s.kept = nil; s.title = String(s.topic.prefix(StudioRules.titleMax)); s.warnings = [] }
             if s.state == .picture { s.state = .idea; s.picture = nil }
         }
     }

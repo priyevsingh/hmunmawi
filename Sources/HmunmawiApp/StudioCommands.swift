@@ -31,8 +31,10 @@ enum StudioCommands {
             case "studio-new":
                 let app = args["app"] ?? "", topic = args["topic"] ?? "", look = args["look"] ?? ""
                 guard !InputRule.name.clean(app).isEmpty, !topic.isEmpty else { return bad("Give app=<name> and topic=<what the Short is about>.") }
+                if args["prompt"] != nil, args["lines"] == nil { return bad("With prompt=<your video prompt> also give lines=<the words said in each clip>.") }
                 let script = try await words(args, app: app, topic: topic, look: look, agent: agent)
-                let s = try await e.new(app: app, topic: topic, look: look, script: script)
+                var s = try await e.new(app: app, topic: topic, look: look, script: script)
+                if let prompt = args["prompt"] { s = try await e.setOwnPrompt(s.id, prompt) }
                 await studio.addIcon(s.id, e)
                 studio.dropTopic(app: app, text: topic)
                 return try await answer(try await start(s, e), e)
@@ -47,14 +49,16 @@ enum StudioCommands {
                     guard let script = try await words(args, app: now.app, topic: now.topic, look: now.look, agent: agent) else { return bad("Give lines=<line 1|line 2|line 3|line 4>.") }
                     _ = try await e.setScript(s.id, script)
                 }
+                if let prompt = args["prompt"] { _ = try await e.setOwnPrompt(s.id, prompt) }
                 return try await answer(try await start(try await e.short(s.id), e), e)
             case "studio-prompt":
                 let s = try await pick(args, e)
                 guard s.state == .picture || s.state == .clips, let sites = studio.sites else { return bad("There is no text for this step. \(next(s).text)") }
                 var r: [String: Any] = ["id": s.id, "website": studio.site?.name ?? "", "add_this_picture": addPicture(s, await e.folder(s.id))?.path ?? NSNull()]
                 if s.state == .picture { r["picture"] = sites.picture(s) } else {
-                    r["clips"] = s.clipsMissing.compactMap { n in sites.clip(s, n).map { ["clip": n + 1, "text": $0] as [String: Any] } }
-                    if studio.site?.allClipsFirst == true, s.clipsArrived == 0, s.redo == nil { r["all_clips_in_one_message"] = sites.allClips(s) }
+                    r["clips"] = s.clipsMissing.compactMap { n in sites.websiteClip(s, n).map { ["clip": n + 1, "text": $0] as [String: Any] } }
+                    if studio.site?.allClipsFirst == true, s.clipsArrived == 0, s.redo == nil { r["all_clips_in_one_message"] = sites.websiteAllClips(s) }
+                    if s.ownPrompt != nil { r["own_prompt"] = true }
                     if let help = studio.site?.agentHelp { r["help"] = help }
                 }
                 r["next_step"] = "Add the picture on the website, paste the text, make it, then studio-clips-add with the files."
