@@ -19,6 +19,7 @@ struct StudioPage: View {
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("studio.message")
                 }
                 KitCard { hero.frame(minHeight: 430) }
+                StudioHow(studio: studio)
                 if !studio.rows.isEmpty || studio.money.auto != nil {
                     HStack(alignment: .top, spacing: 16) { StudioComing(studio: studio); StudioResults(studio: studio) }
                 }
