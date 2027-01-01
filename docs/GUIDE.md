@@ -505,22 +505,26 @@ Helpers that should never stop (a relay, a local server), with safety nets and w
 > [!TIP]
 > **What you get:** a short vertical video about your app, with a presenter you choose, in three steps. Beta, off until you switch it on in **Settings → Studio**. It then shows as the fifth page (⌘5).
 
-**Before the first one:** a picture of your presenter (only one you have the rights to use), the video website you use, and, if you like, your YouTube channel.
+**Before the first one:** a picture of your presenter (only one you have the rights to use), the video website you use or your own key, and, if you like, your YouTube channel.
 
 1. **Idea.** Pick the app, the topic, and the place and outfit. Your saved AI key writes the words (inside its monthly budget), else Apple's AI on this Mac; or press **Write the words myself**. Ideas also come from new versions of your own apps.
 2. **Make.** Press **Open website**: the text is copied and your browser opens the site. Add the picture shown on the page, paste, and press create there. New files in Downloads are picked up while a Short waits for them, or drop them on the page. First the picture, then four clips. You look at both before they are used. If one message doesn't give you separate clips, **Copy one text per clip** always works. Then Hmunmawi checks the words, adds captions, your app screen and the end card (when it has your app's icon), and sets the sound level, all on this Mac.
+   **With your own key** there is nothing to copy: **Make the picture**, look at it, then **Yes, make the video**. Each button shows the most it can cost, and the rest runs by itself.
 3. **Watch.** See it to the end, change the title, text, time, app screen or one clip, then **Yes, schedule it** or **Only save it**.
 
 <details><summary>How it works</summary>
 
-- **What it costs:** Hmunmawi pays for nothing. The website uses your own account and credits there; the page shows an estimate for Google Flow from a dated price list, and your credits left only if you typed them.
+- **What it costs on a website:** Hmunmawi pays for nothing. The website uses your own account and credits there; the page shows an estimate for Google Flow from a dated price list, and your credits left only if you typed them.
+- **With your own key:** in **Settings → Studio** choose **With my key**, pick Google Gemini or fal, paste a key (checked for free, kept only in the Keychain) and confirm your monthly limit. A Short costs up to $2.48 with Gemini and $2.76 with fal by the prices of 1 January 2027. The highest price is counted before each call; the service's own report can raise that number, never lower it. It is given back only when nothing was bought for sure. A call cut off without an answer may have been paid: it stays counted and you are asked before another try. Set a limit at the service too: a spend cap for your Gemini project (Google calls it experimental, and it can take about 10 minutes), or a small prepaid balance at fal with automatic top-up off. Hmunmawi never adds credit or a payment method.
+- **Make Shorts by itself:** off until you switch it on, and only with posting days set. When a posting time in the next 7 days has no Short, the app picks an idea, writes the words, and makes the picture and the clips inside your limit, one Short a day at most and one at a time. It stops at **Watch** and waits for you. Only the first try of each picture and clip needs no click; after a failure, a Stop or a quit in between, every further paid step of that Short does. A script with a warning waits for you.
+- **If the spending record is damaged,** or your Mac or its disk changed, nothing is paid until you confirm your limit and what this month has cost. Setting the clock back never starts a new month.
 - **Your Yes:** it counts for exactly the video, title, description, time, channel and cover on screen, once. Anything changed since then means you look again. No `hm` command, card or notification can give it. The video is uploaded as private with its public time, marked as AI-made, with your made-for-kids answer. After that it is changed or stopped in YouTube Studio.
 - **Google sign-in:** the Beta uses the sign-in file saved for the YouTube connection (client id, client secret, refresh token), with the rights `youtube.upload` and `youtube.readonly`. Without it, videos are saved on this Mac. A sign-in from a Google project still in "Testing" stops working after 7 days.
 - **Checks:** every file from a website is opened first by a small helper without network or keys, and refused if it isn't a normal picture or video. The word check uses macOS's on-device speech recognition; a language this Mac doesn't have shows "not checked", never a tick. Scripts that sound like health advice show a warning.
 - **When something stops:** the page says why in one sentence, with one button to go on. After a restart a Short carries on from its last finished step; a cut-off upload asks you first and never uploads twice.
 - **Where things are:** one folder per Short in `~/Movies/Hmunmawi Studio` (you can change it). Videos are never in Hmunmawi's backups. 30 days after a Short is done, its raw clips are offered for the Trash.
-- **Speed:** finishing runs in a helper at low priority and waits while the Mac is hot or in Low Power Mode, unless you press **Finish now**. With Studio off, nothing of it runs.
-- **Not in the Beta:** making videos with your own key, filling in the website's text for you, and a guided Google sign-in.
+- **Speed:** finishing runs in a helper at low priority and waits while the Mac is hot or in Low Power Mode, unless you press **Finish now**. With Studio off, nothing of it runs; only results you already paid for are still fetched, once.
+- **Not in the Beta:** other video services than these two, filling in the website's text for you, and a guided Google sign-in.
 
 </details>
 

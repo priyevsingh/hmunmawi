@@ -6,14 +6,16 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 
 **In plain English**
 
-- **Studio (Beta), off until you switch it on.** A fifth page that makes short vertical videos about your apps with an AI presenter you choose. You make the picture and clips on a video website you already use; Hmunmawi checks the words, adds captions, your app screen, an end card and even sound, and saves the video. It goes to your YouTube channel only after you click "Yes, schedule it" for exactly that video.
+- **Studio (Beta), off until you switch it on.** A fifth page that makes short vertical videos about your apps with an AI presenter you choose. You make the picture and clips on a video website you already use, or let Hmunmawi make them with your own Google Gemini or fal key; it shows the highest price before every step and stops at your monthly limit. Hmunmawi checks the words, adds captions, your app screen, an end card and even sound, and saves the video. It goes to your YouTube channel only after you click "Yes, schedule it" for exactly that video.
 
 **Added**
 
 - Studio page (⌘5) and Settings → Studio. Each Short has its own folder; restarts carry on from the last finished step, and a cut-off upload asks first and never uploads twice.
 - `hm studio-*` commands for every step except the owner's click. `studio-publish` and `studio-generate` always wait; their cards open the Studio page and can't be approved anywhere else. Two new agent rules: "Make paid videos" and "Upload videos".
 - A signed, sandboxed helper opens every file from a website and finishes the video: no network, no keys, files only in that Short's folder.
-- An app update waits for a running upload, and Quit asks first.
+- With your own key: one picture, then four clips, each started by your click with its highest price on the button. A monthly limit ($10 until you change it), counted before every call. A call that may have gone through is never repeated by itself, and what you paid for is fetched after a restart, a Stop or with Studio off.
+- **Make Shorts by itself** (off): at most one Short a day, when a posting time in the next 7 days has none, inside your limit, up to Watch. Uploading always waits for your yes.
+- An app update waits for a running upload or paid call, and Quit asks first.
 
 **Changed**
 

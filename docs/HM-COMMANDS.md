@@ -56,8 +56,8 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-
 | `studio-save` | [id=<Short id>] | Keep the finished video in its folder without uploading it | nothing |
 | `studio-stop` | [id=<Short id>] | Stop a Short. A video that is on YouTube already stays there | nothing |
 | `studio-results` |  | Public Shorts with their views (read only) | nothing |
-| `studio-cost` |  | Expected website credits for a Short, and the credits left the owner typed (read only) | nothing |
-| `studio-generate` | [id=<Short id>] | Make the videos with the owner's own key. Not in this version: it says so and starts nothing | paidVideos; always waits for the owner |
+| `studio-cost` |  | What a Short costs: with the owner's key the counted cost, the monthly limit, the prices and whether the app makes Shorts by itself; on a website the expected credits (read only) | nothing |
+| `studio-generate` | [id=<Short id>] | Ask the owner to start the next paid step (the picture or the clips) with their own key. The card only opens the Studio page with its price; the owner's click there counts. Only the app's own Short from "Make Shorts by itself" goes on without a click | paidVideos; otherwise always waits for the owner |
 | `studio-publish` | [id=<Short id>] | Ask the owner to watch the Short and schedule it on YouTube. The card only opens the Studio page; the owner's click there counts | uploadVideos; always waits for the owner |
 | `deals-list` | [app=<name>] | List built-in/custom free deal directories and tracked submissions (read only) | nothing |
 | `deals-links` | [app=<name>] | List copy-ready live listed URLs for approved/merged deals (read only) | nothing |
@@ -97,7 +97,7 @@ Settings → Rules → Agents (or Smart Autopilot for safe prep: refresh, check,
 change-add, plan-add, bank-add, outreach-add, outreach-followed-up, subscribers-add, benign `set`, and reversible `shield-fix` prep);
 otherwise it waits for the owner's OK and you get `"waiting"` back.
 **Critical actions always wait for the owner in the app** (`alwaysAsk`), even under Smart Autopilot or Full Autopilot:
-`shield-fix item=submit`, `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `deals-prepare-pr`, `review-reply`, `set-key`, `remove-connection`, `routine-remove`, `change-remove`, `plan-remove`, `publish`, `studio-generate`, `studio-publish` (these two only open the Studio page; no card can approve them), and script routines.
+`shield-fix item=submit`, `deploy-redeploy`, `python-repair`, `outreach-send`, `release-notify-draft`, `deals-prepare-pr`, `review-reply`, `set-key`, `remove-connection`, `routine-remove`, `change-remove`, `plan-remove`, `publish`, `studio-generate`, `studio-publish` (these two only open the Studio page; no card can approve them, and only the app's own Short goes on without a click, with "Make paid videos" allowed), and script routines.
 Agents can read these permissions (`agent_may_do_without_asking`, `smart_autopilot`, and `agent_rules` for rules set for one badged agent:
 "ask" always waits for the owner, "allow" runs without asking) but can never change them.
 When the owner turns on Full Autopilot (`steroid_mode_until`), non-`alwaysAsk` agent permissions run without asking until it wears
