@@ -118,7 +118,13 @@ final class StudioModel {
     private(set) var presenterTurn = 0
     /// What is still to choose before the first Short.
     private(set) var setupOpen = true
-    private(set) var channelName: String?
+    var channelName: String?
+    /// A sign-in waits for the owner's browser.
+    var signing: Bool { signTask != nil }
+    var signTask: Task<YouTubeSignedIn, any Error>?
+    var signAddress: URL?
+    /// Whether percent watched can be read.
+    var watchedState = WatchedState.unknown
     /// The page is the one on screen (the window may still be behind others).
     var pageShown = false { didSet { if pageShown, !oldValue { Task { await looked() } } } }
 
@@ -158,7 +164,7 @@ final class StudioModel {
     private static func make(_ store: Store) -> StudioEngine {
         let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/hmunmawi-studio-helper")
         return StudioEngine(.init(index: StudioStoreIndex(store: store), vault: StudioKeychain(),
-                                  youTube: YouTubeClient(signIn: { StudioPrefs.youTube ? Self.savedSignIn() : nil }, transport: StudioNetwork()),
+                                  youTube: YouTubeClient(signIn: { StudioPrefs.youTube ? Self.signInInUse() : nil }, transport: StudioNetwork()),
                                   helper: StudioHelper(program: helper), privateFolder: StudioPrefs.folder.appending(path: "Approved", directoryHint: .isDirectory),
                                   settings: { StudioPrefs.settings() }, wordProblem: { Wording.rules.problem($0) }, waitReason: { Self.waitReason() }, paying: StudioMoney.paying()))
     }
@@ -185,7 +191,7 @@ final class StudioModel {
     func setOn(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: StudioPrefs.onKey)
         if on { Task { await act { _ = $0 } } } else {
-            pickup = nil
+            pickup = nil; cancelSignIn(); watchedState = .unknown
             for w in powerWatch { NotificationCenter.default.removeObserver(w) }
             powerWatch = []
             // Kept: a paid call is left to finish, and it says so here.
@@ -240,19 +246,20 @@ final class StudioModel {
 
     nonisolated static func savedSignIn() -> String? { (try? KeychainSecretStore().peekSecret(plugin: "youtube", name: "signIn")) ?? nil }
 
-    /// Uses the Google sign-in that is saved already. Nil when it works, else why videos can only be saved for now.
-    func connectYouTube(read: @escaping @Sendable () -> String? = { StudioModel.savedSignIn() }) async -> String? {
+    /// Uses the Google sign-in that is there already, Studio's own or the saved one. Nil when it works, else why videos can only be saved for now.
+    func connectYouTube(read: @escaping @Sendable () -> String? = { StudioModel.signInInUse() }) async -> String? {
         guard busy == nil else { return nil }
         busy = "Asking YouTube…"; defer { busy = nil }
         // The Keychain can take its time, so it is never asked on the main thread.
         guard let saved = await Task.detached(operation: read).value, !saved.isEmpty else {
-            return "No Google sign-in is saved yet, so videos are only saved for now."
+            return Self.noSignIn
         }
         let client = YouTubeClient(signIn: { saved }, transport: StudioNetwork())
         do {
             if let p = try await client.missingRights() { return p }
             channelName = try await client.channel().title
             UserDefaults.standard.set(true, forKey: "HMStudioYouTube")
+            await engine?.newSignIn()
             settingsChanged()
             return nil
         } catch { return Self.plain(error) }
@@ -376,7 +383,7 @@ final class StudioModel {
         _ = try? await ready()
         await refresh()
         if short == nil, let open = rows.first(where: { !$0.state.isOver && !$0.missing }) { await open_(open.id) }
-        if StudioPrefs.youTube { await engine?.refreshViews(); await refresh() }
+        await readResults()
     }
 
     func open_(_ id: String?) async {

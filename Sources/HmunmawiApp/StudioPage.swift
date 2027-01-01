@@ -183,34 +183,6 @@ struct StudioSitePicker: View {
     }
 }
 
-/// Connect, then the two answers YouTube needs: made for kids, and when Shorts go public.
-struct StudioYouTubeSheet: View {
-    let studio: StudioModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var problem: String?
-    @State private var tried = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Your YouTube channel").font(.title2.weight(.semibold))
-            if let problem {
-                Text(problem).fixedSize(horizontal: false, vertical: true)
-                Link("How to add a Google sign-in", destination: URL(string: "https://github.com/priyevsingh/hmunmawi/blob/main/docs/GUIDE.md#studio")!)
-                HStack { Spacer(); Button("Cancel") { dismiss() }; Button("Save only for now") { studio.withoutYouTube(); dismiss() }.buttonStyle(.pillProminent) }
-            } else if let name = studio.channelName {
-                Label("\(name) is connected", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.good)
-                StudioPosting(studio: studio)
-                HStack { Spacer(); Button("Done") { dismiss() }.buttonStyle(.pillProminent) }
-            } else {
-                HStack { ProgressView().controlSize(.small); Text("Asking YouTube…").foregroundStyle(.secondary) }
-                HStack { Spacer(); Button("Cancel") { dismiss() } }
-            }
-        }
-        .padding(22).frame(width: 520).buttonStyle(.pill)
-        .task { guard !tried else { return }; tried = true; problem = await studio.connectYouTube() }
-    }
-}
-
 /// Made for kids, posting days and time.
 struct StudioPosting: View {
     let studio: StudioModel
@@ -690,6 +662,10 @@ private struct StudioDone: View {
             default: StudioTitle(text: short.publicAt.map { "Scheduled for \(StudioWatch.day($0))" } ?? "Scheduled", sub: "It stays private until then. To stop it, open it in YouTube Studio.")
             }
             if short.state != .stopped, let n = short.note { Text(n).foregroundStyle(.secondary) }
+            if short.state == .public {
+                if let r = studio.rows.first(where: { $0.id == short.id }), r.views != nil { Text(StudioResults.numbers(r)).font(.title3) }
+                if StudioPrefs.youTube { StudioDropOff(studio: studio, id: short.id) }
+            }
             HStack {
                 if short.state == .stopped { Button("Carry on") { Task { await studio.act { _ = try await $0.carryOn(short.id) } } }.buttonStyle(.pillProminent) }
                 if short.state == .stopped { Button("Make a new one") { next() } } else { Button("Make the next one") { next() }.buttonStyle(.pillProminent) }
@@ -796,19 +772,25 @@ private struct StudioComing: View {
     }
 }
 
-private struct StudioResults: View {
+struct StudioResults: View {
     let studio: StudioModel
     var body: some View {
         let rows = studio.rows.filter { $0.state == .public }.sorted { ($0.publicAt ?? .distantPast) > ($1.publicAt ?? .distantPast) }
         KitCard {
             CardHeader(symbol: "chart.bar.fill", title: "How they did", tint: Brand.Category.video, caption: rows.compactMap(\.viewsAt).max().map { "as of \($0.formatted(.dateTime.day().month(.abbreviated).hour().minute()))" },
-                       info: "Views of each public Short made here, all of them since it went public.\nSource: YouTube, asked at most once an hour while this page is open")
-            if rows.isEmpty { Text("Views appear here once a Short is public").foregroundStyle(.secondary) }
+                       info: "Views of each public Short made here, all of them since it went public, and how much of it was watched on average. More than 100% is possible: Shorts play again by themselves. Open a Short to see where viewers stopped.\nSource: YouTube. Views are asked at most once an hour while this page is open; percent watched every six hours, and it runs two to three days behind")
+            if rows.isEmpty { Text("Views and percent watched appear here once a Short is public").foregroundStyle(.secondary) }
             ForEach(rows.prefix(8)) { r in
                 Button { Task { await studio.open_(r.id) } } label: {
-                    HStack { Text(r.title).lineLimit(1); Spacer(); Text(r.views.map { "\($0.formatted()) views" } ?? "No number yet").foregroundStyle(.secondary) }.contentShape(.rect)
+                    HStack { Text(r.title).lineLimit(1); Spacer(); Text(Self.numbers(r)).foregroundStyle(.secondary) }.contentShape(.rect)
                 }.buttonStyle(.plain)
             }
+            if StudioPrefs.youTube, !rows.isEmpty { StudioWatchedNote(studio: studio) }
         }
+    }
+
+    static func numbers(_ r: ShortRow) -> String {
+        guard let v = r.views else { return "No number yet" }
+        return "\(v.formatted()) view\(v == 1 ? "" : "s")" + (r.watched.map { " · \(Int($0.rounded()))% watched" } ?? "")
     }
 }

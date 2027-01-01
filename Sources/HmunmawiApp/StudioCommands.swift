@@ -118,7 +118,15 @@ enum StudioCommands {
                 guard let s = try await e.stop(id) else { return ["ok": true, "result": "Stopped. Its folder can't be found right now; the stop counts when it comes back."] }
                 return try await answer(s, e)
             case "studio-results":
-                if StudioPrefs.youTube { await e.refreshViews() }
+                if StudioPrefs.youTube { await e.refreshViews(); await e.refreshWatched() }
+                if args["id"] != nil {
+                    let s = try await pick(args, e)
+                    guard let mine = await e.rows().first(where: { $0.id == s.id }), mine.state == .public else { return bad("This Short isn't public yet.") }
+                    var r = row(mine)
+                    guard StudioPrefs.youTube else { return ["ok": true, "result": r] }
+                    do { r["where_viewers_stopped"] = try await e.whereTheyStopped(s.id)?.text ?? "YouTube has no numbers on this yet." } catch { r["where_viewers_stopped"] = StudioModel.plain(error) }
+                    return ["ok": true, "result": r]
+                }
                 return ["ok": true, "result": await e.rows().filter { $0.state == .public }.prefix(50).map(row)]
             case "studio-cost":
                 if StudioPrefs.withKey || studio.money.auto != nil {
@@ -248,7 +256,7 @@ enum StudioCommands {
 
     private static func row(_ r: ShortRow) -> [String: Any] {
         ["id": r.id, "title": r.title, "app": r.app, "state": r.missing ? "folder not found" : r.state.rawValue, "public_time": r.publicAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull(),
-         "views": r.views ?? NSNull(), "views_read": r.viewsAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()]
+         "average_percent_watched": r.watched ?? NSNull(), "views": r.views ?? NSNull(), "views_read": r.viewsAt.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull()]
     }
 
     /// Whose turn it is, and what comes next.
@@ -267,7 +275,7 @@ enum StudioCommands {
         case .ready: ("owner", "studio-preview, then studio-publish (the owner decides on the Studio page) or studio-save.")
         case .approved, .uploading: ("app", "The app is uploading the video.")
         case .scheduled: ("nobody", "It is on YouTube and stays private until its time. Changes are made in YouTube Studio.")
-        case .public: ("nobody", "It is public. studio-results shows the views.")
+        case .public: ("nobody", "It is public. studio-results shows the views and how much was watched.")
         case .saved: ("nobody", "The video is saved in its folder. studio-finish opens it again.")
         case .stopped: ("agent or owner", "Stopped. studio-finish carries on.")
         case .problem:

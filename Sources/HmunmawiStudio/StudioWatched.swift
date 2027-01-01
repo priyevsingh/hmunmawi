@@ -84,7 +84,7 @@ extension StudioEngine {
     public func whereTheyStopped(_ id: String) async throws -> WatchCurve? {
         let now = tools.now()
         if let c = curves[id], now.timeIntervalSince(c.asked) < Self.watchedPause, now >= c.asked { return c.curve }
-        guard let row = table[id], row.state == .public, let video = row.videoID, let since = row.publicAt else { throw StudioError("This Short isn't public yet.") }
+        guard let row = table[id], row.state.isOnYouTube, let video = row.videoID, let since = row.publicAt else { throw StudioError("This Short isn't public yet.") }
         guard now.timeIntervalSince(since) > Self.watchedDelay else { return nil }
         guard let seconds = try load(id).short.checks?.seconds else { return nil }
         guard try await tools.youTube.mayReadReports() else { throw StudioError(Self.noReportsText) }

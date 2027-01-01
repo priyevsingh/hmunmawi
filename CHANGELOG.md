@@ -13,6 +13,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - Studio page (⌘5) and Settings → Studio. Each Short has its own folder; restarts carry on from the last finished step, and a cut-off upload asks first and never uploads twice.
 - `hm studio-*` commands for every step except the owner's click. `studio-publish` and `studio-generate` always wait; their cards open the Studio page and can't be approved anywhere else. Two new agent rules: "Make paid videos" and "Upload videos".
 - A signed, sandboxed helper opens every file from a website and finishes the video: no network, no keys, files only in that Short's folder.
+- Guided YouTube sign-in: three steps with your own free Google project, then your browser. A sign-in saved for the YouTube connection goes on working. Public Shorts show views, average percent watched and, when YouTube gives it, where viewers stopped.
 - With your own key: one picture, then four clips, each started by your click with its highest price on the button. A monthly limit ($10 until you change it), counted before every call. A call that may have gone through is never repeated by itself, and what you paid for is fetched after a restart, a Stop or with Studio off.
 - **Make Shorts by itself** (off): at most one Short a day, when a posting time in the next 7 days has none, inside your limit, up to Watch. Uploading always waits for your yes.
 - An app update waits for a running upload or paid call, and Quit asks first.

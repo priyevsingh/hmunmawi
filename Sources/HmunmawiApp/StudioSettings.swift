@@ -16,7 +16,6 @@ struct StudioForm: View {
     @AppStorage("HMStudioCreditsDay") private var creditsDay = ""
     @State private var credits = StudioPrefs.credits.map { "\($0.left)" } ?? ""
     @State private var asking = false
-    @State private var connecting = false
 
     var body: some View {
         Form {
@@ -38,7 +37,6 @@ struct StudioForm: View {
             Button("I have the rights to use this") { UserDefaults.standard.set(true, forKey: "HMStudioRights"); Task { await studio.choosePresenter() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Use a picture of yourself, of someone who agreed, or one you made.") }
-        .sheet(isPresented: $connecting) { StudioYouTubeSheet(studio: studio) }
     }
 
     /// A service's own hint shows only once that service is chosen.
@@ -92,12 +90,7 @@ struct StudioForm: View {
             if let m = studio.message { Text(m).font(.callout).foregroundStyle(Brand.caution) }
         }
         Section("YouTube") {
-            LabeledContent {
-                if youTube { Button("Stop using it") { studio.withoutYouTube() } } else { Button("Connect") { connecting = true } }
-            } label: {
-                Text("Your channel")
-                Text(youTube ? (studio.channelName ?? "Uses the Google sign-in saved in Connections.") : "Videos are only saved on this Mac.")
-            }
+            StudioChannelRow(studio: studio)
             if youTube { StudioPosting(studio: studio) }
         }
         Section {

@@ -41,6 +41,9 @@ private final class Service: StudioService, @unchecked Sendable {
 private struct YouTube: StudioTransport {
     func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let json = switch r.url!.path() {
+        case "/revoke": "{}"
+        case "/token" where String(decoding: r.httpBody!, as: UTF8.self).contains("authorization_code"):
+            #"{"access_token":"pass","refresh_token":"lasting","expires_in":3600,"scope":"https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"}"#
         case "/token": #"{"access_token":"pass","expires_in":3600,"scope":"https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"}"#
         case "/youtube/v3/channels": #"{"items":[{"id":"UCone","snippet":{"title":"My channel"},"contentDetails":{"relatedPlaylists":{"uploads":"UUone"}}}]}"#
         default: #"{"items":[]}"#
@@ -51,7 +54,7 @@ private struct YouTube: StudioTransport {
 
 @MainActor
 @Suite(.serialized) struct StudioAppTests {
-    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage", "HMStudioWay", "HMStudioService", "HMStudioRecord", "HMStudioOpenRuns"]
+    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage", "HMStudioWay", "HMStudioService", "HMStudioRecord", "HMStudioOpenRuns", "HMStudioGoogle"]
 
     /// A door of its own, so other suites' models are never swapped.
     private let bridge = AgentBridge()
@@ -175,6 +178,38 @@ private struct YouTube: StudioTransport {
         #expect(onMain.withLock { $0 } == false && why?.contains("No Google sign-in") == true)
     }
 
+    /// Its own sign-in is kept in the Keychain, used instead of the saved one, and leaves nothing behind.
+    @Test func itsOwnSignInComesAndGoes() async throws {
+        try await with { _, _ in
+            let studio = StudioModel.shared, d = UserDefaults.standard, client = try GoogleClient(id: "1-abc.apps.googleusercontent.com", secret: "not-a-real-secret")
+            d.removeObject(forKey: "HMStudioYouTube")
+            let browser: @MainActor @Sendable (URL) -> Bool = { url in
+                let q = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!, back = q.first { $0.name == "redirect_uri" }!.value!, state = q.first { $0.name == "state" }!.value!
+                Task { _ = try? await URLSession.shared.data(from: URL(string: back + "/?code=c&state=" + state)!) }
+                return true
+            }
+            // Cancelled: nothing is saved.
+            let waiting = Task { try await studio.signIn(client, transport: YouTube(), browse: { _ in true }) }
+            for _ in 0..<1_000 where studio.signAddress == nil { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(studio.signing); studio.cancelSignIn()
+            #expect(try await waiting.value == false && !studio.signing && !StudioPrefs.youTube && StudioGoogle.saved() == nil)
+            #expect(try await studio.signIn(client, transport: YouTube(), browse: browser))
+            #expect(studio.channelName == "My channel" && StudioPrefs.youTube && StudioPrefs.ownGoogle && studio.signAddress == nil)
+            #expect(StudioModel.signInInUse()?.contains("lasting") == true)
+            #expect(!d.dictionaryRepresentation().filter { $0.key.hasPrefix("HMStudio") }.values.contains { "\($0)".contains("lasting") || "\($0)".contains("not-a-real") })
+            // Gone from the Keychain: the saved sign-in of the YouTube connection never takes its place.
+            #expect(await studio.disconnect(revoke: true, transport: YouTube()) == nil)
+            #expect(!StudioPrefs.youTube && !StudioPrefs.ownGoogle && StudioGoogle.saved() == nil && studio.channelName == nil)
+        }
+    }
+
+    @Test func numbersInPlainWords() {
+        var r = ShortRow(id: "a", folder: "/tmp/a", state: .public, title: "T", app: "Example", updated: .now, views: 1)
+        #expect(StudioResults.numbers(r) == "1 view")
+        r.views = 41; r.watched = 112.4
+        #expect(StudioResults.numbers(r) == "41 views · 112% watched")
+    }
+
     @Test func aServicesHintShowsOnlyOnceItIsChosen() throws {
         let sites = try StudioSites(data: Data(contentsOf: #require(BundledFile.url("studio-sites.json"))))
         #expect(!StudioForm.help("", sites).contains("Google") && !StudioForm.help("other", sites).contains("Google"))
@@ -234,7 +269,7 @@ private struct YouTube: StudioTransport {
             let cost = try result(await hm("studio-cost"))
             #expect(cost["paid_with_key_usd"] as? Double == 2.48 && cost["monthly_limit_usd"] as? Double == 10 && cost["make_shorts_by_itself"] as? Bool == false)
             // No setting, key or record can be reached by a command or an add-on.
-            for area in ["studio-key", "studio-record", "studio-upload"] { #expect(PluginManifest.isReserved(area)) }
+            for area in ["studio-key", "studio-google", "studio-record", "studio-upload"] { #expect(PluginManifest.isReserved(area)) }
             for key in ["limit", "studio-limit", "make_shorts_by_itself", "HMStudioWay"] { #expect(await hm("set", ["key": key, "value": "1"])["ok"] as? Bool == false) }
             #expect(await bridge.handle("set-key", ["connection": "studio-key", "field": "gemini", "value": "x"], agent: "tester", reason: "", approved: true)["ok"] as? Bool == false)
         }
@@ -265,10 +300,10 @@ private struct YouTube: StudioTransport {
         let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
         func read(_ p: String) throws -> String { try String(contentsOf: src.appending(path: p), encoding: .utf8) }
         let engine = Set((try read("HmunmawiStudio/StudioEngine.swift") + read("HmunmawiStudio/StudioPaying.swift")).matches(of: /public func (\w+)\(/).map { String($0.output.1) })
-        let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift", "StudioMoney.swift", "StudioPaidViews.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
+        let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift", "StudioMoney.swift", "StudioPaidViews.swift", "StudioYouTube.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
         let commands = try read("HmunmawiApp/StudioCommands.swift")
         func used(_ text: String) -> Set<String> { Set(text.matches(of: /\b(?:e|engine|\$0)\??\.(\w+)\(/).map { String($0.output.1) }).intersection(engine) }
-        let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover", "shownFiles", "takenFiles", "collectOnly"]
+        let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover", "shownFiles", "takenFiles", "collectOnly", "newSignIn"]
         #expect(used(page).count > 15)
         #expect(used(page).subtracting(used(commands)).subtracting(housekeeping).isSubset(of: StudioCommands.ownerOnly), "\(used(page).subtracting(used(commands)))")
         #expect(used(commands).isDisjoint(with: StudioCommands.ownerOnly))
