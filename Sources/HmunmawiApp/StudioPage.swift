@@ -246,7 +246,7 @@ private struct StudioIdea: View {
                 }
             }
             field("Topic", $topic)
-            field("Place and outfit", $look, prompt: typing ? "" : "Leave empty and one is suggested")
+            field("Place and outfit", $look, prompt: !StudioPrefs.usualLook.isEmpty ? "Leave empty to follow your usual one" : typing ? "" : "Leave empty and one is suggested")
             if own {
                 Text("Your video prompt. It is sent to the video website exactly as written; add your presenter's picture there.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 TextEditor(text: $ownPrompt).font(.body).frame(minHeight: 120, maxHeight: 220).scrollContentBackground(.hidden).padding(6)
@@ -261,7 +261,7 @@ private struct StudioIdea: View {
             }
             HStack {
                 Button("Make this Short") { Task { await make() } }.buttonStyle(.pillProminent)
-                    .disabled(studio.busy != nil || topic.isEmpty || app.isEmpty || (typing && (look.isEmpty || lines.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }))
+                    .disabled(studio.busy != nil || topic.isEmpty || app.isEmpty || (typing && ((look.isEmpty && StudioPrefs.usualLook.isEmpty) || lines.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }))
                               || (own && (StudioScript.cleanPrompt(ownPrompt) == nil || ownPrompt.count > StudioScript.promptMax)))
                     .accessibilityIdentifier("studio.make")
                 Button("Another idea") { turn += 1; suggest() }.disabled(studio.busy != nil)
@@ -296,7 +296,7 @@ private struct StudioIdea: View {
 
     private func fill() {
         if let s = short {
-            app = s.app; topic = s.topic; look = s.look; lines = s.lines.map(\.text); typing = !lines.isEmpty
+            app = s.app; topic = s.topic; look = s.look; lines = s.lines.map(\.text); typing = !lines.isEmpty || (s.ownPrompt != nil && !StudioPrefs.withKey)
             while typing, lines.count < Short.clipCount { lines.append("") }
             own = s.ownPrompt != nil && !StudioPrefs.withKey; ownPrompt = s.ownPrompt ?? ""
         } else { suggest() }

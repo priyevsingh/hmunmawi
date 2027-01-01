@@ -432,6 +432,12 @@ final class AgentBridge {
         }
     }
 
+    /// A video prompt keeps its line breaks and length (one over the limit, so it is refused, never cut); everything else is one short line.
+    nonisolated static func cleanArgument(_ command: String, _ key: String, _ value: String) -> String {
+        guard key == "prompt", command.hasPrefix("studio-") else { return InputRule.text(4096).clean(value) }
+        return StudioScript.cleanPrompt(String(value.prefix(StudioScript.promptMax + 1))) ?? ""
+    }
+
     private func drain() async {
         sweepOutbox()
         let files = (try? FileManager.default.contentsOfDirectory(at: AgentPaths.inbox, includingPropertiesForKeys: [.fileSizeKey])) ?? []
@@ -465,9 +471,9 @@ final class AgentBridge {
             }
             recent.append(.now)
             let command = InputRule.identifier.clean(req["command"] as? String ?? "")
-            let args = (req["args"] as? [String: Any] ?? [:]).compactMapValues { v -> String? in
-                (v as? String).map { InputRule.text(4096).clean($0) } ?? (v as? NSNumber)?.stringValue
-            }
+            let args = Dictionary(uniqueKeysWithValues: (req["args"] as? [String: Any] ?? [:]).compactMap { key, v -> (String, String)? in
+                ((v as? String).map { Self.cleanArgument(command, key, $0) } ?? (v as? NSNumber)?.stringValue).map { (key, $0) }
+            })
             var agent = InputRule.name.clean(req["agent"] as? String ?? "an agent")
             // A badge makes the name real; a wrong one is refused; none is shown as unverified once badges exist.
             if let token = req["token"] as? String, !token.isEmpty {

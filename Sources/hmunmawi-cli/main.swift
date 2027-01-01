@@ -122,7 +122,7 @@ let tools: [[String: Any]] = [
         "type": "object",
         "properties": [
             "command": ["type": "string", "maxLength": 32],
-            "args": ["type": "object", "additionalProperties": ["type": "string", "maxLength": 4096]],
+            "args": ["type": "object", "additionalProperties": ["type": "string", "maxLength": 8000]],
             "reason": ["type": "string", "maxLength": 300, "description": "Why, in one line; the owner sees it."],
         ] as [String: Any],
         "required": ["command"],

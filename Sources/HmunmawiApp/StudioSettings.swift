@@ -11,6 +11,7 @@ struct StudioForm: View {
     @AppStorage("HMStudioWay") private var way = "site"
     @AppStorage("HMStudioSiteAddress") private var address = ""
     @AppStorage("HMStudioLanguage") private var language = "en-US"
+    @AppStorage("HMStudioUsualLook") private var usualLook = ""
     @AppStorage("HMStudioFolder") private var folder = ""
     @AppStorage("HMStudioYouTube") private var youTube = false
     @State private var asking = false
@@ -58,6 +59,12 @@ struct StudioForm: View {
                 if !address.isEmpty, InputCheck.httpsURL(address) == nil { Text("The address must start with https://").font(.callout).foregroundStyle(Brand.caution) }
             }
             StudioAccountRows(studio: studio)
+            }
+            LabeledContent {
+                TextField("", text: $usualLook, prompt: Text("none"), axis: .vertical).lineLimit(2...4).multilineTextAlignment(.trailing).frame(width: 360).accessibilityLabel("Usual place and outfit")
+            } label: {
+                Text("Usual place and outfit")
+                Text("Followed when you leave a Short's own field empty.")
             }
             Picker("Spoken language", selection: $language) {
                 ForEach(Self.languages, id: \.self) { Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0) }
@@ -188,6 +195,8 @@ private struct StudioAccountRows: View {
 
     private func reset(_ at: Double) {
         var a = StudioPrefs.account
+        // The number typed before a reset that has happened is not the new one.
+        if a.resets > 0, a.resets <= Date.now.timeIntervalSince1970, at > Date.now.timeIntervalSince1970 { a.left = nil; a.day = ""; credits = "" }
         a.resets = at; StudioPrefs.save(a); studio.settingsChanged()
     }
 }

@@ -2,6 +2,7 @@ import AppKit
 import HmunmawiCore
 import HmunmawiStudio
 import SwiftUI
+import Synchronization
 import UniformTypeIdentifiers
 
 /// Studio's choices. Kept in the app's preferences, so they are part of every backup; nothing here is a secret.
@@ -27,9 +28,19 @@ enum StudioPrefs {
     /// The single credits entry kept before there were accounts becomes the first one.
     static var accounts: [StudioAccount] {
         let d = UserDefaults.standard
-        if let data = d.data(forKey: accountsKey), let all = try? JSONDecoder().decode([StudioAccount].self, from: data), !all.isEmpty { return all }
+        if let data = d.data(forKey: accountsKey), let all = decoded(data), !all.isEmpty { return all }
         return [StudioAccount(id: "1", name: "Account 1", left: d.object(forKey: "HMStudioCredits") as? Int,
                               day: d.string(forKey: "HMStudioCreditsDay") ?? "", resets: d.double(forKey: "HMStudioCreditsResets"))]
+    }
+    private static let lastAccounts = Mutex<(data: Data, all: [StudioAccount]?)?>(nil)
+    /// Read on every keystroke of the page, so the same bytes are decoded once.
+    private static func decoded(_ data: Data) -> [StudioAccount]? {
+        lastAccounts.withLock { last in
+            if let last, last.data == data { return last.all }
+            let all = try? JSONDecoder().decode([StudioAccount].self, from: data)
+            last = (data, all)
+            return all
+        }
     }
     static var account: StudioAccount {
         let all = accounts, id = UserDefaults.standard.string(forKey: accountKey)
@@ -80,6 +91,9 @@ enum StudioPrefs {
             : "Uses about \(n) of your \(left) credits\(n > 0 ? ", enough for about \(shorts) \(shorts == 1 ? "Short" : "Shorts")" : "")."
         return reset.map { "\(first) \(resetText($0, now: now, calendar: calendar))" } ?? first
     }
+
+    /// The owner's wish for place and outfit, followed when a Short's own field is left empty.
+    static var usualLook: String { StudioScript.clean(UserDefaults.standard.string(forKey: "HMStudioUsualLook") ?? "", 300) }
 
     static var youTube: Bool { UserDefaults.standard.bool(forKey: "HMStudioYouTube") }
     static var youTubeAnswered: Bool { UserDefaults.standard.object(forKey: "HMStudioYouTube") != nil }
@@ -519,7 +533,7 @@ final class StudioModel {
     /// The saved AI key (inside its budget), else Apple's AI on this Mac, else nothing: then the user or an agent writes it.
     static func write(app: String, topic: String, look: String, mayPay: Bool) async throws -> StudioScript {
         let facts = storeFacts(app: app, releases: AppDelegate.model?.snapshots("release.snapshot") ?? [])
-        let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language, facts: facts)
+        let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language, facts: facts, usualLook: StudioPrefs.usualLook)
         var answer: String?
         let ai = AISettings.shared
         if mayPay, ai.hasKey, ai.budgetLeft, !ai.model.isEmpty { answer = try await AIWriter.draft(prompt) }
@@ -532,9 +546,22 @@ final class StudioModel {
     /// "Make this Short": writes the words if there are none yet, then the picture is next.
     func make(app: String, topic: String, look: String, lines: [String]?, ownPrompt: String? = nil) async -> Bool {
         await act("Writing the words…") { e in
+            // With the owner's own words no AI picks a place, so the usual one is used.
+            let look = look.isEmpty && lines != nil ? StudioPrefs.usualLook : look
             var id = self.short?.state == .idea ? self.short?.id : nil
-            if let known = id { self.short = try await e.setIdea(known, app: app, topic: topic, look: look) }
-            if id == nil { let s = try await e.new(app: app, topic: topic, look: look, script: nil); id = s.id; self.short = s }
+            // The prompt is saved first, so it survives if the words are then refused. With a key it is left as it was.
+            let keepPrompt = StudioPrefs.withKey
+            if let known = id {
+                var s = try await e.setIdea(known, app: app, topic: topic, look: look)
+                if !keepPrompt { s = try await e.setOwnPrompt(known, ownPrompt) }
+                self.short = s
+            }
+            if id == nil {
+                var s = try await e.new(app: app, topic: topic, look: look, script: nil)
+                id = s.id
+                if !keepPrompt { s = try await e.setOwnPrompt(s.id, ownPrompt) }
+                self.short = s
+            }
             guard let id else { return }
             if let lines {
                 guard let script = StudioScript(title: "", lines: lines) else { throw StudioError("A Short needs exactly \(Short.clipCount) lines, one per clip.") }
@@ -543,7 +570,6 @@ final class StudioModel {
             else if self.short?.lines.isEmpty == true || look.isEmpty {
                 _ = try await e.setScript(id, try await Self.write(app: app, topic: topic, look: look, mayPay: true))
             }
-            _ = try await e.setOwnPrompt(id, ownPrompt)
             await self.addIcon(id, e)
             self.short = try await e.byOwner(id) { try $0.make(id) }
             self.dropTopic(app: app, text: topic)

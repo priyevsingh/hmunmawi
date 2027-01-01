@@ -41,7 +41,7 @@ enum StudioCommands {
                 if args["prompt"] != nil, args["lines"] == nil { return bad("With prompt=<your video prompt> also give lines=<the words said in each clip>.") }
                 if (args["prompt"]?.count ?? 0) > StudioScript.promptMax { return bad("The prompt can be \(StudioScript.promptMax) characters at most.") }
                 let script = try await words(args, app: app, topic: topic, look: look, agent: agent)
-                var s = try await e.new(app: app, topic: topic, look: look, script: script)
+                var s = try await e.new(app: app, topic: topic, look: look.isEmpty && args["lines"] != nil ? StudioPrefs.usualLook : look, script: script)
                 if let prompt = args["prompt"] { s = try await e.setOwnPrompt(s.id, prompt) }
                 await studio.addIcon(s.id, e)
                 studio.dropTopic(app: app, text: topic)
@@ -53,6 +53,9 @@ enum StudioCommands {
                     return bad("With prompt=<your video prompt> also give lines=<the words said in each clip>.")
                 }
                 if (args["prompt"]?.count ?? 0) > StudioScript.promptMax { return bad("The prompt can be \(StudioScript.promptMax) characters at most.") }
+                if s.ownPrompt != nil, args["lines"] != nil, args["prompt"] == nil, (args["topic"] ?? s.topic) == s.topic, (args["app"] ?? s.app) == s.app {
+                    return bad("This Short uses your own prompt. Give prompt=<the prompt with the new words> too, or prompt= (empty) for the standard one.")
+                }
                 if args["app"] != nil || args["topic"] != nil || args["look"] != nil || s.state == .ready || s.state == .clips {
                     if s.state == .ready || s.state == .clips { _ = try await e.backToIdea(s.id) }
                     _ = try await e.setIdea(s.id, app: args["app"], topic: args["topic"], look: args["look"])

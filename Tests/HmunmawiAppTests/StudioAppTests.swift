@@ -392,7 +392,23 @@ struct StudioCreditsTests {
     }
 }
 
+struct StudioUsualLookTests {
+    @Test func theUsualWishIsFollowedOnlyWhenTheFieldIsEmpty() {
+        let wished = StudioScript.prompt(app: "A", topic: "t", look: "", language: "en-US", usualLook: "by the sea")
+        #expect(wished.contains("follow this wish: by the sea"))
+        let own = StudioScript.prompt(app: "A", topic: "t", look: "a park", language: "en-US", usualLook: "by the sea")
+        #expect(own.contains("Place and outfit: a park") && !own.contains("by the sea"))
+    }
+}
+
 struct StudioOwnPromptTests {
+    @Test func anAgentsPromptKeepsItsLinesAndLength() {
+        #expect(AgentBridge.cleanArgument("studio-new", "prompt", "one\ntwo") == "one\ntwo")
+        #expect(AgentBridge.cleanArgument("studio-look", "prompt", String(repeating: "a", count: 20_000)).count == StudioScript.promptMax + 1)
+        #expect(!AgentBridge.cleanArgument("studio-new", "topic", "one\ntwo").contains("\n"))
+        #expect(!AgentBridge.cleanArgument("review-reply", "prompt", "one\ntwo").contains("\n"))
+    }
+
     @Test func linesStayAndTheStandardTextIsUntouchedForTheKeyWay() throws {
         let sites = try StudioSites(data: Data(#"{"sites":[],"pictureText":"P {look}","clipText":"C {line}","allClipsText":"A {lines}"}"#.utf8))
         var short = Short(app: "A", topic: "T", look: "L", language: "en-US")

@@ -99,12 +99,12 @@ public struct StudioScript: Sendable, Equatable {
         """
     }
 
-    public static func prompt(app: String, topic: String, look: String, language: String, facts: String = "") -> String {
+    public static func prompt(app: String, topic: String, look: String, language: String, facts: String = "", usualLook: String = "") -> String {
         """
         Write a script for a vertical video of about 30 seconds. One presenter speaks to the camera. It is about the app “\(app)”.
         Topic: \(topic)
         Language of the script: \(StudioSites.languageName(language))
-        \(look.isEmpty ? "Also choose a place and an outfit for the presenter." : "Place and outfit: \(look)")
+        \(!look.isEmpty ? "Place and outfit: \(look)" : usualLook.isEmpty ? "Also choose a place and an outfit for the presenter." : "Also choose one place and one outfit for the presenter, fresh for this video, that follow this wish: \(usualLook)")
         Rules: exactly \(Short.clipCount) lines, one per clip of 8 seconds, at most 20 words each, easy to say aloud. The first line makes people stop scrolling.
         The last line names the app. Only claims that are surely true. No health advice, no promises, no prices, no hashtags.
         Answer with JSON only: {"title": "at most 70 characters", "look": "place and outfit", "lines": ["…", "…", "…", "…"]}\(facts)
