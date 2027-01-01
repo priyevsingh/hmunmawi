@@ -680,6 +680,47 @@ final class AppModel {
         }
     }
 
+    /// What App Store Connect showed about versions not on the App Store yet (see ReleaseEvidence). Kept between starts.
+    @ObservationIgnored private(set) var releaseEvidence = ReleaseEvidence()
+    @ObservationIgnored private var evidenceStore: ObjectIdentifier?
+    @ObservationIgnored private var unreleasedMark = ""
+    private static let evidenceKey = "HMReleaseEvidence"
+
+    /// Crash figures and open problems without builds no customer could have; every screen, alert and page reads the
+    /// result. The work happens off the main thread.
+    private func withoutUnreleased(_ rows: [StoredEvent], store: Store, now: Millis) async -> [StoredEvent] {
+        let keeps = store === liveStore && !TestProfile.runningUnitTests
+        var start = releaseEvidence, older: [StoredEvent] = []
+        if evidenceStore != ObjectIdentifier(store) {
+            start = (keeps ? UserDefaults.standard.data(forKey: Self.evidenceKey) : nil)
+                .flatMap { try? JSONDecoder().decode(ReleaseEvidence.self, from: $0) } ?? ReleaseEvidence()
+            // Older than the in-memory days: a version list is only stored when it changes.
+            do {
+                older = try await store.events(kind: "versions.snapshot", since: 0)
+                    + store.events(kind: ReleaseStage.stageKind, since: now - 60 * TodayBuilder.day)
+                evidenceStore = ObjectIdentifier(store)
+            } catch { older = [] }   // tried again on the next refresh
+        }
+        let before = start, extra = older
+        let (evidence, result) = await Task.detached(priority: .userInitiated) {
+            var e = before
+            e.absorb(extra)
+            e.absorb(rows)
+            return (e, e.scoped(rows, now: now))
+        }.value
+        if evidence != releaseEvidence {
+            releaseEvidence = evidence
+            if keeps, let d = try? JSONEncoder().encode(evidence) { UserDefaults.standard.set(d, forKey: Self.evidenceKey) }
+        }
+        unreleasedMark = result.mark
+        return result.events
+    }
+
+    /// Rows read straight from the store, with the same rule as the screens.
+    func withoutUnreleased(_ rows: [StoredEvent]) -> [StoredEvent] {
+        releaseEvidence.scoped(rows, now: Millis(Date.now.timeIntervalSince1970 * 1000)).events
+    }
+
     private func refreshOnce() async {
         guard let store = currentStore else { return }
         do {
@@ -691,7 +732,7 @@ final class AppModel {
             try await w.update(from: store, now: nowMs)
             window = w
             if w.lastID != windowLastID { windowLastID = w.lastID }
-            let recent = w.rows
+            let recent = await withoutUnreleased(w.rows, store: store, now: nowMs)
             // X numbers come from one source at a time: X's official API once it is connected and has read, else your X file.
             let xOfficial = addOns.contains { $0.id == XSourceChoice.official && $0.approved && $0.missing.isEmpty }
                 && !DisconnectedConnections.contains(XSourceChoice.official)
@@ -731,7 +772,7 @@ final class AppModel {
             let failingJobs = jobStates.filter { $0.value == "failed" }.keys.sorted().joined(separator: ",")
             let webhookAt = LivePurchases.shared.ascWebhookReport?.at.timeIntervalSince1970 ?? 0
             let day = Date.now.localDay
-            let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(pausedIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)|\(xState)"
+            let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(pausedIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)|\(xState)|\(unreleasedMark)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
             Doing.step("working out insights")
@@ -748,7 +789,9 @@ final class AppModel {
                 (subTruth, countryFlags) = await Task.detached(priority: .utility) {
                     (SubscriptionTruth.make(subRows), CountryValue.flags(mrr: mrrRows, daily: dailyRows, subs: subRows))
                 }.value
-                let history: [StoredEvent] = Self.oneSourcePerDay(iw.rows).filter { ProjectStore.shared.shows($0.app) }
+                let evidence = releaseEvidence, insightRows = iw.rows
+                let released = await Task.detached(priority: .utility) { evidence.scoped(insightRows, now: nowMs).events }.value
+                let history: [StoredEvent] = Self.oneSourcePerDay(released).filter { ProjectStore.shared.shows($0.app) }
                 findings = await Task.detached(priority: .utility) { InsightEngine.run(MetricExtractor.extract(history)) }.value
                 insightsReady = true
             }

@@ -852,7 +852,7 @@ final class AgentBridge {
             }
             let only = InputRule.name.clean(args["app"] ?? "")
             let limit = max(1, min(1000, Int(args["limit"] ?? "") ?? 200))
-            let rows = ((try? await store.events(kind: kind, since: since)) ?? [])
+            let rows = model.withoutUnreleased((try? await store.events(kind: kind, since: since)) ?? [])
                 .filter { only.isEmpty || ($0.app ?? "").localizedCaseInsensitiveContains(only) }
                 .sorted { $0.occurredAt > $1.occurredAt }.prefix(limit)
             let iso = ISO8601DateFormatter()

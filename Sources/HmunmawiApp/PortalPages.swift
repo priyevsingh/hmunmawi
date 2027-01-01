@@ -402,12 +402,16 @@ struct Stability: View {
         var users: Int? = nil
         var crashedUsers: Int? = nil
         var environments: String? = nil
+        /// Sessions of builds that weren't on the App Store yet that day (a test run): left out of the figures.
+        var unreleased: Int? = nil
         var id: Date { date }
     }
 
     private func days() -> [Day] {
         var latest: [Date: StoredEvent] = [:]
-        for event in events where event.kind == "crash.daily" && event.app == app {
+        // A day with only builds that weren't on the App Store yet says nothing about your users: no report.
+        for event in events where event.kind == "crash.daily" && event.app == app
+            && !(event.payload[path: "unreleased_sessions"] != nil && event.payload[path: "sessions"]?.number == 0) {
             let day = event.reportDay
             if (latest[day]?.occurredAt ?? 0) < event.occurredAt { latest[day] = event }
         }
@@ -419,7 +423,8 @@ struct Stability: View {
             let p = event.payload
             return Day(date: day, crashed: Int(safe: p[path: "crashed"]?.number ?? 0), sessions: Int(safe: p[path: "sessions"]?.number ?? 0),
                        dayKey: p[path: "day"]?.string, users: p[path: "users"]?.number.map { Int(safe: $0) },
-                       crashedUsers: p[path: "crashed_users"]?.number.map { Int(safe: $0) }, environments: p[path: "environments"]?.string)
+                       crashedUsers: p[path: "crashed_users"]?.number.map { Int(safe: $0) }, environments: p[path: "environments"]?.string,
+                       unreleased: p[path: "unreleased_sessions"]?.number.map { Int(safe: $0) })
         }
     }
 
@@ -520,7 +525,7 @@ struct Stability: View {
                           tint: tint, title: d.crashed < 0 ? "No report that day" : d.crashed == 0 ? "No crashes" : "\(d.crashed) crash\(d.crashed == 1 ? "" : "es")",
                           subtitle: d.date.dayText)
         guard d.crashed >= 0 else {
-            c.paragraphs = ["Sentry sent no session numbers for this day, so nothing is known about it."]
+            c.paragraphs = ["There are no sessions of a released version for this day, so nothing is known about it."]
             c.source = "Sentry release health"
             return c
         }
@@ -530,7 +535,8 @@ struct Stability: View {
                    c.fact("bolt.trianglebadge.exclamationmark", "Crashed sessions", "\(d.crashed)"),
                    c.fact("checkmark.shield", "Crash-free", percent.map { String(format: "%.1f%%", $0) }),
                    c.fact("person.2", "People", d.users.map { u in d.crashedUsers.map { "\($0) of \(u) crashed" } ?? "\(u) used the app" }),
-                   c.fact("shippingbox", "Builds counted", d.environments.map { $0 == "production" ? "Production (App Store) only" : "Production and TestFlight" })].compactMap { $0 }
+                   c.fact("shippingbox", "Builds counted", d.environments.map { $0 == "production" ? "Production (App Store) only" : "Production and TestFlight" }),
+                   c.fact("hammer", "Not counted", d.unreleased.map { "\($0) session\($0 == 1 ? "" : "s") of a version not on the App Store yet" })].compactMap { $0 }
         if d.crashed > 0 {
             let key = d.dayKey ?? d.date.formatted(.iso8601.year().month().day())
             let appName = app ?? ""

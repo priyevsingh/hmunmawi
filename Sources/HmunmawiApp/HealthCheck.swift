@@ -215,7 +215,7 @@ struct HealthCheck: View {
             // The add-on writes on each row which builds it counted, so the text follows its TestFlight switch.
             let withTestFlight = model.events.first { $0.kind == "crash.daily" }?.payload[path: "environments"]?.string?.contains("testflight") == true
             var crash = InfoModel(icon: .symbol("checkmark.shield.fill"), tint: Brand.Category.users, title: "Crash-free sessions",
-                                  subtitle: "From Sentry sessions of \(withTestFlight ? "production and TestFlight builds" : "production builds"), the last 7 complete days, per app. \(withTestFlight ? "Debug builds are" : "TestFlight and debug builds are") not counted. App Store Connect stays the official release-quality number.")
+                                  subtitle: "From Sentry sessions of \(withTestFlight ? "production and TestFlight builds" : "production builds"), the last 7 complete days, per app. \(withTestFlight ? "Debug builds are" : "TestFlight and debug builds, and versions that weren't on the App Store yet, are") not counted. App Store Connect stays the official release-quality number.")
             crash.facts = rates.compactMap { r in
                 crash.fact("app.fill", r.app, r.crashed == 0 ? "No crashes" : "\(r.crashed) of \(r.sessions) sessions crashed" + (r.isNote ? " (too few to call it a problem)" : ""))
             }
