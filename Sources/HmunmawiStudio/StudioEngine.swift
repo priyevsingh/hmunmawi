@@ -109,6 +109,9 @@ public actor StudioEngine {
     private var upload: (id: String, task: Task<Void, Never>)?
     private var asking: Task<Void, Never>?
     private var covers: [String: Task<Void, Never>] = [:]
+    // YouTube's reports (StudioWatched.swift): in memory only, apart from the percent in each row.
+    var watchedAsked: Date?, watchedState = WatchedState.unknown
+    var curves: [String: (asked: Date, curve: WatchCurve?)] = [:]
     // Paid runs (StudioPaying.swift).
     var offers: [UUID: PaidOffer] = [:]
     /// What the owner last saw beside a paid button, by Short, and the Shorts that differ from it now.

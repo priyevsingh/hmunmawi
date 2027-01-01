@@ -18,10 +18,11 @@ public struct YouTubeProblem: Error, Sendable, Equatable {
     public var status: Int
 }
 
-/// Talks to YouTube with the Google sign-in the user already saved. Reads it, never rewrites it. Only fixed Google hosts:
-/// the sign-in goes to Google's token address, the short-lived pass only to YouTube's API host.
+/// Talks to YouTube with the Google sign-in the user saved or made for Studio. Reads it, never rewrites it. Only fixed Google
+/// hosts: the sign-in goes to Google's token address, the short-lived pass only to YouTube's two API hosts.
 public actor YouTubeClient {
     static let tokenAddress = URL(string: "https://oauth2.googleapis.com/token")!
+    static let revokeAddress = URL(string: "https://oauth2.googleapis.com/revoke")!
     static let host = "www.googleapis.com"
     static let needed = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
     /// The wide right covers both.
@@ -33,20 +34,34 @@ public actor YouTubeClient {
     private let transport: any StudioTransport
     private let now: @Sendable () -> Date
     private var pass: (token: String, until: Date, rights: Set<String>)?
+    /// Counts sign-ins, so a pass asked for with the one before is never kept.
+    private var turn = 0
 
     public init(signIn: @escaping @Sendable () -> String?, transport: any StudioTransport, now: @escaping @Sendable () -> Date = { .now }) {
         self.signIn = signIn; self.transport = transport; self.now = now
     }
 
     public nonisolated var hasSignIn: Bool { !(signIn() ?? "").isEmpty }
-    public func forget() { pass = nil }
+    public func forget() { pass = nil; turn += 1 }
+    func clock() -> Date { now() }
 
-    private func object(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:] }
+    private static func object(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:] }
 
-    private func reason(_ data: Data, _ status: Int) -> String {
+    static func reason(_ data: Data, _ status: Int) -> String {
         let e = object(data)["error"] as? [String: Any]
         let text = (e?["message"] as? String) ?? (object(data)["error_description"] as? String) ?? "status \(status)"
         return StudioScript.clean(text.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression), 200)
+    }
+
+    /// A form sent in the request's body: nothing of it is ever in an address.
+    static func form(_ url: URL, _ fields: [String: String]) -> URLRequest {
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+        func enc(_ t: String) -> String { t.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+        var r = URLRequest(url: url, timeoutInterval: 30)
+        r.httpMethod = "POST"
+        r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        r.httpBody = Data(fields.sorted { $0.key < $1.key }.map { "\($0.key)=\(enc($0.value))" }.joined(separator: "&").utf8)
+        return r
     }
 
     private func access() async throws -> (token: String, rights: Set<String>) {
@@ -55,19 +70,15 @@ public actor YouTubeClient {
               let id = info["client_id"] as? String, let secret = info["client_secret"] as? String, let refresh = info["refresh_token"] as? String else {
             throw YouTubeProblem(text: "No Google sign-in is saved.", status: 0)
         }
-        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
-        func enc(_ t: String) -> String { t.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
-        var r = URLRequest(url: Self.tokenAddress, timeoutInterval: 30)
-        r.httpMethod = "POST"
-        r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        r.httpBody = Data("grant_type=refresh_token&client_id=\(enc(id))&client_secret=\(enc(secret))&refresh_token=\(enc(refresh))".utf8)
-        let (data, answer) = try await transport.send(r)
-        let body = object(data)
+        let mine = turn
+        let (data, answer) = try await transport.send(Self.form(Self.tokenAddress, ["grant_type": "refresh_token", "client_id": id, "client_secret": secret, "refresh_token": refresh]))
+        let body = Self.object(data)
         guard answer.statusCode == 200, let token = body["access_token"] as? String else {
-            throw YouTubeProblem(text: "Google refused the saved sign-in (\(reason(data, answer.statusCode))).", status: answer.statusCode)
+            let over = body["error"] as? String == "invalid_grant" ? " Sign in again in Studio settings." : ""
+            throw YouTubeProblem(text: "Google refused the saved sign-in (\(Self.reason(data, answer.statusCode))).\(over)", status: answer.statusCode)
         }
         let rights = Set((body["scope"] as? String ?? "").split(separator: " ").map(String.init))
-        pass = (token, now().addingTimeInterval(min(3_000, (body["expires_in"] as? Double ?? 3_600) - 300)), rights)
+        if mine == turn { pass = (token, now().addingTimeInterval(min(3_000, (body["expires_in"] as? Double ?? 3_600) - 300)), rights) }
         return (token, rights)
     }
 
@@ -78,10 +89,13 @@ public actor YouTubeClient {
         return "The saved Google sign-in may not upload videos. It needs the rights youtube.upload and youtube.readonly."
     }
 
-    private func call(_ method: String, _ path: String, _ query: [String: String] = [:], body: Data? = nil, type: String = "application/json; charset=UTF-8",
+    /// Whether percent watched may be read with this sign-in.
+    func mayReadReports() async throws -> Bool { Self.mayReadReports(try await access().rights) }
+
+    func call(_ method: String, _ path: String, _ query: [String: String] = [:], host: String = YouTubeClient.host, body: Data? = nil, type: String = "application/json; charset=UTF-8",
                       headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
         var parts = URLComponents()
-        parts.scheme = "https"; parts.host = Self.host; parts.path = path
+        parts.scheme = "https"; parts.host = host; parts.path = path
         parts.queryItems = query.isEmpty ? nil : query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         var r = URLRequest(url: parts.url!, timeoutInterval: 60)
         r.httpMethod = method
@@ -93,8 +107,8 @@ public actor YouTubeClient {
 
     private func read(_ path: String, _ query: [String: String]) async throws -> [[String: Any]] {
         let (data, answer) = try await call("GET", "/youtube/v3/" + path, query)
-        guard answer.statusCode == 200 else { throw YouTubeProblem(text: "YouTube answered: \(reason(data, answer.statusCode))", status: answer.statusCode) }
-        return object(data)["items"] as? [[String: Any]] ?? []
+        guard answer.statusCode == 200 else { throw YouTubeProblem(text: "YouTube answered: \(Self.reason(data, answer.statusCode))", status: answer.statusCode) }
+        return Self.object(data)["items"] as? [[String: Any]] ?? []
     }
 
     public func channel() async throws -> YouTubeChannel {
@@ -161,7 +175,7 @@ public actor YouTubeClient {
     func open(_ a: Approval) async throws -> URL {
         let (data, answer) = try await call("POST", "/upload/youtube/v3/videos", ["uploadType": "resumable", "part": "snippet,status"], body: try Self.description(a),
                                             headers: ["X-Upload-Content-Length": "\(a.fileBytes)", "X-Upload-Content-Type": "video/mp4"])
-        guard answer.statusCode == 200 else { throw YouTubeProblem(text: "YouTube refused the upload: \(reason(data, answer.statusCode))", status: answer.statusCode) }
+        guard answer.statusCode == 200 else { throw YouTubeProblem(text: "YouTube refused the upload: \(Self.reason(data, answer.statusCode))", status: answer.statusCode) }
         let url = answer.value(forHTTPHeaderField: "Location").flatMap { URL(string: $0) }
         guard let url, Self.isUploadAddress(url) else { throw YouTubeProblem(text: "YouTube gave an address the app doesn't trust, so nothing was sent.", status: 200) }
         return url
@@ -178,8 +192,8 @@ public actor YouTubeClient {
         let (data, answer) = try await transport.send(r)
         switch answer.statusCode {
         case 200, 201:
-            guard let id = object(data)["id"] as? String, id.wholeMatch(of: /[A-Za-z0-9_-]{5,32}/) != nil else { return .refused("YouTube's answer can't be read.") }
-            let status = object(data)["status"] as? [String: Any]
+            guard let id = Self.object(data)["id"] as? String, id.wholeMatch(of: /[A-Za-z0-9_-]{5,32}/) != nil else { return .refused("YouTube's answer can't be read.") }
+            let status = Self.object(data)["status"] as? [String: Any]
             return .made(Made(id: id, aiMark: status?["containsSyntheticMedia"] as? Bool == true))
         case 308:
             guard let range = answer.value(forHTTPHeaderField: "Range") else { return .more(from: 0) }
@@ -188,7 +202,7 @@ public actor YouTubeClient {
         case 404, 410: return .gone
         case 401: pass = nil; return .later
         case 429, 500, 502, 503, 504: return .later
-        default: return .refused(reason(data, answer.statusCode))
+        default: return .refused(Self.reason(data, answer.statusCode))
         }
     }
 
@@ -214,6 +228,6 @@ public actor YouTubeClient {
 
     func setCover(_ id: String, jpeg: Data) async throws {
         let (data, answer) = try await call("POST", "/upload/youtube/v3/thumbnails/set", ["videoId": id, "uploadType": "media"], body: jpeg, type: "image/jpeg")
-        guard answer.statusCode == 200 else { throw YouTubeProblem(text: reason(data, answer.statusCode), status: answer.statusCode) }
+        guard answer.statusCode == 200 else { throw YouTubeProblem(text: Self.reason(data, answer.statusCode), status: answer.statusCode) }
     }
 }

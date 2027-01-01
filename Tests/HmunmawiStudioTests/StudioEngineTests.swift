@@ -58,6 +58,7 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         /// What happens to the next pieces: "lost" (arrives, answer lost), "drop" (never arrives), "500".
         var next: [String] = [], covers = 0, requests: [URLRequest] = [], body: [String: String] = [:], processing = "succeeded", found = false
         var title = "", publishAt = "", openFails = false
+        var lasting = true, revoke = 200, revokeError = "", reports = 0, reportStatus = 200, curve = "{\"columnHeaders\":[]}"
         /// Runs while a piece is on its way, for example to let time pass.
         var during: (@Sendable () -> Void)?
     }
@@ -70,6 +71,15 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         s.change { $0.requests.append(r) }
         let now = s.now, url = r.url!, path = url.path()
         if now.offline { throw URLError(.notConnectedToInternet) }
+        if url.path() == "/revoke" { return answer(r, now.revoke, now.revoke == 200 ? "{}" : "{\"error\":\"\(now.revokeError)\"}") }
+        if url.host() == "oauth2.googleapis.com", String(decoding: r.httpBody ?? Data(), as: UTF8.self).contains("authorization_code") {
+            return answer(r, 200, "{\"access_token\":\"pass\",\"expires_in\":3600,\(now.lasting ? "\"refresh_token\":\"lasting-secret\"," : "")\"scope\":\"\(now.scope)\"}")
+        }
+        if url.host() == "youtubeanalytics.googleapis.com" {
+            s.change { $0.reports += 1 }
+            return answer(r, now.reportStatus, now.reportStatus != 200 ? "{\"error\":{\"message\":\"Not enabled\"}}" : url.query()!.contains("elapsedVideoTimeRatio") ? now.curve
+                : "{\"columnHeaders\":[{\"name\":\"video\"},{\"name\":\"views\"},{\"name\":\"averageViewPercentage\"}],\"rows\":[[\"video12345\",41,73.4],[\"foreign123\",5,10]]}")
+        }
         if url.host() == "oauth2.googleapis.com" { return answer(r, 200, "{\"access_token\":\"pass\",\"expires_in\":3600,\"scope\":\"\(now.scope)\"}") }
         let made = "{\"id\":\"video12345\",\"status\":{\"containsSyntheticMedia\":\(now.aiMark)}}"
         switch (r.httpMethod, path) {

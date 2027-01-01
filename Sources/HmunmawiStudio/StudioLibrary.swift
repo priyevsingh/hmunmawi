@@ -12,6 +12,9 @@ public struct ShortRow: Codable, Sendable, Equatable, Identifiable {
     public var videoID: String?
     public var views: Int?
     public var viewsAt: Date?
+    /// Average percent watched, from YouTube's reports. Missing in rows of earlier versions and without that right.
+    public var watched: Double?
+    public var watchedAt: Date?
     public var cleaned = false
     /// How many paid runs are open, so a start knows which folders to read. Missing in rows of earlier versions.
     public var runs: Int?
