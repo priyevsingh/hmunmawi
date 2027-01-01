@@ -11,7 +11,7 @@ private func view(_ labels: [(String, String)] = [], media: [String] = [], text:
           tiles: media.map { .init(menu: 0, sources: $0.isEmpty ? [] : ["https://example.com/media/\($0)?sig=\(UUID().uuidString)"]) }, dialogs: dialogs, asks: asks)
 }
 private func attempt(_ count: Int = 2, before: [String] = [one], started: Date = .now) -> FlowAttempt {
-    .init(short: "s", part: FlowAttempt.allClips, count: count, account: "m", project: project, started: started, before: before, failuresBefore: 0, balance: 500, expected: 96)
+    .init(short: "s", part: FlowAttempt.allClips, count: count, account: "m", project: project, started: started, before: before, failuresBefore: 0, balance: 500, expected: 96, print: "p")
 }
 
 @Suite struct FlowPageTests {
@@ -143,13 +143,51 @@ private func attempt(_ count: Int = 2, before: [String] = [one], started: Date =
         #expect(FlowOrder.places([[0.1, 0.95], [0.97, 0.2]]).map { $0.places == [1, 0] && $0.sure } == true)
         #expect(FlowOrder.places([[0.7, 0.1], [0.1, 0.95]])?.sure == false)
         #expect(FlowOrder.places([[0.95, 0.1], [0.95, 0.1]]) == nil && FlowOrder.places([[0.8, 0.75], [0.1, 0.9]]) == nil && FlowOrder.places([[], []]) == nil)
+        #expect(FlowOrder.places([[0.1, 0.1, 0.95], [0.97, 0.2, 0.1]])?.places == [2, 0] && FlowOrder.places([[0.9], [0.95]]) == nil)
     }
 
     @Test func oneFinishedFile() {
         let e = StudioRules.clipEndings
-        #expect(FlowDownload.state(before: ["a.mp4"], now: ["a.mp4", ".x", "n.txt"], endings: e) == .waiting)
-        #expect(FlowDownload.state(before: [], now: ["b.mp4.download"], endings: e) == .growing && FlowDownload.state(before: [], now: ["b.mp4"], endings: e) == .one("b.mp4"))
-        #expect(FlowDownload.state(before: [], now: ["b.mp4", "c.mp4"], endings: e) == .many)
+        let flow = ["blob:https://flow.google.com/1234"], other = ["https://cdn.example.com/b.mp4", "https://example.com/"]
+        func state(_ before: Set<String>, _ now: [String], _ from: [String: [String]] = [:]) -> FlowDownload { FlowDownload.state(before: before, now: now, endings: e) { from[$0] ?? [] } }
+        #expect(state(["a.mp4"], ["a.mp4", ".x", "n.txt"], ["a.mp4": flow]) == .waiting && state([], ["b.mp4.download"]) == .growing)
+        #expect(state([], ["b.mp4"], ["b.mp4": flow]) == .one("b.mp4") && state([], ["b.mp4", "c.mp4"], ["b.mp4": flow, "c.mp4": flow]) == .many)
+        // Somebody else's file is neither taken nor in the way.
+        #expect(state([], ["b.mp4"], ["b.mp4": other]) == .waiting && state([], ["b.mp4"]) == .waiting)
+        #expect(state([], ["b.mp4", "c.mp4", "d.zip.download"], ["b.mp4": other, "c.mp4": flow]) == .one("c.mp4"))
+    }
+
+    @Test func onlyFlowsOwnDownloadsAreTaken() throws {
+        for good in [["blob:https://flow.google.com/1"], ["https://flow.google.com/x.mp4"], ["https://storage.googleapis.com/a/b.mp4", "https://flow.google.com/u/1/project/x"],
+                     ["https://lh3.googleusercontent.com/abc", "https://flow.google.com/"], ["https://storage.googleapis.com/a/b.mp4"]] { #expect(FlowDownload.isFromFlow(good), "\(good)") }
+        for bad in [[], [""], ["blob:https://example.com/1"], ["https://storage.googleapis.com/a.mp4", "https://example.com/"], ["https://flow.google.com.example.com/a"], ["http://flow.google.com/a"],
+                    ["https://example.com/a.mp4", "https://flow.google.com/"], ["blob:https://storage.googleapis.com/1"], ["https://evilgoogleusercontent.com/a"], ["https://lh3.googleusercontent.com/a", "https://drive.google.com/"]] { #expect(!FlowDownload.isFromFlow(bad), "\(bad)") }
+        let file = FileManager.default.temporaryDirectory.appending(path: "flow-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("x".utf8).write(to: file)
+        #expect(FlowDownload.origins(of: file).isEmpty)
+        let note = try PropertyListSerialization.data(fromPropertyList: ["blob:https://flow.google.com/1"], format: .binary, options: 0)
+        #expect(note.withUnsafeBytes { setxattr(file.path, "com.apple.metadata:kMDItemWhereFroms", $0.baseAddress, note.count, 0, 0) } == 0)
+        #expect(FlowDownload.origins(of: file) == ["blob:https://flow.google.com/1"])
+    }
+
+    @Test func anotherProgramsWindowIsNoticed() {
+        let page = ["https://flow.google.com/u/1/project/x"]
+        #expect(FlowHit.isFlow(owner: 5, safari: 5, pages: page) && FlowHit.isFlow(owner: 5, safari: 5, pages: ["about:blank"] + page))
+        #expect(!FlowHit.isFlow(owner: 6, safari: 5, pages: page) && !FlowHit.isFlow(owner: nil, safari: nil, pages: page) && !FlowHit.isFlow(owner: nil, safari: 5, pages: page))
+        #expect(!FlowHit.isFlow(owner: 5, safari: 5, pages: []) && !FlowHit.isFlow(owner: 5, safari: 5, pages: ["https://example.com/?flow.google.com"]))
+    }
+
+    @Test func nothingIsAgreedToBeforeStudiosOwnPress() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "flow-\(UUID().uuidString)/attempts.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let ledger = FlowLedger(file: file), a = attempt(), gate = FlowGate.spend(try ledger.begin(a))
+        #expect(throws: StudioError.self) { try gate.take(.creditsOK("Approve")) }
+        #expect(try ledger.open().first?.pressed == false)
+        try gate.take(.startGeneration)
+        #expect(try ledger.open().first?.pressed == true)
+        try gate.take(.creditsOK("Approve"))
+        #expect(FlowAsk.shows(view(asks: [.init(i: 0, label: "Approve", text: "This uses 1 credit")])) && !FlowAsk.shows(view(asks: [.init(i: 0, label: "Allow", text: "")])))
     }
 
     @Test func menuSizesAndAddresses() {
@@ -165,5 +203,57 @@ private func attempt(_ count: Int = 2, before: [String] = [one], started: Date =
     @Test func filesFromFlowAreSortedByTheirWords() async throws {
         #expect(StudioEngine.flowName(Data("a".utf8)) == StudioEngine.flowName(Data("a".utf8)) && StudioEngine.flowName(Data("a".utf8)) != StudioEngine.flowName(Data("b".utf8)))
         #expect(!FlowName.spends(StudioEngine.flowName(Data("a".utf8)) + " Image"))
+    }
+
+    private func started(_ id: String, _ e: StudioEngine, part: Int = FlowAttempt.allClips, count: Int = 4) async throws -> FlowAttempt {
+        .init(short: id, part: part, count: count, account: "m", project: project, before: [], failuresBefore: 0, balance: 500, expected: 96, print: try await e.short(id).flowPrint(part))
+    }
+
+    /// One clip of four can't be used: a later try brings only that one, to the line that is still missing.
+    @Test func onlyTheRestIsHandedInAgain() async throws {
+        let s = try Studio(), id = try await s.atClips(), a = try await started(id, s.engine)
+        func clips(_ third: String) throws -> [(media: String, file: URL)] {
+            try [("m1", "says 4"), ("m2", "says 2"), ("m3", third), ("m4", "says 1")].map { ($0.0, try s.file("\($0.0)-\(third.count).mp4", $0.1)) }
+        }
+        var r = try await s.engine.addFromFlow(clips("bad"), for: a)
+        #expect(r.clipsMissing == [2] && r.has(a) == ["m1", "m2", "m4"] && !r.hasAll(a) && r.refused.count == 1)
+        let before = r.clips
+        await #expect(throws: StudioError.self) { _ = try await s.engine.useFromFlow(a, r.clips.compactMap { $0?.picture }) }
+        // Also after the app was closed in between.
+        let e = try await s.reopened()
+        r = try await e.addFromFlow(clips("says 3"), for: a)
+        #expect(r.clipsMissing.isEmpty && r.hasAll(a) && r.fromFlow?.sure == true && r.refused.isEmpty)
+        for n in [0, 1, 3] { #expect(r.clips[n] == before[n]) }
+        let again = try await e.addFromFlow(clips("says 3"), for: a)
+        #expect(again.revision == r.revision)   // nothing left to hand in
+        #expect(try await e.useFromFlow(a, r.clips.compactMap { $0?.picture }).state == .finishing)
+    }
+
+    @Test func aResultForOtherWordsIsNotUsed() async throws {
+        let s = try Studio(), id = try await s.idea()
+        _ = try await s.engine.make(id)
+        let a = try await started(id, s.engine, part: FlowAttempt.picture, count: 1), pic = [(media: "m1", file: try s.file("f.png", "pic"))]
+        try await s.engine.stillFits(a)
+        _ = try await s.engine.setOwnPrompt(id, "Another prompt")
+        await #expect(throws: StudioError.self) { try await s.engine.stillFits(a) }
+        await #expect(throws: StudioError.self) { _ = try await s.engine.addFromFlow(pic, for: a) }
+        #expect(try await s.engine.short(id).picture == nil)
+        _ = try await s.engine.setOwnPrompt(id, nil)
+        let p = try #require(try await s.engine.addFromFlow(pic, for: a).picture)
+        // Changed between the import and going on.
+        _ = try await s.engine.setOwnPrompt(id, "Another prompt")
+        await #expect(throws: StudioError.self) { _ = try await s.engine.useFromFlow(a, [p]) }
+        #expect(try await s.engine.short(id).state == .picture)
+        // Another picture chosen: clips made from the old one don't fit.
+        let id2 = try await s.atClips(), b = try await started(id2, s.engine)
+        _ = try await s.engine.anotherPicture(id2)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.addFromFlow([(media: "m", file: try s.file("c.mp4", "says 1"))], for: b) }
+    }
+
+    @Test func aClipThatIsThereIsNotReplaced() async throws {
+        let s = try Studio(), id = try await s.atClips(), a = try await started(id, s.engine, part: 1, count: 1)
+        let mine = try await s.engine.add([s.file("own.mp4", "clip own")], to: id, clip: 1)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.addFromFlow([(media: "m", file: try s.file("c.mp4", "says 2"))], for: a) }
+        #expect(try await s.engine.short(id).clips == mine.clips)
     }
 }

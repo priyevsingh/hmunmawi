@@ -93,6 +93,15 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     /// Missing in files of earlier versions.
     public var taken: [Taken]?
 
+    /// What came in from Flow for one attempt there, written together with the files themselves.
+    public struct FromFlow: Codable, Sendable, Equatable {
+        public var attempt: String
+        public var media: [String]
+        /// Every clip so far clearly says its line.
+        public var sure: Bool
+    }
+    public var fromFlow: FromFlow?
+
     /// When the website was opened for the current step; files older than this are never picked up.
     public var openedSite: Date?
     public var picture: String?
@@ -145,7 +154,7 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
         return id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && !id.isEmpty
             && app.count <= 200 && topic.count <= 500 && look.count <= 1_000 && title.count <= 500 && about.utf8.count <= 20_000
             && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
-            && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200
+            && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200 && (fromFlow?.media.count ?? 0) <= 200
             && name(picture) && name(icon) && name(screen?.picture) && (clips + [kept]).allSatisfy { name($0?.file) && name($0?.picture) }
             && (runs?.count ?? 0) <= 21 && (runs ?? []).allSatisfy { $0.isSane && $0.short == id } && (lost?.count ?? 0) <= 1_000
             && (redo.map { clips.indices.contains($0) } ?? true) && (screen.map { (0..<20).contains($0.clip) } ?? true)

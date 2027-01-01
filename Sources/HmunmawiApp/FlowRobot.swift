@@ -68,12 +68,17 @@ struct FlowRobot: Sendable {
     }
 
     /// The only way anything is pressed.
-    func press(_ t: FlowTarget, _ item: FlowView.Item) async throws {
+    func press(_ t: FlowTarget, _ item: FlowView.Item, asked: (ask: FlowView.Ask, expected: Int)? = nil) async throws {
         try Task.checkCancellation()
         guard gate.permits(t, label: item.label, aria: item.aria) else { throw StudioError("Studio may not press “\(t.name)” here.") }
         if t.needsMouse {
             let gate = gate
-            try await mouse.press(t.name, spot: { try await spot(item) }, commit: { try gate.take(t) })
+            try await mouse.press(t.name, spot: {
+                // Asked again until the button goes down, so a question that turns up meanwhile is noticed.
+                if t == .startGeneration, FlowAsk.shows(try await look()) { throw StudioError(FlowBlock.question.text) }
+                if let asked { guard FlowAsk.decide(try await look(), expected: asked.expected) == .allow(asked.ask) else { return nil } }
+                return try await spot(item)
+            }, commit: { try gate.take(t) })
         } else {
             guard try await tab.js(FlowScript.press(item)) == "pressed" else { throw StudioError("“\(t.name)” changed on Flow before it could be pressed. Try again.") }
         }
@@ -195,7 +200,7 @@ struct FlowRobot: Sendable {
         case .allow(let ask):
             guard let item = v.items.first(where: { $0.i == ask.i }), let word = FlowName.agree.first(where: { FlowName.isExactly(item.label, $0, aria: item.aria) }) else { throw StudioError(FlowBlock.question.text) }
             if let b = FlowBlock.of(v, mark: mark, project: project, ours: true) { throw StudioError(b.text) }
-            try await press(.creditsOK(word), item)
+            try await press(.creditsOK(word), item, asked: (ask, a.expected))
             try await Task.sleep(for: tick * 4)
             return true
         }
@@ -358,20 +363,31 @@ actor SystemFlowMouse: FlowMouse {
         return []
     }
 
-    /// What is at a place of the screen, from the inside out.
+    /// What is on top at a place of the screen, from the inside out. Empty unless that is Flow's page in Safari's own window.
+    /// The window decides whose it is: parts of a page can belong to Safari's helper programs.
     private func chain(at p: CGPoint) -> [FlowHit] {
-        guard let app = safari() else { return [] }
-        var hit: AXUIElement?, out: [FlowHit] = []
-        guard AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &hit) == .success else { return [] }
-        while let e = hit, out.count < 8 {
+        let screen = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(screen, 2)
+        var hit: AXUIElement?, out: [FlowHit] = [], pages: [String] = [], owner: pid_t?
+        guard AXUIElementCopyElementAtPosition(screen, Float(p.x), Float(p.y), &hit) == .success else { return [] }
+        for _ in 0..<80 {
+            guard let e = hit else { break }
             let role = attribute(e, kAXRoleAttribute) as? String ?? ""
-            if role == "AXWebArea" || role == "AXWindow" { break }
-            let own = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { attribute(e, $0) as? String }.filter { !$0.isEmpty }
-            let inside = words(e, 0).joined(separator: " ")
-            out.append(.init(role: role, names: own + (inside.isEmpty ? [] : [inside])))
+            if role == "AXWebArea" { pages.append(attribute(e, "AXURL").map { "\($0)" } ?? "") }
+            if role == "AXWindow" || role == "AXSheet" || role == "AXApplication" {
+                var pid: pid_t = 0
+                if AXUIElementGetPid(e, &pid) == .success { owner = pid }
+                break
+            }
+            if pages.isEmpty, out.count < 8 {
+                let own = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { attribute(e, $0) as? String }.filter { !$0.isEmpty }
+                let inside = words(e, 0).joined(separator: " ")
+                out.append(.init(role: role, names: own + (inside.isEmpty ? [] : [inside])))
+            }
             hit = element(attribute(e, kAXParentAttribute))
         }
-        return out
+        let safari = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").first?.processIdentifier
+        return FlowHit.isFlow(owner: owner, safari: safari, pages: pages) ? out : []
     }
     private func words(_ e: AXUIElement, _ depth: Int) -> [String] {
         if attribute(e, kAXRoleAttribute) as? String == "AXStaticText" { return [attribute(e, kAXValueAttribute) as? String ?? ""] }

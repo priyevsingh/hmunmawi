@@ -9,7 +9,14 @@ enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
     static let noKey = "The owner makes videos on a website, so nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow", "stillFits", "useFromFlow"]
+
+    /// Why an agent may not let Studio open Flow. The first check is the owner's, on the page, where the notice is.
+    static var flowRefusal: String? {
+        if StudioPrefs.site != "flow" || StudioPrefs.withKey { return "The owner doesn't use Google Flow." }
+        if !StudioPrefs.flowItself { return "The owner works on Google Flow by hand (Settings → Studio → Google Flow)." }
+        return StudioPrefs.flowAgreed ? nil : "The owner hasn't read the notice and chosen the Flow account yet. They do it on the Studio page, in the step that makes the picture."
+    }
 
     /// Runs one command. `agent` may be told to write the words itself, or use the owner's paid AI key only when allowed.
     static func run(_ command: String, _ args: [String: String], agent: String) async -> [String: Any] {
@@ -88,7 +95,7 @@ enum StudioCommands {
                 return ["ok": true, "result": "The video website is open in the owner's browser. Next: studio-prompt for the text, studio-clips-add for the files."]
             case "studio-flow-check":
                 let flow = StudioFlow.shared
-                guard StudioPrefs.site == "flow", !StudioPrefs.withKey else { return bad("The owner doesn't use Google Flow.") }
+                if let no = flowRefusal { return bad(no) }
                 if flow.checking { return ["ok": true, "result": ["state": "checking", "now": flow.paused ? "waiting until nobody uses the Mac" : flow.line, "next_step": "studio-flow-check result=yes in a few seconds."]] }
                 if args["result"] == "yes" {
                     if let p = flow.checkProblem { return bad(p) }

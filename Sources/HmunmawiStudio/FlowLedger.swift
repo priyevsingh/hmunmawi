@@ -21,15 +21,19 @@ public struct FlowAttempt: Codable, Sendable, Equatable, Identifiable {
     public var balance: Int
     public var expected: Int
     public var state = State.open
+    /// Fingerprint of the words, the prompt and the look it was made from (`Short.flowPrint`).
+    public var print: String
+    /// Written right before the button goes down. Without it nothing was sent.
+    public var pressed = false
     /// Flow's own question about credits was answered for it, at most once.
     public var allowed = false
     /// Media that is on this Mac already: its id and the file's name.
     public var files: [String: String] = [:]
 
     public init(id: String = UUID().uuidString.lowercased(), short: String, part: Int, count: Int, account: String, project: String, started: Date = .now,
-                before: [String], failuresBefore: Int, balance: Int, expected: Int) {
+                before: [String], failuresBefore: Int, balance: Int, expected: Int, print: String) {
         self.id = id; self.short = short; self.part = part; self.count = count; self.account = account; self.project = project; self.started = started
-        self.before = before; self.failuresBefore = failuresBefore; self.balance = balance; self.expected = expected
+        self.before = before; self.failuresBefore = failuresBefore; self.balance = balance; self.expected = expected; self.print = print
     }
 
     public enum Verdict: Sendable, Equatable {
@@ -72,6 +76,7 @@ public final class FlowTicket: Sendable {
         switch t {
         case .startGeneration:
             guard start.withLock({ let may = $0; $0 = false; return may }) else { throw StudioError("This was pressed already, so it isn't pressed again.") }
+            try ledger.pressed(attempt)
         case .creditsOK: try ledger.allow(attempt)
         default: break
         }
@@ -121,8 +126,16 @@ public final class FlowLedger: Sendable {
     /// For an attempt that was sent before: it can only answer Flow's own question about credits, once.
     public func later(_ a: FlowAttempt) -> FlowTicket { FlowTicket(a.id, mayStart: false, self) }
 
+    fileprivate func pressed(_ id: String) throws {
+        try change { all in
+            guard let i = all.firstIndex(where: { $0.id == id && $0.state == .open }) else { throw Self.broken }
+            all[i].pressed = true
+        }
+    }
     fileprivate func allow(_ id: String) throws {
         try change { all in
+            // Only a question that came after Studio's own press.
+            guard all.contains(where: { $0.id == id && $0.pressed }) else { throw StudioError(FlowBlock.question.text) }
             guard let i = all.firstIndex(where: { $0.id == id && $0.state == .open }), !all[i].allowed else { throw StudioError("Flow asks about credits a second time. Decide it on Flow in Safari.") }
             all[i].allowed = true
         }

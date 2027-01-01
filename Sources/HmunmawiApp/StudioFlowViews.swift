@@ -22,7 +22,7 @@ struct StudioFlowStep: View {
             else if let open = flow.open { waiting(open) }
             else { start }
         }
-        .onAppear { flow.refresh() }
+        .task { await flow.refresh() }
     }
 
     private var isPicture: Bool { short.state == .picture }
@@ -100,6 +100,7 @@ private struct StudioFlowSetup: View {
             Text("Flow is signed in to \(f.name)\(f.credits.map { ", \($0) credits left" } ?? "").").font(.headline)
             if f.credits == nil { Text("The credits can't be read, so nothing could be started.").font(.callout).foregroundStyle(Brand.caution) }
         }
+        if !flow.checking, flow.report?["create_button_reachable"] as? Bool == false { Text("The mouse can't reach Flow's create button in Safari. Make the window larger and check again.").font(.callout).foregroundStyle(Brand.caution) }
         if flow.checking { HStack { ProgressView().controlSize(.small); Text(flow.paused ? "You are using the Mac, so Studio waits." : flow.line).foregroundStyle(.secondary); Button("Stop") { flow.stop() } } }
         if let p = flow.checkProblem { Text(p).font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true) }
         HStack {

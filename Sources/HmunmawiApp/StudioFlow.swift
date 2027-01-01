@@ -48,8 +48,10 @@ final class StudioFlow {
     static let busyText = "Studio is working on Google Flow already."
 
     /// Read when the page needs it, never while Studio is off.
-    func refresh() {
-        guard StudioPrefs.isOn, StudioPrefs.flowItself, running == nil else { return }
+    func refresh() async {
+        guard StudioPrefs.isOn, StudioPrefs.flowItself, task == nil else { return }
+        if let engine = StudioModel.shared.engine { try? await settle(engine) }
+        guard task == nil else { return }
         let now = (try? ledger.open())?.first
         if now != open { open = now }
     }
@@ -83,41 +85,52 @@ final class StudioFlow {
             let id = running
             task = nil; running = nil; paused = false; checking = false; line = ""
             if let id, let why { problem = (id, why); StudioModel.shared.tell(id, "Your Short needs you", why) } else if id == nil { checkProblem = why }
-            refresh()
+            await refresh()
             await StudioModel.shared.refresh()
         }
     }
 
     // MARK: One Short
 
+    /// After a crash between two steps: what is in its Short completely is done, and what was never pressed is forgotten.
+    private func settle(_ engine: StudioEngine) async throws {
+        for a in try ledger.open() {
+            if !a.pressed { try ledger.end(a.id, .dropped) }
+            else if let s = try? await engine.short(a.short), s.hasAll(a) { try ledger.end(a.id, .done); try? FileManager.default.removeItem(at: Self.stage(a)) }
+        }
+    }
+
     private func work(_ id: String) async throws {
         let studio = StudioModel.shared, engine = try await studio.ready()
         while true {
+            try await settle(engine)
             let s = try await engine.short(id)
             guard s.state == .picture && s.picture == nil || s.state == .clips && !s.clipsMissing.isEmpty else { return }
-            let ready = try await engine.flowStarts(id), there = try ledger.open(short: id)
+            let there = try ledger.open(short: id)
+            if let there { try await engine.stillFits(there) }
+            let ready = try await engine.flowStarts(id)
             await studio.refresh()   // the page stops watching Downloads
             let a = if let there { there } else { try await send(ready, engine) }
             open = a
             let media = try await wait(for: a, soon: there != nil)
-            let files = try await fetch(a, media)
+            try await engine.stillFits(a)
+            let here = try await engine.short(id).has(a)
+            let files = try await fetch(a, media.filter { !here.contains($0) }, of: media.count)
             line = "Checking the files…"
-            guard a.part == FlowAttempt.picture ? s.state == .picture : s.state == .clips else { throw StudioError("This Short moved on in the meantime. The files are in Studio's own folder “Flow”.") }
-            let made = try await engine.addFromFlow(files, to: id, clip: a.part >= 0 ? a.part : nil)
-            guard a.part == FlowAttempt.picture ? made.short.picture != nil : made.short.clipsArrived >= files.count else {
-                throw StudioError(made.short.refused.first ?? "The files from Flow can't be used.")
-            }
+            let made = try await engine.addFromFlow(files, for: a)
+            // What did arrive is in the Short; a later try hands in only the rest.
+            guard made.hasAll(a) else { throw StudioError(made.refused.first ?? "Some files from Flow can't be used.") }
             try ledger.end(a.id, .done); open = nil
             try? FileManager.default.removeItem(at: Self.stage(a))
             await studio.refresh()
-            if made.short.state == .picture, let p = made.short.picture {
+            if made.state == .picture, let p = made.picture {
                 guard !StudioPrefs.flowAsks else { studio.tell(id, "Your picture is ready", "Does your presenter look right?"); return }
-                _ = try await engine.usePicture(id, p)
+                _ = try await engine.useFromFlow(a, [p])
                 await studio.refresh()
                 continue
             }
             // Only when every clip clearly says its own line; else the owner looks at the order.
-            if made.sure { _ = try await engine.useClips(id, made.short.clips.compactMap { $0?.picture }); await studio.refresh() }
+            if made.fromFlow?.sure == true, made.clipsMissing.isEmpty { _ = try await engine.useFromFlow(a, made.clips.compactMap { $0?.picture }); await studio.refresh() }
             else { studio.tell(id, "Your clips are here", "Look at their order, then use them.") }
             return
         }
@@ -148,11 +161,12 @@ final class StudioFlow {
             try await robot.write(words)
             let ready = try await robot.wait(15, "Flow's create button isn't ready.") { v -> (FlowView.Item)? in v.attached == 1 ? v.item(.startGeneration) : nil }
             let now = try await robot.look(), media = FlowMedia.all(now)
+            guard !FlowAsk.shows(now) else { throw StudioError(FlowBlock.question.text) }
             guard !media.contains(nil), now.percents.isEmpty else { throw StudioError("Something else is being made in this Flow project, or Studio can't tell its pictures apart. Nothing was started.") }
             // Stopped or changed while the page was being filled: nothing is pressed.
             guard try await engine.short(s.id).revision == s.revision else { throw StudioError("This Short changed in the meantime, so nothing was started.") }
             try Task.checkCancellation()
-            let a = FlowAttempt(short: s.id, part: part, count: count, account: mark, project: project, before: media.compactMap { $0 }, failuresBefore: now.failures, balance: balance.credits, expected: expected)
+            let a = FlowAttempt(short: s.id, part: part, count: count, account: mark, project: project, before: media.compactMap { $0 }, failuresBefore: now.failures, balance: balance.credits, expected: expected, print: s.flowPrint(part))
             let ticket = try ledger.begin(a), payer = robot.with(.spend(ticket))
             await self.say("Starting it on Flow…")
             do { try await payer.press(.startGeneration, ready) } catch {
@@ -200,52 +214,82 @@ final class StudioFlow {
         }
     }
 
-    /// Downloads each new one; what is here already stays.
-    private func fetch(_ a: FlowAttempt, _ media: [String]) async throws -> [URL] {
-        let stage = Self.stage(a), hd = StudioPrefs.flowHD, ledger = ledger
-        let here = (try ledger.open(short: a.short))?.files ?? [:]
-        func file(_ m: String) -> URL? { here[m].map { stage.appending(path: $0) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }
-        let missing = media.filter { file($0) == nil }
-        var all = Dictionary(uniqueKeysWithValues: media.compactMap { m in file(m).map { (m, $0) } })
-        if !missing.isEmpty {
-            let account = StudioPrefs.accounts.first { $0.flowMark == a.account }?.id
-            let got = try await visit(a.project, mark: a.account, front: true) { robot -> [String: URL] in
-                var got: [String: URL] = [:]
-                for (n, m) in missing.enumerated() {
-                    await self.say(media.count == 1 ? "Downloading it…" : "Downloading clip \(n + 1 + media.count - missing.count) of \(media.count)…")
-                    let target = try await Self.download(m, robot: robot, hd: hd, endings: a.part == FlowAttempt.picture ? StudioRules.pictureEndings : StudioRules.clipEndings, to: stage)
-                    try ledger.keep(a.id, media: m, file: target.lastPathComponent)
-                    got[m] = target
-                }
-                if let account, let b = try? await robot.balance() { await self.remember(b, account) }
-                return got
-            }
-            all.merge(got) { $1 }
+    /// Downloads each new one; what is here already stays. Safari is free again between two of them.
+    private func fetch(_ a: FlowAttempt, _ media: [String], of all: Int) async throws -> [(media: String, file: URL)] {
+        let stage = Self.stage(a), here = (try ledger.open(short: a.short))?.files ?? [:]
+        var out: [(media: String, file: URL)] = []
+        for (n, m) in media.enumerated() {
+            if let name = here[m], case let f = stage.appending(path: name), FileManager.default.fileExists(atPath: f.path) { out.append((m, f)); continue }
+            let text = all == 1 ? "Downloading it…" : "Downloading clip \(n + 1 + all - media.count) of \(all)…"
+            let f = try await save(m, a.project, mark: a.account, text, endings: a.part == FlowAttempt.picture ? StudioRules.pictureEndings : StudioRules.clipEndings, to: stage)
+            try ledger.keep(a.id, media: m, file: f.lastPathComponent)
+            out.append((m, f))
         }
-        return media.compactMap { all[$0] }
+        if let account = StudioPrefs.accounts.first(where: { $0.flowMark == a.account })?.id,
+           let b = try? await visit(a.project, mark: a.account, front: false, { try await $0.balance() }) { remember(b, account) }
+        try Task.checkCancellation()
+        return out
     }
 
-    /// Presses one download and takes exactly the one new, finished file out of Downloads.
-    nonisolated static func download(_ media: String, robot: FlowRobot, hd: Bool, endings: Set<String>, to folder: URL, downloads: URL = .downloadsDirectory, limit: Duration = .seconds(600)) async throws -> URL {
+    /// One file, in up to three short visits: after the press Safari is held only until the download runs, at most four minutes.
+    private func save(_ media: String, _ project: String, mark: String?, _ text: String, endings: Set<String>, to folder: URL) async throws -> URL {
+        let hd = StudioPrefs.flowHD
+        for turn in 0..<3 {
+            line = text
+            let before = try await visit(project, mark: mark, front: true) { try await Self.press(media, robot: $0, hd: hd, endings: endings) }
+            if turn < 2 { line = "Flow is preparing the file. You can use your Mac." }
+            if let f = try await Self.collect(before, endings: endings, to: folder) { return f }
+        }
+        throw StudioError("No finished download from Flow arrived in Downloads. Safari has to save its downloads there. Files from anywhere else weren't touched.")
+    }
+
+    /// Presses one download and stays until it runs, so the page isn't closed under it. Gives back what was in Downloads before.
+    nonisolated static func press(_ media: String, robot: FlowRobot, hd: Bool, endings: Set<String>, downloads: URL = .downloadsDirectory, limit: Duration = .seconds(240), stay: Duration = .seconds(20)) async throws -> Set<String> {
         let fm = FileManager.default
         guard let before = try? Set(fm.contentsOfDirectory(atPath: downloads.path)) else { throw StudioError("Studio can't look into Downloads. Allow it in System Settings → Privacy & Security → Files and Folders.") }
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let end = try await robot.download(media, hd: hd) ? ContinuousClock.now + limit : ContinuousClock.now + min(limit, .seconds(40))
-        var size = -1
+        var runs: ContinuousClock.Instant?
         while ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(500))
+            switch state(before, endings, downloads) {
+            case .one, .many: return before
+            case .growing:
+                // A file the page puts together itself is done within moments; a real download goes on without the page.
+                if let runs, runs.duration(to: .now) > stay { return before }
+                runs = runs ?? .now
+            case .waiting: runs = nil
+            }
+        }
+        return before
+    }
+
+    private nonisolated static func state(_ before: Set<String>, _ endings: Set<String>, _ downloads: URL) -> FlowDownload {
+        FlowDownload.state(before: before, now: (try? FileManager.default.contentsOfDirectory(atPath: downloads.path)) ?? [], endings: endings) { FlowDownload.origins(of: downloads.appending(path: $0)) }
+    }
+
+    /// Takes exactly the one new, finished file from Flow out of Downloads, without Safari. Nil: none came within `idle`.
+    nonisolated static func collect(_ before: Set<String>, endings: Set<String>, to folder: URL, downloads: URL = .downloadsDirectory, limit: Duration = .seconds(600), idle: Duration = .seconds(30)) async throws -> URL? {
+        let fm = FileManager.default, end = ContinuousClock.now + limit
+        var size = -1, quiet = ContinuousClock.now + idle
+        while ContinuousClock.now < end, ContinuousClock.now < quiet {
             try await Task.sleep(for: .seconds(1))
-            switch FlowDownload.state(before: before, now: (try? fm.contentsOfDirectory(atPath: downloads.path)) ?? [], endings: endings) {
-            case .waiting, .growing: size = -1
-            case .many: throw StudioError("More than one new file arrived in Downloads, so Studio can't tell which one is right. Drop the right ones here.")
+            switch state(before, endings, downloads) {
+            case .waiting: size = -1
+            case .growing: size = -1; quiet = .now + idle
+            case .many: throw StudioError("More than one new file from Flow arrived in Downloads, so Studio can't tell which one is right. Drop the right ones here.")
             case .one(let name):
+                quiet = .now + idle
                 let file = downloads.appending(path: name), v = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
                 guard v?.isRegularFile == true, v?.isSymbolicLink != true, let now = v?.fileSize, now > 0, now == size else { size = v?.fileSize ?? -1; continue }
                 let target = folder.appending(path: "\(UUID().uuidString.prefix(8).lowercased()).\(file.pathExtension.lowercased())")
-                do { try fm.moveItem(at: file, to: target) } catch { throw StudioError("The downloaded file can't be moved into Studio's folder.") }
+                do {
+                    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try fm.moveItem(at: file, to: target)
+                } catch { throw StudioError("The downloaded file can't be moved into Studio's folder.") }
                 return target
             }
         }
-        throw StudioError("No finished download arrived in Downloads. Safari has to save its downloads there.")
+        return nil
     }
 
     // MARK: Safari
@@ -292,17 +336,29 @@ final class StudioFlow {
     func check(project: String? = nil, downloads: Int = 0, folder: URL? = nil) {
         guard StudioPrefs.isOn, task == nil else { return }
         checking = true; checkProblem = nil; report = nil; found = nil; line = "Opening Google Flow…"
-        let account = StudioPrefs.account, hd = StudioPrefs.flowHD
+        let account = StudioPrefs.account
         let address = project ?? account.flowProject.flatMap(FlowAddress.project) ?? FlowAddress.home
         begin {
             await StudioModel.shared.refresh()   // the page stops watching Downloads
-            self.report = try await self.visit(address, mark: nil, front: true) { robot in try await Self.look(robot, self, account, downloads: downloads, hd: hd, folder: folder) }.value
+            let seen = try await self.visit(address, mark: nil, front: true) { robot in try await Self.look(robot, self, account) }
+            var r = seen.value
+            if downloads > 0 {
+                let to = folder ?? FileManager.default.temporaryDirectory.appending(path: "studio-flow-check-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory), n = min(downloads, seen.media.count)
+                var files: [String] = []
+                do {
+                    for m in seen.media.prefix(n) {
+                        files.append(try await self.save(m, address, mark: nil, "Downloading \(files.count + 1) of \(n)…", endings: StudioRules.clipEndings.union(StudioRules.pictureEndings), to: to).path)
+                    }
+                } catch { try Task.checkCancellation(); r["download_problem"] = StudioModel.plain(error) }
+                r["downloaded"] = files
+            }
+            self.report = r
         }
     }
 
-    private struct Report: @unchecked Sendable { let value: [String: Any] }
+    private struct Report: @unchecked Sendable { let value: [String: Any], media: [String] }
 
-    private nonisolated static func look(_ robot: FlowRobot, _ me: StudioFlow, _ account: StudioAccount, downloads: Int, hd: Bool, folder: URL?) async throws -> Report {
+    private nonisolated static func look(_ robot: FlowRobot, _ me: StudioFlow, _ account: StudioAccount) async throws -> Report {
         let v = try await robot.look()
         guard let who = FlowIdentity(label: v.account) else { throw StudioError(FlowBlock.noAccount.text) }
         let project = FlowAddress.project(v.url)
@@ -328,18 +384,7 @@ final class StudioFlow {
                 if !aim.found { r["create_button_problem"] = aim.there }
             } catch { r["create_button_problem"] = StudioModel.plain(error) }
         }
-        if downloads > 0 {
-            let to = folder ?? FileManager.default.temporaryDirectory.appending(path: "studio-flow-check-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
-            var files: [String] = []
-            do {
-                for m in names.prefix(downloads) {
-                    await me.say("Downloading \(files.count + 1) of \(min(downloads, names.count))…")
-                    files.append(try await download(m, robot: robot, hd: hd, endings: StudioRules.clipEndings.union(StudioRules.pictureEndings), to: to).path)
-                }
-            } catch { r["download_problem"] = StudioModel.plain(error) }
-            r["downloaded"] = files
-        }
-        return Report(value: r)
+        return Report(value: r, media: names)
     }
     private func saw(_ f: Found) { found = f }
 

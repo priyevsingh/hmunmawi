@@ -357,57 +357,72 @@ public actor StudioEngine {
     }
 
     /// Takes in files from the website: each is checked by the helper first and shown before it is used.
-    public func add(_ files: [URL], to id: String, clip: Int? = nil) async throws -> Short { try await take(files, to: id, clip: clip, byWords: false).short }
+    public func add(_ files: [URL], to id: String, clip: Int? = nil) async throws -> Short { try await take(files, to: id, clip: clip, flow: nil) }
 
-    /// `byWords`: the clips come in any order, so each one goes to the line it says. `sure`: every clip clearly says its line.
-    func take(_ files: [URL], to id: String, clip: Int?, byWords: Bool) async throws -> (short: Short, sure: Bool) {
+    /// `flow`: what Studio fetched from Flow itself, with one media id per file. Those clips come in any order, so each one goes
+    /// to the line it says; never over a clip or picture that is there.
+    func take(_ files: [URL], to id: String, clip: Int?, flow: (attempt: FlowAttempt, media: [String])?) async throws -> Short {
         let (start, folder) = try load(id)
         try mustBe(start, .picture, .clips); try notMaking(start)
         try enoughSpace(folder)
         if let clip, !start.clips.indices.contains(clip) { throw StudioError("There is no clip \(clip + 1).") }
-        let wantsPicture = start.state == .picture
-        var refused: [String] = [], items: [StudioIntake.Item] = [], names: [String: String] = [:]
-        for file in files.prefix(20) {
+        let wantsPicture = start.state == .picture, byWords = flow != nil && clip == nil && !wantsPicture
+        var refused: [String] = [], items: [StudioIntake.Item] = [], names: [String: String] = [:], media: [String: String] = [:]
+        for (at, file) in files.prefix(20).enumerated() {
             do {
                 let raw = try bring(file, into: folder)
                 names[raw] = StudioScript.clean(file.lastPathComponent, 80)
+                if let flow, flow.media.indices.contains(at) { media[raw] = flow.media[at] }
                 items.append(.init(file: raw, kind: nil, name: (wantsPicture ? "picture-" : "clip-") + UUID().uuidString.prefix(8).lowercased(),
-                                   lines: byWords && !wantsPicture ? start.lines.map(\.text) : nil, language: byWords ? start.language : nil))
+                                   lines: byWords ? start.lines.map(\.text) : nil, language: byWords ? start.language : nil))
             } catch { refused.append((error as? StudioError)?.message ?? "A file can't be opened.") }
         }
         var answers: [StudioIntake.Answer] = []
         if !items.isEmpty {
             do { answers = try await checked(StudioIntake(items: items), folder) } catch { drop(items.map(\.file), folder); throw error }
         }
-        let order = byWords && clip == nil && start.clipsMissing == Array(start.lines.indices) ? FlowOrder.places(answers.map { $0.likeness ?? [] }) : nil
+        // Only the good clips, and only the lines that still miss one.
+        let missing = start.clipsMissing, good = answers.filter { $0.kind == .clip && $0.problem == nil && ($0.seconds ?? 0) <= 20 }
+        let order = byWords ? FlowOrder.places(good.map { a in a.likeness?.count == start.lines.count ? missing.map { a.likeness?[$0] ?? 0 } : [] }) : nil
+        let places = order.map { o in Dictionary(zip(good.map(\.file), o.places.map { missing[$0] })) { $1 } } ?? [:]
         var leftover: [String?] = items.map(\.file) + answers.map(\.picture)
         defer { drop(leftover, folder) }
-        let result = try change(id) { s in
+        return try change(id) { s in
             // Stopped or moved on while the files were being checked: they aren't used.
             guard s.state == start.state, s.redo == start.redo, !s.isMaking else { throw StudioError("This Short moved on in the meantime, so the files weren't used.") }
-            for (n, a) in answers.enumerated() {
+            if let flow {
+                try Self.fits(s, flow.attempt)
+                guard s.clipsMissing == missing, wantsPicture ? s.picture == nil : clip.map(missing.contains) ?? true else { throw StudioError("This Short moved on in the meantime, so the files weren't used.") }
+            }
+            var arrived: [String] = []
+            for a in answers {
                 let name = names[a.file] ?? "A file"
                 if let p = a.problem { refused.append(p.replacingOccurrences(of: a.file, with: name)); continue }
                 guard let picture = a.picture else { continue }
                 if wantsPicture {
                     guard a.kind == .picture else { refused.append("“\(name)” is a video. The picture comes first."); continue }
                     leftover.append(s.picture); s.picture = picture; leftover.removeAll { $0 == picture }
+                    if let m = media[a.file] { arrived.append(m) }
                 } else {
                     guard a.kind == .clip else { refused.append("“\(name)” is a picture. Clips are needed now."); continue }
                     if (a.seconds ?? 0) > 20, s.clips.count > 1 {
                         refused.append("“\(name)” looks like one joined video. Use one text per clip instead, so each clip is its own file."); continue
                     }
-                    guard let place = clip ?? order?.places[n] ?? s.clipsMissing.first else { refused.append("“\(name)” wasn't needed: all clips are there."); continue }
+                    guard let place = clip ?? places[a.file] ?? s.clipsMissing.first else { refused.append("“\(name)” wasn't needed: all clips are there."); continue }
                     if let old = s.clips[place] { leftover += [old.file, old.picture] }
                     if s.redo == place, let old = s.kept { leftover += [old.file, old.picture]; s.kept = nil }
                     s.clips[place] = .init(file: a.file, picture: picture, seconds: a.seconds ?? 0, hasSound: a.hasSound ?? false)
                     leftover.removeAll { $0 == a.file || $0 == picture }
+                    if let m = media[a.file] { arrived.append(m) }
                 }
             }
             s.refused = Array(refused.prefix(20))
+            if let flow, !arrived.isEmpty {
+                let old = s.fromFlow?.attempt == flow.attempt.id ? s.fromFlow : nil
+                s.fromFlow = .init(attempt: flow.attempt.id, media: (old?.media ?? []) + arrived, sure: (old?.sure ?? true) && order?.sure == true)
+            }
             s.taken = Array(((s.taken ?? []) + files.prefix(20).compactMap(StudioPickup.mark)).suffix(200))
         }
-        return (result, order?.sure ?? false)
     }
 
     /// Downloads handed in already, for any Short that changed since then.

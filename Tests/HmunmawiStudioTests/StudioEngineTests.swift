@@ -43,7 +43,10 @@ struct FakeHelper: StudioHelping {
             let text = String(decoding: try Data(contentsOf: folder.appending(path: i.file)), as: UTF8.self)
             if text.hasPrefix("bad") || (i.kind == .picture && !text.hasPrefix("pic")) { return .init(file: i.file, problem: "“\(i.file)” isn't a normal video (MP4 or MOV).") }
             try Data("safe \(text)".utf8).write(to: folder.appending(path: i.name + ".jpg"))
-            return .init(file: i.file, kind: text.hasPrefix("pic") ? .picture : .clip, picture: i.name + ".jpg", seconds: text.hasPrefix("long") ? 32 : 8, hasSound: true, upright: true)
+            // "says 2": a clip in which line 2 is heard.
+            let line = text.hasPrefix("says ") ? Int(text.dropFirst(5)) : nil
+            return .init(file: i.file, kind: text.hasPrefix("pic") ? .picture : .clip, picture: i.name + ".jpg", seconds: text.hasPrefix("long") ? 32 : 8, hasSound: true, upright: true,
+                         likeness: i.lines?.indices.map { $0 + 1 == line ? 0.95 : 0.1 })
         }
     }
     func stop() async {}

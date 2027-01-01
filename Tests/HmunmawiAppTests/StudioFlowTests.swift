@@ -95,7 +95,7 @@ private final class FakeMouse: FlowMouse, Sendable {
         let file = FileManager.default.temporaryDirectory.appending(path: "flow-\(UUID().uuidString)/a.json"), ledger = FlowLedger(file: file)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         _ = try await page.run("window.asks=96;1")
-        let a = FlowAttempt(short: "s", part: FlowAttempt.allClips, count: 4, account: "m", project: FakeFlow.address, before: before, failuresBefore: 0, balance: 954, expected: 96)
+        let a = FlowAttempt(short: "s", part: FlowAttempt.allClips, count: 4, account: "m", project: FakeFlow.address, before: before, failuresBefore: 0, balance: 954, expected: 96, print: "p")
         let payer = r.with(.spend(try ledger.begin(a)))
         try await payer.press(.startGeneration, item)
         #expect(try await payer.started(a, seconds: 10))
@@ -116,22 +116,58 @@ private final class FakeMouse: FlowMouse, Sendable {
         _ = try await page.run("window.asks=400;1")
         let file = FileManager.default.temporaryDirectory.appending(path: "flow-\(UUID().uuidString)/a.json")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        let a = FlowAttempt(short: "s", part: 0, count: 1, account: "m", project: FakeFlow.address, before: [], failuresBefore: 0, balance: 954, expected: 24)
+        let a = FlowAttempt(short: "s", part: 0, count: 1, account: "m", project: FakeFlow.address, before: [], failuresBefore: 0, balance: 954, expected: 24, print: "p")
         let payer = r.with(.spend(try FlowLedger(file: file).begin(a)))
         try await payer.press(.startGeneration, item)
         await #expect(throws: StudioError.self) { _ = try await payer.started(a, seconds: 5) }
         #expect(mouse.pressed.withLock { $0 } == ["Start generation"])
     }
 
+    /// A question that was there before Studio pressed anything is somebody else's.
+    @Test func aQuestionFromBeforeStopsTheStart() async throws {
+        let page = FakeFlow(); await page.open()
+        let mouse = FakeMouse(page), r = try robot(page, mouse), file = FileManager.default.temporaryDirectory.appending(path: "flow-\(UUID().uuidString)/a.json"), ledger = FlowLedger(file: file)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        _ = try await page.run("$('ask').innerHTML='<p>This uses 20 credits</p><button id=yes>Approve</button>';1")
+        let a = FlowAttempt(short: "s", part: 0, count: 1, account: "m", project: FakeFlow.address, before: [], failuresBefore: 0, balance: 954, expected: 24, print: "p")
+        let ticket = try ledger.begin(a), payer = r.with(.spend(ticket)), v = try await r.look()
+        #expect(FlowAsk.shows(v))
+        await #expect(throws: StudioError.self) { try await payer.press(.startGeneration, try #require(v.item(.startGeneration))) }
+        #expect(ticket.isUnused)
+        await #expect(throws: StudioError.self) { _ = try await payer.answerAsk(v, a) }
+        #expect(mouse.pressed.withLock { $0 }.isEmpty)
+        #expect(try ledger.open().first?.pressed == false)
+    }
+
+    /// An agent opens Flow only when Studio works there by itself and the owner accepted the notice.
+    @Test func agentsWaitForTheOwnersYes() {
+        let d = UserDefaults.standard, keys = ["HMStudioSite", "HMStudioWay", StudioPrefs.flowWayKey, StudioPrefs.flowAgreedKey]
+        defer { for k in keys { d.removeObject(forKey: k) } }
+        d.set("flow", forKey: "HMStudioSite")
+        #expect(StudioCommands.flowRefusal?.contains("notice") == true)
+        d.set(true, forKey: StudioPrefs.flowAgreedKey); #expect(StudioCommands.flowRefusal == nil)
+        d.set("hand", forKey: StudioPrefs.flowWayKey); #expect(StudioCommands.flowRefusal?.contains("by hand") == true)
+        d.removeObject(forKey: StudioPrefs.flowWayKey); d.set("key", forKey: "HMStudioWay"); #expect(StudioCommands.flowRefusal != nil)
+    }
+
     @Test func checkingReadsAndDownloadsButMakesNothing() async throws {
         let page = FakeFlow(); await page.open()
         let root = FileManager.default.temporaryDirectory.appending(path: "flow-\(UUID().uuidString)"), downloads = root.appending(path: "in"), to = root.appending(path: "out")
         try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: root) }
-        let mouse = FakeMouse(page) { name in try? Data(name.utf8).write(to: downloads.appending(path: "clip.mp4")) }, r = try robot(page, mouse, .look)
+        let mouse = FakeMouse(page) { name in
+            // Flow's file, and one from somewhere else at the same time.
+            for (file, from) in [("other.mp4", "https://cdn.example.com/other.mp4"), ("clip.mp4", "blob:https://flow.google.com/1")] {
+                let f = downloads.appending(path: file), note = try? PropertyListSerialization.data(fromPropertyList: [from], format: .binary, options: 0)
+                try? Data(name.utf8).write(to: f)
+                _ = note?.withUnsafeBytes { setxattr(f.path, "com.apple.metadata:kMDItemWhereFroms", $0.baseAddress, $0.count, 0, 0) }
+            }
+        }, r = try robot(page, mouse, .look)
         #expect(try await r.balance().credits == 954)
         let media = try #require(FlowMedia.all(try await r.look()).first ?? nil)
-        let got = try await StudioFlow.download(media, robot: r, hd: true, endings: StudioRules.clipEndings, to: to, downloads: downloads, limit: .seconds(10))
-        #expect(try String(contentsOf: got, encoding: .utf8) == "1080p Upscaled" && FileManager.default.contentsOfDirectory(atPath: downloads.path).isEmpty)
+        let got = try #require(try await StudioFlow.collect(try await StudioFlow.press(media, robot: r, hd: true, endings: StudioRules.clipEndings, downloads: downloads, limit: .seconds(10)), endings: StudioRules.clipEndings, to: to, downloads: downloads, limit: .seconds(10)))
+        #expect(try String(contentsOf: got, encoding: .utf8) == "1080p Upscaled" && FileManager.default.contentsOfDirectory(atPath: downloads.path) == ["other.mp4"])
+        // Only the foreign one is left: nothing to take, and it stays.
+        #expect(try await StudioFlow.collect([], endings: StudioRules.clipEndings, to: to, downloads: downloads, idle: .seconds(2)) == nil)
         #expect(mouse.pressed.withLock { $0 } == ["1080p Upscaled"])
         await #expect(throws: StudioError.self) { try await r.write("x") }
         await #expect(throws: StudioError.self) { try await r.attach(Data("x".utf8), name: "studio-1.jpg") }
@@ -161,10 +197,10 @@ private final class FakeMouse: FlowMouse, Sendable {
         d.set("flow", forKey: "HMStudioSite"); d.set("key", forKey: "HMStudioWay"); #expect(!StudioPrefs.flowItself)
     }
 
-    @Test func offStartsNothing() {
+    @Test func offStartsNothing() async {
         let d = UserDefaults.standard; d.set(true, forKey: StudioPrefs.flowAgreedKey); d.removeObject(forKey: StudioPrefs.onKey)
         defer { d.removeObject(forKey: StudioPrefs.flowAgreedKey) }
-        StudioFlow.shared.start("x"); StudioFlow.shared.check(); StudioFlow.shared.refresh()
+        StudioFlow.shared.start("x"); StudioFlow.shared.check(); await StudioFlow.shared.refresh()
         #expect(!StudioFlow.shared.busy && StudioFlow.shared.open == nil)
     }
 }

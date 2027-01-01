@@ -210,6 +210,13 @@ public struct FlowHit: Sendable, Equatable {
         func tight(_ s: String) -> String { s.filter { !$0.isWhitespace } }
         return first.names.contains { FlowName.isExactly($0, name) || tight($0) == tight(name) }
     }
+
+    /// Whether what is on top at a place is Flow's page in Safari. `owner`: the program whose window it is, asked of the whole
+    /// screen, so another program's window lying over Safari is noticed. `pages`: the web pages around the place.
+    public static func isFlow(owner: Int32?, safari: Int32?, pages: [String]) -> Bool {
+        guard let owner, let safari, owner == safari else { return false }
+        return pages.contains { URLComponents(string: $0)?.host?.lowercased() == "flow.google.com" }
+    }
 }
 
 /// Whether the owner is using the Mac right now. `idle`: seconds since any key, click or mouse move; `ours`: since Studio's own last one.
@@ -322,6 +329,9 @@ public enum FlowBlock: Sendable, Equatable {
 public enum FlowAsk: Sendable, Equatable {
     case none, allow(FlowView.Ask), stop(String)
 
+    /// Any question about credits, whoever caused it. While one shows, nothing is started: it couldn't be told from Studio's own.
+    public static func shows(_ v: FlowView) -> Bool { decide(v, expected: 0) != .none }
+
     /// Only a question that names its credits, at most the expected number, and sells nothing.
     public static func decide(_ v: FlowView, expected: Int) -> FlowAsk {
         let asks = v.asks.filter { $0.text.lowercased().contains("credit") }
@@ -363,8 +373,9 @@ public enum FlowMedia {
 /// Which line each clip says, from how alike the words are. `likeness[clip][line]`, 0 to 1.
 public enum FlowOrder {
     public static func places(_ likeness: [[Double]]) -> (places: [Int], sure: Bool)? {
-        let n = likeness.count
-        guard n > 0, likeness.allSatisfy({ $0.count == n }) else { return nil }
+        // Fewer clips than lines is fine: one of them may have been refused.
+        let n = likeness.count, lines = likeness.first?.count ?? 0
+        guard n > 0, lines >= n, likeness.allSatisfy({ $0.count == lines }) else { return nil }
         var places: [Int] = [], sure = true
         for row in likeness {
             guard let best = row.indices.max(by: { row[$0] < row[$1] }), row[best] >= 0.6 else { return nil }
@@ -381,10 +392,35 @@ public enum FlowOrder {
 public enum FlowDownload: Sendable, Equatable {
     case waiting, growing, one(String), many
 
-    public static func state(before: Set<String>, now: [String], endings: Set<String>) -> FlowDownload {
+    /// `origins`: where macOS says a file was downloaded from. A file that doesn't come from Flow is never counted or touched.
+    public static func state(before: Set<String>, now: [String], endings: Set<String>, origins: (String) -> [String]) -> FlowDownload {
         let new = now.filter { !before.contains($0) && !$0.hasPrefix(".") }
-        if new.contains(where: { $0.lowercased().hasSuffix(".download") }) { return .growing }
-        let files = new.filter { endings.contains(($0 as NSString).pathExtension.lowercased()) }
-        return files.isEmpty ? .waiting : files.count == 1 ? .one(files[0]) : .many
+        let files = new.filter { endings.contains(($0 as NSString).pathExtension.lowercased()) && isFromFlow(origins($0)) }
+        if files.count > 1 { return .many }
+        if let one = files.first { return .one(one) }
+        return new.contains { $0.lowercased().hasSuffix(".download") } ? .growing : .waiting
+    }
+
+    /// The file's own address comes first, the page it was on after it. A file the page put together itself ("blob:") carries
+    /// the page's address. Google's file servers also serve other sites, so a page named beside them has to be Flow.
+    public static func isFromFlow(_ origins: [String]) -> Bool {
+        func host(_ s: String) -> String? {
+            let u = URLComponents(string: s.hasPrefix("blob:") ? String(s.dropFirst(5)) : s)
+            return u?.scheme == "https" ? u?.host?.lowercased() : nil
+        }
+        guard let first = origins.first, let file = host(first) else { return false }
+        let pages = origins.dropFirst().filter { !$0.isEmpty }
+        guard pages.allSatisfy({ host($0) == "flow.google.com" }) else { return false }
+        if file == "flow.google.com" { return true }
+        return !first.hasPrefix("blob:") && (file == "storage.googleapis.com" || file == "flow-content.google" || file.hasSuffix(".googleusercontent.com") || file.hasSuffix(".usercontent.google.com"))
+    }
+
+    /// What macOS noted about a file's origin.
+    public static func origins(of file: URL) -> [String] {
+        let key = "com.apple.metadata:kMDItemWhereFroms", size = getxattr(file.path, key, nil, 0, 0, XATTR_NOFOLLOW)
+        guard size > 0, size < 100_000 else { return [] }
+        var data = Data(count: size)
+        guard data.withUnsafeMutableBytes({ getxattr(file.path, key, $0.baseAddress, size, 0, XATTR_NOFOLLOW) }) == size else { return [] }
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String] ?? []
     }
 }
