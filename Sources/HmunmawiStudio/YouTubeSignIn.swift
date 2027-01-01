@@ -97,7 +97,7 @@ public struct YouTubeSignIn: Sendable {
 
     /// Ends the sign-in at Google too. Google then ends every sign-in of the same project.
     public func revoke(_ signIn: String) async throws {
-        guard let info = try? JSONSerialization.jsonObject(with: Data(signIn.utf8)) as? [String: Any], let token = info["refresh_token"] as? String else { return }
+        guard let info = try? JSONSerialization.jsonObject(with: Data(signIn.utf8)) as? [String: Any], let token = info["refresh_token"] as? String else { throw StudioError("The saved sign-in can't be read, so Google can't be asked to end it.") }
         let (data, answer) = try await transport.send(YouTubeClient.form(YouTubeClient.revokeAddress, ["token": token]))
         // "invalid_token": Google has ended it already.
         let error = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:])["error"] as? String

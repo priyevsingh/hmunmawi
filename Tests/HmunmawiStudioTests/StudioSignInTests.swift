@@ -108,6 +108,7 @@ private func item(_ u: URL, _ n: String) -> String { URLComponents(url: u, resol
         await #expect(throws: StudioError.self) { try await s.revoke(saved) }
         g.s.change { $0.offline = true }
         await #expect(throws: URLError.self) { try await s.revoke(saved) }
+        await #expect(throws: StudioError.self) { try await s.revoke("not a saved sign-in") }                   // never reported as ended
     }
 }
 

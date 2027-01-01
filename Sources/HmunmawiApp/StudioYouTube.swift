@@ -9,7 +9,13 @@ enum StudioGoogle {
     static let area = "studio-google"
     static func saved() -> String? { (try? KeychainSecretStore().peekSecret(plugin: area, name: "signIn")) ?? nil }
     static func save(_ text: String) throws { try KeychainSecretStore().setSecret(text, plugin: area, name: "signIn") }
-    static func forget() { KeychainSecretStore().deleteSecret(plugin: area, name: "signIn") }
+    /// Throws when something is saved but can't be read, which is not the same as nothing saved.
+    static func read() throws -> String? { try KeychainSecretStore().peekSecret(plugin: area, name: "signIn") }
+    /// False when the sign-in is still in the Keychain afterwards.
+    static func forget() -> Bool {
+        KeychainSecretStore().deleteSecret(plugin: area, name: "signIn")
+        do { return try read() == nil } catch { return false }
+    }
 
     /// Google's own pages for the three steps.
     static let project = URL(string: "https://console.cloud.google.com/auth/overview/personal")!
@@ -60,18 +66,20 @@ extension StudioModel {
     /// Studio's own sign-in goes. `revoke`: Google ends it too, and with it every other sign-in of the same project.
     func disconnect(revoke: Bool, transport: any StudioTransport = StudioNetwork()) async -> String? {
         guard !uploading else { return Self.uploadingText }
-        if revoke, let saved = await Task.detached(operation: { StudioGoogle.saved() }).value {
-            do { try await YouTubeSignIn(transport: transport).revoke(saved) } catch {
-                return (error is URLError ? "Google can't be reached right now." : Self.plain(error)) + " Nothing was changed. You can still forget it on this Mac only."
+        if revoke {
+            do {
+                if let saved = try await Task.detached(operation: { try StudioGoogle.read() }).value { try await YouTubeSignIn(transport: transport).revoke(saved) }
+            } catch {
+                return (error is URLError ? "Google can't be reached right now." : Self.plain(error)) + " Nothing was changed. You can still forget it on this Mac only, and end it in your Google Account under third-party connections."
             }
         }
         guard !uploading else { return Self.uploadingText }
-        await Task.detached { StudioGoogle.forget() }.value
+        let gone = await Task.detached { StudioGoogle.forget() }.value
         UserDefaults.standard.removeObject(forKey: "HMStudioGoogle")
         watchedState = .unknown
         withoutYouTube()
         await engine?.newSignIn()
-        return nil
+        return gone ? nil : "Studio no longer uses the sign-in, but it is still in your Keychain. End it in your Google Account under third-party connections."
     }
 
     /// Views and percent watched, each asked only as often as it can change.
