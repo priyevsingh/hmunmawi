@@ -12,6 +12,7 @@ struct StudioPaidStep: View {
 
     var body: some View {
         if short.isMaking { making } else if isPicture, short.picture != nil { look } else { start }
+        if !short.isMaking { StudioPaidWords(studio: studio) }
         if let p = studio.offers.problem {
             Label(p, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
             StudioSettingsButton(title: "Open Studio settings")
@@ -32,7 +33,7 @@ struct StudioPaidStep: View {
         HStack {
             StudioPayButton(studio: studio, title: "Yes, make the video", offer: offer, main: true)
             if let o = studio.offers.another { StudioPayButton(studio: studio, title: "Try another", offer: o) }
-            Button("Show the words", action: words)
+            Button("Change the words", action: words)
             StudioStop(studio: studio, id: short.id)
         }
     }
@@ -43,9 +44,35 @@ struct StudioPaidStep: View {
                     sub: isPicture ? "Your presenter in the place and outfit of this Short. You see it before the video is made." : "Made from the picture you chose, then finished by itself.")
         HStack {
             StudioPayButton(studio: studio, title: isPicture ? "Make the picture" : "Make \(n == 1 ? "it" : "them")", offer: offer, main: true)
-            if isPicture { Button("Show the words", action: words) }
+            if isPicture { Button("Change the words", action: words) }
+            StudioKeepOld(studio: studio, short: short)
             StudioStop(studio: studio, id: short.id)
         }
+    }
+}
+
+/// Beside every paid button: the words it pays for, and a stop when something changed since the owner last looked.
+struct StudioPaidWords: View {
+    let studio: StudioModel
+    var body: some View {
+        if let o = studio.offers.main {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("What the presenter says").font(.callout.weight(.semibold))
+                ForEach(o.words, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+            if studio.offers.changed {
+                Label(StudioEngine.changedText, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.caution)
+                Button("I looked at it again") { Task { await studio.looked(o) } }.disabled(studio.busy != nil).accessibilityIdentifier("studio.lookedPaid")
+            }
+        }
+    }
+}
+
+/// While one clip is made again the old one is still there.
+struct StudioKeepOld: View {
+    let studio: StudioModel, short: Short
+    var body: some View {
+        if short.kept != nil, !short.isMaking { Button("Keep the old one") { Task { await studio.act { _ = try await $0.keepOld(short.id) } } }.disabled(studio.busy != nil).accessibilityIdentifier("studio.keepOld") }
     }
 }
 
@@ -56,7 +83,7 @@ struct StudioPayButton: View {
     var main = false
     var body: some View {
         let b = Button(offer.map { "\(title) · up to \($0.price.dollars)" } ?? title) { if let offer { Task { await studio.pay(offer) } } }
-            .disabled(offer == nil || studio.busy != nil || (main && studio.offers.problem != nil))
+            .disabled(offer == nil || studio.offers.changed || studio.busy != nil || (main && studio.offers.problem != nil))
             .accessibilityIdentifier(main ? "studio.pay" : "studio.payAnother")
         if main { b.buttonStyle(.pillProminent) } else { b }
     }

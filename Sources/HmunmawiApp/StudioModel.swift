@@ -345,7 +345,7 @@ final class StudioModel {
         if s?.state != .ready { files = nil }
         if let s, let p = shown, p.approval.shortID != s.id || s.state != .ready { shown = nil }
         await watchDownloads()
-        let paid = StudioPrefs.withKey ? await engine.paidOffers(id) : PaidOffers()
+        let paid = StudioPrefs.withKey ? await engine.paidOffers(id, onScreen: pageShown) : PaidOffers()
         if short?.id == id, paid != offers { offers = paid }
         if s?.state == .ready { await fix() } else { publishProblem = nil }
     }
@@ -410,7 +410,7 @@ final class StudioModel {
     }
 
     func addTopic(app: String, text: String) throws {
-        let text = StudioScript(title: text, lines: ["x"])?.title ?? ""
+        let text = StudioScript.clean(text.filter { !"<>".contains($0) }, StudioRules.titleMax)
         guard !text.isEmpty else { throw StudioError("Say what the Short is about.") }
         guard topics.count < 200 else { throw StudioError("There are 200 topics already.") }
         guard !topics.contains(where: { $0.text.caseInsensitiveCompare(text) == .orderedSame && $0.app == app }) else { throw StudioError("This topic is on the list already.") }
@@ -449,12 +449,15 @@ final class StudioModel {
             if let known = id { self.short = try await e.setIdea(known, app: app, topic: topic, look: look) }
             if id == nil { let s = try await e.new(app: app, topic: topic, look: look, script: nil); id = s.id; self.short = s }
             guard let id else { return }
-            if let lines, let script = StudioScript(title: "", lines: lines) { _ = try await e.setScript(id, script) }
+            if let lines {
+                guard let script = StudioScript(title: "", lines: lines) else { throw StudioError("A Short needs exactly \(Short.clipCount) lines, one per clip.") }
+                _ = try await e.setScript(id, script)
+            }
             else if self.short?.lines.isEmpty == true || look.isEmpty {
                 _ = try await e.setScript(id, try await Self.write(app: app, topic: topic, look: look, mayPay: true))
             }
             await self.addIcon(id, e)
-            self.short = try await e.make(id)
+            self.short = try await e.byOwner(id) { try $0.make(id) }
             self.dropTopic(app: app, text: topic)
             await e.goOn(id)   // only the app's own Short goes on without a click
         }

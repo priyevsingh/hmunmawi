@@ -509,7 +509,7 @@ Helpers that should never stop (a relay, a local server), with safety nets and w
 
 1. **Idea.** Pick the app, the topic, and the place and outfit. Your saved AI key writes the words (inside its monthly budget), else Apple's AI on this Mac; or press **Write the words myself**. Ideas also come from new versions of your own apps.
 2. **Make.** Press **Open website**: the text is copied and your browser opens the site. Add the picture shown on the page, paste, and press create there. New files in Downloads are picked up while a Short waits for them, or drop them on the page. First the picture, then four clips. You look at both before they are used. If one message doesn't give you separate clips, **Copy one text per clip** always works. Then Hmunmawi checks the words, adds captions, your app screen and the end card (when it has your app's icon), and sets the sound level, all on this Mac.
-   **With your own key** there is nothing to copy: **Make the picture**, look at it, then **Yes, make the video**. Each button shows the most it can cost, and the rest runs by itself.
+   **With your own key** there is nothing to copy: **Make the picture**, look at it, then **Yes, make the video**. Each button shows the most it can cost, with the words beside it, and the rest runs by itself. If an agent changed something since you last looked, the button waits until you looked again. When you make one clip again, the old one stays until the new one is here (**Keep the old one**).
 3. **Watch.** See it to the end, change the title, text, time, app screen or one clip, then **Yes, schedule it** or **Only save it**.
 
 <details><summary>How it works</summary>

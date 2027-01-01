@@ -25,12 +25,26 @@ public struct PaidOffer: Sendable, Equatable, Identifiable {
         var short: String, service: StudioServiceID, lines: [Short.Line], parts: [Part]
         /// The picture it starts from, by its bytes.
         var picture: String
+
+        /// The same kind of step, but not what was looked at: other words, another picture, or more clips to pay for.
+        func differs(from seen: Agreed) -> Bool {
+            let known = Dictionary(seen.parts.map { ($0.part, $0.text) }, uniquingKeysWith: { a, _ in a })
+            if lines != seen.lines || parts.contains(where: { p in known[p.part].map { $0 != p.text } ?? false }) { return true }
+            let clips = parts.first?.part != PaidRun.picture
+            guard clips == (seen.parts.first?.part != PaidRun.picture) else { return false }
+            return parts.contains { known[$0.part] == nil } || (clips && picture != seen.picture)
+        }
     }
     public let id: UUID
     let agreed: Agreed
     public var short: String { agreed.short }
     public var service: StudioServiceID { agreed.service }
     public var count: Int { agreed.parts.count }
+    /// What the presenter says in the parts this pays for, by clip number; for a picture the words of the whole Short.
+    public var words: [String] {
+        let clips = agreed.parts.map(\.part).filter { $0 != PaidRun.picture }
+        return agreed.lines.indices.filter { clips.isEmpty || clips.contains($0) }.map { "\($0 + 1). \(agreed.lines[$0].text)" }
+    }
     /// The most this can cost.
     public var price: MicroUSD { agreed.parts.reduce(0) { $0 + $1.price } }
 }
@@ -43,6 +57,8 @@ public struct PaidOffers: Sendable, Equatable {
     public var another: PaidOffer?
     /// Why nothing can be paid, in plain words.
     public var problem: String?
+    /// Something differs from what the owner last saw here: a new look (`looked`) comes before any paid click.
+    public var changed = false
     public init() {}
 }
 
@@ -51,6 +67,7 @@ extension StudioEngine {
 
     private func agreed(_ s: Short, _ folder: URL, _ parts: [Int], _ p: StudioPaying) throws -> PaidOffer.Agreed {
         guard let service = p.chosen() else { throw StudioError("Videos are made on a website right now.") }
+        guard s.lines.count == Short.clipCount else { throw StudioError("A Short made with your key needs exactly \(Short.clipCount) lines.") }
         let prices = StudioPrices.of(service), start = try startPicture(s, folder, parts, p)
         let all = try parts.map { part -> PaidOffer.Agreed.Part in
             guard let text = p.text(s, part), !text.isEmpty else { throw StudioError("The text for this step is missing.") }
@@ -79,8 +96,29 @@ extension StudioEngine {
         }
     }
 
-    /// For the page only: fixes what the paid buttons stand for.
-    public func paidOffers(_ id: String) async -> PaidOffers {
+    /// What the main paid button would stand for right now, or nil.
+    private func current(_ id: String) -> PaidOffer.Agreed? {
+        guard let p = tools.paying, let (s, folder) = try? load(id), !s.isMaking, case let parts = wanted(s), !parts.isEmpty else { return nil }
+        return try? agreed(s, folder, parts, p)
+    }
+
+    /// A change by the owner's own button on the page: what they chose themselves needs no second look. A change by
+    /// someone else that wasn't looked at yet stays one.
+    public func byOwner(_ id: String, _ step: @Sendable (isolated StudioEngine) throws -> Short) throws -> Short {
+        let clean = current(id).map { now in !(paidSeen[id].map { now.differs(from: $0) } ?? false) } ?? true
+        let s = try step(self)
+        if clean { paidSeen[id] = current(id) ?? paidSeen[id] }
+        return s
+    }
+
+    /// "I looked at it again": counts for exactly the button that was on screen.
+    public func looked(_ click: UUID) throws {
+        guard let o = offers[click], current(o.short) == o.agreed else { throw StudioError(Self.changedText) }
+        paidSeen[o.short] = o.agreed; paidChanged.remove(o.short)
+    }
+
+    /// Fixes what the paid buttons stand for. `onScreen`: the page shows them, so they count as looked at.
+    public func paidOffers(_ id: String, onScreen: Bool = true) async -> PaidOffers {
         guard let p = tools.paying, p.chosen() != nil else { return PaidOffers() }
         var made = PaidOffers()
         do {
@@ -101,16 +139,20 @@ extension StudioEngine {
             offers = offers.filter { $0.value.short != id }
             for o in [main, another].compactMap({ $0 }) where state.stopped == nil && o.price <= state.left { offers[o.id] = o }
             made.main = main; made.another = another.flatMap { offers[$0.id] }
+            offers[main.id] = main   // also over the limit it can be looked at; the record refuses to pay it
+            made.changed = paidSeen[id].map { main.agreed.differs(from: $0) } ?? false
+            if made.changed { paidChanged.insert(id) } else { paidChanged.remove(id); if onScreen { paidSeen[id] = main.agreed } }
         } catch { made.problem = Self.plain(error) }
         return made
     }
 
     /// The owner's click on a paid button. Only the page calls it; no command, card or file can.
     public func pay(_ click: UUID) async throws -> Short {
-        guard let o = offers.removeValue(forKey: click), let p = tools.paying else { throw StudioError(Self.changedText) }
+        guard let o = offers[click], let p = tools.paying, !paidChanged.contains(o.short) else { throw StudioError(Self.changedText) }
         offers = offers.filter { $0.value.short != o.short }   // the button beside it was for the same moment
         let (s, folder) = try load(o.short)
         guard !s.isMaking, try agreed(s, folder, o.agreed.parts.map(\.part), p) == o.agreed else { throw StudioError(Self.changedText) }
+        paidSeen[o.short] = o.agreed
         return try await begin(o.agreed, free: false)
     }
 
@@ -137,7 +179,7 @@ extension StudioEngine {
             uncollected.formUnion(runs.map(\.key)); tellCollecting()
             if making.isEmpty { tell.yield(.paying(true)) }
             making[id] = Task {
-                await self.makeAll(a, runs, start, key, p)
+                await self.makeAll(a, runs, start, key, p, free: free)
                 try? FileManager.default.removeItem(at: start)
                 self.making[id] = nil
                 if self.making.isEmpty { self.tell.yield(.paying(false)) }
@@ -152,7 +194,7 @@ extension StudioEngine {
     }
 
     /// One call at a time. Whatever isn't clearly on its way ends the row: the rest is not started and not counted.
-    private func makeAll(_ a: PaidOffer.Agreed, _ runs: [PaidRun], _ start: URL, _ key: String, _ p: StudioPaying) async {
+    private func makeAll(_ a: PaidOffer.Agreed, _ runs: [PaidRun], _ start: URL, _ key: String, _ p: StudioPaying, free: Bool) async {
         let id = a.short, service = p.service(a.service)
         /// Still wanted: not stopped, Studio on, folder there.
         func wantedStill() -> Bool { opened && (try? load(id).short).map { $0.state == .picture || $0.state == .clips } == true }
@@ -160,7 +202,7 @@ extension StudioEngine {
             var why: String?
             if wantedStill() {
                 do {
-                    try await p.ledger.start(run.key)
+                    try await p.ledger.start(run.key, free: free)   // the switch and the limit may have changed since the first call
                     guard wantedStill() else { throw CancellationError() }
                     _ = try change(id) { s in
                         guard let i = s.runs?.firstIndex(where: { $0.key == run.key }) else { throw StudioError(Self.changedText) }
@@ -262,6 +304,7 @@ extension StudioEngine {
                                 while s.clips.count < s.lines.count { s.clips.append(nil) }
                                 guard s.clips.indices.contains(r.part) else { throw StudioError(Self.changedText) }
                                 old = [s.clips[r.part]?.file, s.clips[r.part]?.picture]
+                                if s.redo == r.part { old += [s.kept?.file, s.kept?.picture]; s.kept = nil }
                                 s.clips[r.part] = .init(file: raw, picture: picture, seconds: answer.seconds ?? 0, hasSound: answer.hasSound ?? false)
                             }
                         }

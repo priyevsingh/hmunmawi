@@ -48,7 +48,7 @@ private func run(_ short: String, _ part: Int, _ price: MicroUSD = 600_000) -> P
         await #expect(throws: StudioError.self) { _ = try await l.reserve([run("b", 0)], free: false) }
         await #expect(throws: StudioError("This is being made already.")) { _ = try await l.reserve([run("a", 0, 1)], free: false) }
         // Released only when nothing was bought; a run with an id can't be released.
-        try await l.start(four[0].key); await l.got(four[0].key, id: "x"); await l.release(four[0].key)
+        try await l.start(four[0].key, free: false); await l.got(four[0].key, id: "x"); await l.release(four[0].key)
         await l.release(four[1].key)
         #expect(await l.state().spent == 1_800_000)
         // The service's report raises, never lowers.
@@ -75,7 +75,7 @@ private func run(_ short: String, _ part: Int, _ price: MicroUSD = 600_000) -> P
             try await l.setByItself(true)
             try await l.pick("a", title: "A")
             let r = try await l.reserve([run("a", -1)], free: true)[0]
-            try await l.start(r.key); await l.got(r.key, id: "id-1")
+            try await l.start(r.key, free: true); await l.got(r.key, id: "id-1")
             var open = l
             switch harm {
             case 0: p.record.data.change { $0 = nil }                                                  // removed
@@ -152,6 +152,33 @@ private func run(_ short: String, _ part: Int, _ price: MicroUSD = 600_000) -> P
         #expect(await l.freeParts("c", of: [0]).isEmpty)
     }
 
+    @Test func onlyThePictureAndTheFixedClipsCanBePaid() async throws {
+        let l = try await Purse().ready(limit: 100_000_000)
+        try await l.setByItself(true); try await l.pick("a", title: "A")
+        for free in [true, false] {
+            for bad in [[run("a", 4)], [run("a", -2)], [run("a", 0), run("a", 4)], [run("a", 1), run("a", 1)]] {
+                await #expect(throws: StudioError.self) { _ = try await l.reserve(bad, free: free) }
+            }
+        }
+        #expect(await l.state().spent == 0)
+        _ = try await l.reserve([run("a", -1, 80_000)] + (0..<Short.clipCount).map { run("a", $0) }, free: true)
+        #expect(await l.state().spent == 2_480_000)
+    }
+
+    @Test func aStartLooksAtSwitchAndLimitAgain() async throws {
+        let l = try await Purse().ready()
+        try await l.setByItself(true); try await l.pick("a", title: "A")
+        let free = try await l.reserve([run("a", 0), run("a", 1)], free: true)
+        try await l.start(free[0].key, free: true)
+        try await l.setByItself(false); try await l.setByItself(true)
+        await #expect(throws: StudioError.self) { try await l.start(free[1].key, free: true) }
+        let clicked = try await l.reserve([run("b", 0), run("b", 1)], free: false)
+        try await l.start(clicked[0].key, free: false)
+        try await l.setLimit(2_000_000)
+        await #expect(throws: StudioError.self) { try await l.start(clicked[1].key, free: false) }
+        try await l.setLimit(2_400_000); try await l.start(clicked[1].key, free: false)
+    }
+
     @Test func everyChangeOfSwitchAndLimitIsTold() async throws {
         let p = Purse(), l = try await p.ready()
         try await l.setLimit(5_000_000); try await l.setLimit(5_000_000); try await l.setByItself(true); try await l.setByItself(true); try await l.setByItself(false)
@@ -161,7 +188,7 @@ private func run(_ short: String, _ part: Int, _ price: MicroUSD = 600_000) -> P
 
     @Test func itSurvivesARestart() async throws {
         let p = Purse(), l = try await p.ready()
-        let r = try await l.reserve([run("a", 0)], free: false)[0]; try await l.start(r.key); await l.got(r.key, id: "id-9")
+        let r = try await l.reserve([run("a", 0)], free: false)[0]; try await l.start(r.key, free: false); await l.got(r.key, id: "id-9")
         let again = p.open()
         #expect(await again.openRuns().first?.id == "id-9")
         #expect(await again.state().spent == 600_000)
@@ -286,7 +313,9 @@ final class FakeWire: StudioWire, @unchecked Sendable {
                                       ("requests/r1/status", .ok(200, #"{"status":"IN_QUEUE"}"#)), ("requests/r1/status", .ok(200, #"{"status":"COMPLETED"}"#)), ("image-to-video/requests", .fail(.lost)), ("gemini-omni-flash/requests/r1", .ok(200, #"{"video":{"url":"https://v3b.fal.media/files/b/v.mp4"}}"#)), ("v3b.fal.media", .file(200, big))])
         let f = FalService(wire: w)
         #expect(await f.make(order(), key: "secret") == .open("r1"))
-        let sent = try #require(w.seen.now.last.map(json))
+        let sent = try #require(w.seen.now.last.map(json)), keep = w.seen.now.map { $0.value(forHTTPHeaderField: "X-Fal-Object-Lifecycle-Preference") }
+        // Who has the link can open the sent picture, so fal is asked to delete it after a day.
+        #expect(keep.first == #"{"expiration_duration_seconds":86400}"# && keep.dropFirst().allSatisfy { $0 == nil })
         #expect(sent["image_url"] as? String == "https://v3.fal.media/files/p.jpg" && sent["duration"] as? Int == 8 && sent["resolution"] as? String == "720p")
         #expect(await f.collect("r1", part: 0, key: "secret", to: out) == .working)
         #expect(await f.collect("r1", part: 0, key: "secret", to: out) == .done(nil))
@@ -320,9 +349,11 @@ final class FakeWire: StudioWire, @unchecked Sendable {
 
     @Test func brokenAndHugeAnswersAreRefused() throws {
         let f = folder.appending(path: "a")
-        for bad in [#"{"a":"never closed"#, "{\"a\":\"" + String(repeating: "x y", count: 2_000_000) + "\"}", "{\"a\":\"" + String(repeating: "A", count: 9_000) + "===A\"}"] {
+        for bad in [#"{"a":"never closed"#, "{\"a\":\"" + String(repeating: "x y", count: 2_000_000) + "\"}", "{\"a\":\"" + String(repeating: "A", count: 9_000) + "===A\"}",
+                    "{\"a\":\"" + String(repeating: "A", count: 12_000) + "\",\"b\":\"" + String(repeating: "A", count: 12_000)] {
             try Data(bad.utf8).write(to: f)
             #expect(throws: (any Error).self) { _ = try StudioUnpack.split(f, into: folder) }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).allSatisfy { !$0.hasPrefix("part-") })
         }
         try Data(#"{"a":"say \"hi\"","b":[1]}"#.utf8).write(to: f)
         #expect(StudioWork.object(try StudioUnpack.split(f, into: folder).json)["a"] as? String == "say \"hi\"")

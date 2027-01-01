@@ -60,7 +60,7 @@ public struct StudioScript: Sendable, Equatable {
     public var look: String?
     public var lines: [String]
 
-    static func clean(_ s: String, _ most: Int) -> String {
+    public static func clean(_ s: String, _ most: Int) -> String {
         let plain = String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" }))
         return String(plain.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(most))
     }
@@ -87,7 +87,7 @@ public struct StudioScript: Sendable, Equatable {
 
     public init?(title: String, about: String? = nil, look: String? = nil, lines: [String]) {
         let lines = lines.map { Self.clean($0, 400) }.filter { !$0.isEmpty }
-        guard (1...12).contains(lines.count) else { return nil }
+        guard lines.count == Short.clipCount else { return nil }   // one per clip; the price of a Short counts on it
         self.lines = lines
         self.title = Self.clean(title.filter { !"<>".contains($0) }, StudioRules.titleMax)
         self.about = about.map { Self.clean($0.filter { !"<>".contains($0) }, 2_000) }

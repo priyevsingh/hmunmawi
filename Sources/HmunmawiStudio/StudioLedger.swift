@@ -253,6 +253,10 @@ public actor StudioLedger {
         try edit { r in
             guard newest(r) <= month else { throw StudioError(Self.dateText) }
             guard !wanted.isEmpty, wanted.allSatisfy({ $0.price > 0 }) else { throw StudioError("There is no price for this service, so it can't be used.") }
+            // One picture and the fixed number of clips, each once: a Short never costs more than the price that was named.
+            guard wanted.allSatisfy({ $0.part == PaidRun.picture || (0..<Short.clipCount).contains($0.part) }), Set(wanted.map { "\($0.short) \($0.part)" }).count == wanted.count else {
+                throw StudioError("A Short has one picture and \(Short.clipCount) clips, nothing else can be paid.")
+            }
             guard !wanted.contains(where: { w in r.runs.contains { $0.short == w.short && $0.part == w.part } }) else { throw StudioError("This is being made already.") }
             if free {
                 guard r.byItself, let a = r.auto, !a.ended, wanted.allSatisfy({ $0.short == a.id && !a.started.contains($0.part) }) else { throw StudioError("This needs your click.") }
@@ -268,10 +272,13 @@ public actor StudioLedger {
         }
     }
 
-    /// Right before the call. Throws when it can't be noted: then the call must not be made.
-    public func start(_ key: String) throws {
+    /// Right before the call. Throws when it can't be noted, when the limit was lowered since, or when a run without a click
+    /// is no longer wanted: then the call must not be made.
+    public func start(_ key: String, free: Bool) throws {
         try edit { r in
             guard let i = r.runs.firstIndex(where: { $0.key == key }), r.runs[i].started == nil else { throw StudioError("This is being made already.") }
+            guard !free || (r.byItself && r.auto?.id == r.runs[i].short && r.auto?.ended == false) else { throw StudioError("“Make Shorts by itself” was switched off, so the rest needs your click.") }
+            guard counted(r, r.runs[i].month) <= r.limit else { throw StudioError("Your monthly limit is now \(r.limit.dollars), so the rest wasn't made.") }
             r.runs[i].started = now()
         }
     }

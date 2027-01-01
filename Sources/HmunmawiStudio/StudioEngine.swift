@@ -111,6 +111,8 @@ public actor StudioEngine {
     private var covers: [String: Task<Void, Never>] = [:]
     // Paid runs (StudioPaying.swift).
     var offers: [UUID: PaidOffer] = [:]
+    /// What the owner last saw beside a paid button, by Short, and the Shorts that differ from it now.
+    var paidSeen: [String: PaidOffer.Agreed] = [:], paidChanged: Set<String> = []
     var making: [String: Task<Void, Never>] = [:]
     var gathering: [String: Task<Void, Never>] = [:]
     var uncollected: Set<String> = []
@@ -279,7 +281,7 @@ public actor StudioEngine {
             try mustBe(s, .idea, .picture); try notMaking(s)
             if let p = tools.wordProblem(script.lines.joined(separator: "\n")) { throw StudioError("Words you never use: \(p)") }
             apply(script, to: &s)
-            s.clips = []
+            s.clips = []; s.redo = nil; s.kept = nil
         }
     }
 
@@ -290,7 +292,7 @@ public actor StudioEngine {
             if let app { s.app = StudioScript.clean(app, 100) }
             if let topic, case let t = StudioScript.clean(topic, 200), !t.isEmpty { s.topic = t }
             if let look { s.look = StudioScript.clean(look, 300) }
-            if s.topic != oldTopic || s.app != oldApp { s.lines = []; s.clips = []; s.title = String(s.topic.prefix(StudioRules.titleMax)); s.warnings = [] }
+            if s.topic != oldTopic || s.app != oldApp { s.lines = []; s.clips = []; s.redo = nil; s.kept = nil; s.title = String(s.topic.prefix(StudioRules.titleMax)); s.warnings = [] }
             if s.state == .picture { s.state = .idea; s.picture = nil }
         }
     }
@@ -303,7 +305,7 @@ public actor StudioEngine {
             guard !s.lines.isEmpty else { throw StudioError("This Short has no words yet.") }
             guard !s.look.isEmpty else { throw StudioError("Say where the presenter is and what they wear.") }
             if let p = tools.wordProblem(s.lines.map(\.text).joined(separator: "\n")) { throw StudioError("Words you never use: \(p)") }
-            s.state = .picture; s.picture = nil; s.openedSite = nil; s.clips = s.lines.map { _ in nil }; s.redo = nil; s.checks = nil; s.refused = []
+            s.state = .picture; s.picture = nil; s.openedSite = nil; s.clips = s.lines.map { _ in nil }; s.redo = nil; s.kept = nil; s.checks = nil; s.refused = []
         }
     }
 
@@ -379,6 +381,7 @@ public actor StudioEngine {
                     }
                     guard let place = clip ?? s.clipsMissing.first else { refused.append("“\(name)” wasn't needed: all clips are there."); continue }
                     if let old = s.clips[place] { leftover += [old.file, old.picture] }
+                    if s.redo == place, let old = s.kept { leftover += [old.file, old.picture]; s.kept = nil }
                     s.clips[place] = .init(file: a.file, picture: picture, seconds: a.seconds ?? 0, hasSound: a.hasSound ?? false)
                     leftover.removeAll { $0 == a.file || $0 == picture }
                 }
@@ -405,7 +408,7 @@ public actor StudioEngine {
 
     public func anotherPicture(_ id: String) throws -> Short {
         let (s, folder) = try load(id)
-        try mustBe(s, .picture, .clips); try notMaking(s)
+        try mustBe(s, .picture, .clips); try notMaking(s); try notReplacing(s)
         let made = try change(id) { $0.state = .picture; $0.picture = nil; $0.openedSite = nil; $0.redo = nil }
         drop([s.picture], folder)
         return made
@@ -413,7 +416,7 @@ public actor StudioEngine {
 
     public func removeClip(_ id: String, _ n: Int) throws -> Short {
         let (s, folder) = try load(id)
-        try mustBe(s, .clips); try notMaking(s)
+        try mustBe(s, .clips); try notMaking(s); try notReplacing(s)
         guard s.clips.indices.contains(n), let old = s.clips[n] else { throw StudioError("There is no clip \(n + 1).") }
         let made = try change(id) { $0.clips[n] = nil }
         drop([old.file, old.picture], folder)
@@ -423,7 +426,7 @@ public actor StudioEngine {
     /// Websites give files any name, so two clips can arrive the wrong way round.
     public func swapClips(_ id: String, _ a: Int, _ b: Int) throws -> Short {
         try change(id) { s in
-            try mustBe(s, .clips); try notMaking(s)
+            try mustBe(s, .clips); try notMaking(s); try notReplacing(s)
             guard s.clips.indices.contains(a), s.clips.indices.contains(b) else { throw StudioError("There is no such clip.") }
             s.clips.swapAt(a, b)
         }
@@ -597,16 +600,30 @@ public actor StudioEngine {
         }
     }
 
-    /// "One clip" under "Change something".
-    public func redoClip(_ id: String, _ n: Int) throws -> Short {
-        let (before, folder) = try load(id)
+    private func notReplacing(_ s: Short) throws {
+        if let n = s.redo, s.kept != nil { throw StudioError("Clip \(n + 1) is being made again. Make it first, or keep the old one.") }
+    }
+
+    /// "Keep the old one": the clip that was to be replaced is used again, and the video is finished anew on this Mac.
+    public func keepOld(_ id: String) throws -> Short {
         let s = try change(id) { s in
+            if s.problem?.way != .payAgain { try mustBe(s, .clips) }
+            try notMaking(s)
+            guard let n = s.redo, let old = s.kept, s.clips.indices.contains(n), s.clips[n] == nil else { throw StudioError("There is no old clip any more.") }
+            s.clips[n] = old; s.kept = nil; s.redo = nil
+            s.state = .finishing; s.problem = nil; s.resume = nil; s.lost = nil; s.refused = []; s.note = nil; s.openedSite = nil
+        }
+        finish(id)
+        return s
+    }
+
+    /// "One clip" under "Change something". The old clip stays until the new one is here.
+    public func redoClip(_ id: String, _ n: Int) throws -> Short {
+        try change(id) { s in
             guard s.state == .ready || s.problem?.way == .redoClip else { return try mustBe(s, .ready) }
             guard s.clips.indices.contains(n) else { throw StudioError("There is no clip \(n + 1).") }
-            s.state = .clips; s.redo = n; s.clips[n] = nil; s.openedSite = nil; s.checks = nil; s.problem = nil; s.resume = nil; s.refused = []
+            s.state = .clips; s.redo = n; s.kept = s.clips[n]; s.clips[n] = nil; s.openedSite = nil; s.checks = nil; s.problem = nil; s.resume = nil; s.refused = []
         }
-        if before.clips.indices.contains(n) { drop([before.clips[n]?.file, before.clips[n]?.picture], folder) }
-        return s
     }
 
     public func backToIdea(_ id: String) throws -> Short { try change(id) { s in try mustBe(s, .picture, .clips, .ready); try notMaking(s); s.state = .idea } }
@@ -1015,7 +1032,7 @@ public actor StudioEngine {
         var count = 0
         for id in ids where oldOnes().contains(where: { $0.id == id }) {
             guard let (s, folder) = try? load(id) else { continue }
-            for name in s.clips.compactMap({ $0?.file }) { try? FileManager.default.trashItem(at: folder.appending(path: name), resultingItemURL: nil) }
+            for name in (s.clips + [s.kept]).compactMap({ $0?.file }) { try? FileManager.default.trashItem(at: folder.appending(path: name), resultingItemURL: nil) }
             let copy = tools.privateFolder.appending(path: id, directoryHint: .isDirectory)
             if FileManager.default.fileExists(atPath: copy.path) { try? FileManager.default.trashItem(at: copy, resultingItemURL: nil) }
             if var row = table[id] { row.cleaned = true; keep(row) }

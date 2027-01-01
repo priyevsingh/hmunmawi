@@ -98,6 +98,8 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     public var clips: [Clip?] = []
     /// Only this clip is being made again.
     public var redo: Int?
+    /// The clip that is being replaced, until the new one is here.
+    public var kept: Clip?
     public var screen: Screen?
     public var icon: String?
     /// Files that were refused, in plain words, until the next ones arrive.
@@ -142,7 +144,7 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
             && app.count <= 200 && topic.count <= 500 && look.count <= 1_000 && title.count <= 500 && about.utf8.count <= 20_000
             && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
             && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200
-            && name(picture) && name(icon) && name(screen?.picture) && clips.allSatisfy { name($0?.file) && name($0?.picture) }
+            && name(picture) && name(icon) && name(screen?.picture) && (clips + [kept]).allSatisfy { name($0?.file) && name($0?.picture) }
             && (runs?.count ?? 0) <= 21 && (runs ?? []).allSatisfy { $0.isSane && $0.short == id } && (lost?.count ?? 0) <= 1_000
             && (redo.map { clips.indices.contains($0) } ?? true) && (screen.map { (0..<20).contains($0.clip) } ?? true)
     }

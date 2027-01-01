@@ -210,10 +210,18 @@ private struct YouTube: StudioTransport {
             #expect(await bridge.handle("studio-generate", ["id": id], agent: "tester", reason: "", approved: true)["ok"] as? Bool == false)
             #expect(calls() == before)
             // The owner's click on the page.
+            studio.pageShown = true; defer { studio.pageShown = false }
             await studio.open_(id)
             let offer = try #require(studio.offers.main)
             #expect(offer.price == 80_000)
-            await studio.pay(offer)
+            // An agent changes the words under the button: a new look first.
+            _ = try result(await hm("studio-look", ["id": id, "lines": "Other words|b|c|d"]))
+            await studio.refresh()
+            #expect(studio.offers.changed && studio.offers.main?.words.first == "1. Other words")
+            await studio.pay(try #require(studio.offers.main)); #expect(calls() == before)
+            await studio.looked(try #require(studio.offers.main))
+            #expect(!studio.offers.changed)
+            await studio.pay(try #require(studio.offers.main))
             for _ in 0..<1_000 where studio.short?.picture == nil { try await Task.sleep(for: .milliseconds(3)); await studio.refresh() }
             #expect(calls() == before + 1 && studio.offers.main?.count == 4)
             await studio.settleCards(id, model)

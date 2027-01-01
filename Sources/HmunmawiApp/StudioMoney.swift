@@ -122,6 +122,9 @@ extension StudioModel {
         await act("Starting…") { e in self.short = try await e.pay(o.id) }
     }
 
+    /// "I looked at it again" beside a paid button.
+    func looked(_ o: PaidOffer) async { await act { e in try await e.looked(o.id) } }
+
     /// Runs one change of the protected record and shows why it didn't work, if so.
     @discardableResult
     func record(_ step: @escaping @Sendable (StudioLedger) async throws -> Void) async -> Bool {

@@ -9,7 +9,7 @@ enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
     static let noKey = "The owner makes videos on a website, so nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "mayStartByItself", "pickByItself"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself"]
 
     /// Runs one command. `agent` may be told to write the words itself, or use the owner's paid AI key only when allowed.
     static func run(_ command: String, _ args: [String: String], agent: String) async -> [String: Any] {
@@ -156,7 +156,7 @@ enum StudioCommands {
             }
             if command == "studio-generate" {
                 if s.isMaking { return (s, bad("The service is making it already. studio-status shows when it is here.")) }
-                let o = await e.paidOffers(s.id)
+                let o = await e.paidOffers(s.id, onScreen: false)
                 guard o.main != nil else { return (s, bad(o.problem ?? "Nothing has to be made at this step. \(next(s).text)")) }
                 return (s, o.problem.map(bad))
             }
@@ -194,7 +194,7 @@ enum StudioCommands {
     private static func words(_ args: [String: String], app: String, topic: String, look: String, agent: String) async throws -> StudioScript? {
         if let raw = args["lines"] {
             guard let script = StudioScript(title: args["title"] ?? "", about: args["about"], look: look.isEmpty ? nil : look, lines: raw.split(separator: "|").map(String.init)) else {
-                throw StudioError("Give lines=<line 1|line 2|line 3|line 4>.")
+                throw StudioError("Give exactly \(Short.clipCount) lines, one per clip: lines=<line 1|line 2|line 3|line 4>.")
             }
             return script
         }

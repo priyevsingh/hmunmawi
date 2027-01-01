@@ -506,12 +506,23 @@ struct Studio {
         try await s.reach(id, .ready)
         r = try await s.engine.redoClip(id, 3)
         #expect(r.state == .clips && r.clipsMissing == [3] && r.clipsArrived == 3)
+        // The old clip stays until the new one is here, or is taken back.
+        let folder = try #require(await s.engine.folder(id)), old = try #require(r.kept)
+        func there() -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: old.file).path) && FileManager.default.fileExists(atPath: folder.appending(path: old.picture).path) }
+        #expect(there())
+        await #expect(throws: StudioError.self) { _ = try await s.engine.removeClip(id, 0) }
+        r = try await s.engine.keepOld(id)
+        #expect(r.clips[3] == old && r.redo == nil && r.kept == nil)
+        try await s.reach(id, .ready)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.keepOld(id) }
+        r = try await s.engine.redoClip(id, 3)
         r = try await s.engine.add([s.file("6.mp4", "clip 6")], to: id)
+        #expect(r.kept == nil && !there())
         _ = try await s.engine.useClips(id, r.clips.compactMap { $0?.picture })
         try await s.reach(id, .ready)
         _ = try await s.engine.setPicture(id, s.file("screen.png", "pic"))
         try await s.reach(id, .ready)
-        #expect(s.helper.runs.now == 3)
+        #expect(s.helper.runs.now == 4)
     }
 
     @Test func aShortFileFromOutsideIsChecked() async throws {
@@ -613,8 +624,8 @@ struct Studio {
         let id = try await s.idea()
         await #expect(throws: StudioError.self) { _ = try await s.engine.edit(id, title: "neverword") }
         await #expect(throws: StudioError.self) { _ = try await s.engine.edit(id, title: "a < b") }
-        await #expect(throws: StudioError.self) { _ = try await s.engine.setScript(id, StudioScript(title: "", lines: ["neverword"])!) }
-        #expect(try await s.engine.setScript(id, StudioScript(title: "T", lines: ["This cures your disease"])!).warnings.count == 1)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.setScript(id, StudioScript(title: "", lines: ["neverword", "b", "c", "d"])!) }
+        #expect(try await s.engine.setScript(id, StudioScript(title: "T", lines: ["This cures your disease", "b", "c", "d"])!).warnings.count == 1)
         _ = try await s.engine.stop(id)
         #expect(await s.engine.oldOnes().isEmpty)
         s.clock.change { $0 += 31 * 86_400 }
@@ -634,8 +645,10 @@ struct Studio {
     }
 
     @Test func scriptsFromAnAnswer() {
-        let s = StudioScript(answer: "Sure!\n```json\n{\"title\": \"<b>Hi\", \"lines\": [\"a\\u0007\", \" \", \"b\"]}\n```")
-        #expect(s?.title == "bHi" && s?.lines == ["a", "b"])
+        let s = StudioScript(answer: "Sure!\n```json\n{\"title\": \"<b>Hi\", \"lines\": [\"a\\u0007\", \" \", \"b\", \"c\", \"d\"]}\n```")
+        #expect(s?.title == "bHi" && s?.lines == ["a", "b", "c", "d"])
+        // One line per clip, never more or fewer: the price of a Short counts on it.
+        for n in [0, 1, 3, 5, 12] { #expect(StudioScript(title: "T", lines: Array(repeating: "x", count: n)) == nil, "\(n)") }
         #expect(StudioScript(answer: "no json") == nil && StudioScript(answer: "{\"lines\": []}") == nil)
         #expect(StudioRules.healthWarning(["It shows your steps."]) == nil && StudioRules.healthWarning(["Ask your Doctor"]) != nil && StudioRules.healthWarning(["A secure app"]) == nil)
         #expect(StudioEngine.middleWord("One two three four five six") == "four" && StudioEngine.middleWord("a b") == nil)

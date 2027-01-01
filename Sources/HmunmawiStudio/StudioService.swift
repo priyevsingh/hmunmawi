@@ -212,10 +212,19 @@ enum StudioUnpack {
 
     private static func isBase64(_ b: UInt8) -> Bool { (48...57).contains(b) || (65...90).contains(b) || (97...122).contains(b) || b == 43 || b == 47 || b == 61 || b == 0x5C }
 
+    /// On a failure nothing of it stays on disk.
     static func split(_ answer: URL, into folder: URL) throws -> (json: Data, files: [URL]) {
+        var files: [URL] = []
+        do { return (try read(answer, folder, &files), files) } catch {
+            for f in files { try? FileManager.default.removeItem(at: f) }
+            throw error
+        }
+    }
+
+    private static func read(_ answer: URL, _ folder: URL, _ files: inout [URL]) throws -> Data {
         let unreadable = StudioError("The service's answer can't be read.")
         let input = try FileHandle(forReadingFrom: answer); defer { try? input.close() }
-        var json = Data(), files: [URL] = [], inText = false, escaped = false, checked = false
+        var json = Data(), inText = false, escaped = false, checked = false
         var text: [UInt8] = [], out: FileHandle?, rest: [UInt8] = [], escape: [UInt8] = []
         defer { try? out?.close() }
 
@@ -283,6 +292,6 @@ enum StudioUnpack {
             try decode(last: false)
         }
         guard !inText else { throw unreadable }
-        return (json, files)
+        return json
     }
 }

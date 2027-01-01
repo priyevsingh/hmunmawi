@@ -93,6 +93,15 @@ private extension Studio {
             let o = try #require(await s.engine.paidOffers(id).main, "\(what)")
             try await edit()
             await #expect(throws: StudioError(StudioEngine.changedText), "\(what)") { _ = try await s.engine.pay(o.id) }
+            // The fresh button under the same words waits for a new look. Another service is the owner's own choice.
+            let now = await s.engine.paidOffers(id), click = try #require(now.main).id
+            #expect(now.changed == (what != "service"), "\(what)")
+            if now.changed {
+                for o in [now.main, now.another].compactMap({ $0 }) { await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.pay(o.id) } }
+                #expect(await s.engine.paidOffers(id).changed)             // looking at the list again isn't a look
+                try await s.engine.looked(click)
+                #expect(await !s.engine.paidOffers(id).changed)
+            }
         }
         try await refused("words") { _ = try await s.engine.setScript(id, StudioScript(title: "", lines: ["x", "b", "c", "d"])!) }
         try await refused("text") { s.prompt.change { $0 = "Shout" } }
@@ -113,6 +122,74 @@ private extension Studio {
         s.service.s.change { $0.holdMake = false }
         try await s.reach(id, .ready)
         #expect(s.service.count == 5)
+    }
+
+    @Test func theOwnersOwnChangesNeedNoSecondLook() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.setUp()
+        let id = try await s.pictured(), other = StudioScript(title: "", lines: ["one", "two", "three", "four"])!
+        #expect(await s.engine.paidOffers(id).main?.words.first == "1. One two three four five six")
+        _ = try await s.engine.byOwner(id) { try $0.setScript(id, other) }
+        let mine = await s.engine.paidOffers(id)
+        #expect(!mine.changed && mine.main?.words == ["1. one", "2. two", "3. three", "4. four"])
+        // Hidden behind an own change, someone else's still needs a look.
+        _ = try await s.engine.setScript(id, Studio.script)
+        _ = try await s.engine.byOwner(id) { try $0.setScript(id, StudioScript(title: "", lines: ["1", "2", "3", "4"])!) }
+        let now = await s.engine.paidOffers(id)
+        #expect(now.changed)
+        // A look counts only for what was on screen.
+        _ = try await s.engine.setScript(id, other)
+        await #expect(throws: StudioError(StudioEngine.changedText)) { try await s.engine.looked(#require(now.main).id) }
+        // A command asking for the price is no look.
+        let hidden = try await s.atPicture()
+        _ = await s.engine.paidOffers(hidden, onScreen: false)
+        _ = try await s.engine.setScript(hidden, other)
+        #expect(await !s.engine.paidOffers(hidden).changed)
+    }
+
+    @Test func anOlderShortWithMoreLinesCantBePaid() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.setUp()
+        let id = try await s.atPicture()
+        _ = try await s.engine.change(id) { $0.lines.append(.init(text: "five")); $0.clips.append(nil) }
+        let o = await s.engine.paidOffers(id)
+        #expect(o.main == nil && o.problem?.contains("exactly 4") == true)
+    }
+
+    @Test func theOldPaidClipStaysUntilTheNewOneIsHere() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.setUp()
+        let id = try await s.pictured()
+        _ = try await s.engine.pay(#require(await s.engine.paidOffers(id).main).id); try await s.reach(id, .ready)
+        let old = try #require(try await s.engine.short(id).clips[2]), folder = try #require(await s.engine.folder(id))
+        func there() -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: old.file).path) }
+        // The paid try fails: the old one can still be kept, for nothing.
+        _ = try await s.engine.byOwner(id) { try $0.redoClip(id, 2) }
+        s.service.s.change { $0.results = [2: [.failed("No.")]] }
+        _ = try await s.engine.pay(#require(await s.engine.paidOffers(id).main).id); try await s.reach(id, .problem)
+        #expect(there())
+        let n = s.service.count
+        _ = try await s.engine.keepOld(id); try await s.reach(id, .ready)
+        #expect(try await s.engine.short(id).clips[2] == old && there() && s.service.count == n)
+        // It works: the old one goes.
+        _ = try await s.engine.byOwner(id) { try $0.redoClip(id, 2) }
+        #expect(there())
+        _ = try await s.engine.pay(#require(await s.engine.paidOffers(id).main).id); try await s.reach(id, .ready)
+        let now = try await s.engine.short(id)
+        #expect(now.clips[2] != old && now.kept == nil && !there())
+    }
+
+    @Test func switchingOffOrALowerLimitStopsQueuedClips() async throws {
+        for how in ["switch", "limit"] {
+            let s = try Studio(); defer { s.clean() }; try await s.setUp(byItself: true)
+            let id = try await auto(s)
+            let box = s.service.s
+            box.change { $0.during = { box.change { if $0.made.count == 2 { $0.holdMake = true } } } }   // the first clip waits
+            #expect(await s.engine.goOn(id))
+            try await s.until("first clip") { box.now.made.count == 2 && box.now.holdMake }
+            if how == "switch" { try await s.ledger.setByItself(false) } else { try await s.ledger.setLimit(100_000) }
+            box.change { $0.during = nil; $0.holdMake = false }
+            try await s.reach(id, .problem)
+            #expect(s.service.count == 2, "\(how)")
+            #expect(await s.spent() == 680_000)
+        }
     }
 
     @Test func aChangeAfterTheClickDoesntReachTheService() async throws {

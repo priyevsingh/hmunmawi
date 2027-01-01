@@ -62,9 +62,16 @@ public struct FalService: StudioService {
         } catch { return StudioWork.lost(error) }
     }
 
+    /// Long enough for a full queue.
+    static let keepSeconds = 86_400
+
     /// Two steps: fal names an address, the picture goes there without the key. The address is a secret: never kept or shown.
     private func upload(_ picture: Data, _ key: String) async throws -> Result<String, StudioError> {
-        let (status, data) = try await ask(request("https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3", key, json: ["file_name": "picture.jpg", "content_type": "image/jpeg"]))
+        var start = request("https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3", key, json: ["file_name": "picture.jpg", "content_type": "image/jpeg"])
+        // Who has the link can open the file, so it doesn't stay: fal.ai/docs "File Access Controls" and "Data Retention".
+        // No access rule: fal doesn't say that a model may read a restricted picture.
+        start.setValue(#"{"expiration_duration_seconds":\#(Self.keepSeconds)}"#, forHTTPHeaderField: "X-Fal-Object-Lifecycle-Preference")
+        let (status, data) = try await ask(start)
         guard status == 200 || status == 201 else { return .failure(StudioError(StudioWork.refusal(status, data) ?? "The picture couldn't be handed to the service. Nothing was paid.")) }
         let o = StudioWork.object(data)
         guard let to = (o["upload_url"] as? String).flatMap({ URL(string: $0) }), let file = o["file_url"] as? String, Self.isFile(to), Self.isFile(URL(string: file)) else {

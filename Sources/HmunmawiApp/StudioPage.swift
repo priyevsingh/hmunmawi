@@ -308,6 +308,7 @@ private struct StudioIdea: View {
     private func fill() {
         if let s = short {
             app = s.app; topic = s.topic; look = s.look; lines = s.lines.map(\.text); typing = !lines.isEmpty
+            while typing, lines.count < Short.clipCount { lines.append("") }
         } else { suggest() }
     }
 
@@ -385,14 +386,14 @@ private struct StudioMake: View {
             }
         }
         if short.clipsArrived > 0 { clips }
-        HStack { if isPicture { Button("Show the words") { words = true } }; StudioStop(studio: studio, id: short.id) }
+        HStack { if isPicture { Button("Show the words") { words = true } }; StudioKeepOld(studio: studio, short: short); StudioStop(studio: studio, id: short.id) }
     }
 
     @ViewBuilder private func look(_ p: String) -> some View {
         StudioTitle(text: "Does your presenter look right?", sub: "Check the face, hands, outfit and place.")
         HStack {
             Button("Yes, make the video") { Task { await studio.act { _ = try await $0.usePicture(short.id, p) } } }.buttonStyle(.pillProminent).accessibilityIdentifier("studio.usePicture")
-            Button("Try another") { Task { await studio.act { _ = try await $0.anotherPicture(short.id) } } }
+            Button("Try another") { Task { await studio.act { _ = try await $0.byOwner(short.id) { try $0.anotherPicture(short.id) } } } }
             Button("Show the words") { words = true }
             StudioStop(studio: studio, id: short.id)
         }.disabled(studio.busy != nil)
@@ -416,7 +417,7 @@ private struct StudioMake: View {
                         StudioPicture(url: studio.folder?.appending(path: c.picture), label: "Clip \(i + 1)", width: 104)
                         Text("\(i + 1). \(short.lines.indices.contains(i) ? short.lines[i].text : "")").font(.caption).lineLimit(3).frame(width: 104, alignment: .leading)
                         HStack(spacing: 4) {
-                            Button("Remove") { Task { await studio.act { _ = try await $0.removeClip(short.id, i) } } }
+                            Button("Remove") { Task { await studio.act { _ = try await $0.byOwner(short.id) { try $0.removeClip(short.id, i) } } } }
                             if i > 0, short.clips[i - 1] != nil {
                                 Button { Task { await studio.act { _ = try await $0.swapClips(short.id, i - 1, i) } } } label: { Image(systemName: "arrow.left") }
                                     .help("Swap with clip \(i)").accessibilityLabel("Swap clip \(i + 1) with clip \(i)")
@@ -452,12 +453,12 @@ private struct StudioWords: View {
             HStack {
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { Task { if await studio.act(nil, { e in guard let s = StudioScript(title: "", lines: lines) else { throw StudioError("Every clip needs words.") }; _ = try await e.setScript(short.id, s) }) { dismiss() } } }
+                Button("Save") { Task { if await studio.act(nil, { e in guard let s = StudioScript(title: "", lines: lines) else { throw StudioError("Every one of the \(Short.clipCount) clips needs words.") }; _ = try await e.byOwner(short.id) { try $0.setScript(short.id, s) } }) { dismiss() } } }
                     .buttonStyle(.pillProminent).disabled(lines == short.lines.map(\.text) || lines.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty })
             }
         }
         .padding(22).frame(width: 560).buttonStyle(.pill)
-        .onAppear { lines = short.lines.map(\.text) }
+        .onAppear { lines = short.lines.map(\.text); while lines.count < Short.clipCount { lines.append("") } }
     }
 }
 
@@ -535,7 +536,7 @@ private struct StudioWatch: View {
                 StudioTitle(text: "Which clip should be made again?")
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(short.clips.indices, id: \.self) { i in
-                        Button { Task { await studio.act { _ = try await $0.redoClip(short.id, i) } } } label: {
+                        Button { Task { await studio.act { _ = try await $0.byOwner(short.id) { try $0.redoClip(short.id, i) } } } } label: {
                             VStack { StudioPicture(url: short.clips[i].flatMap { studio.folder?.appending(path: $0.picture) }, label: "Clip \(i + 1)", width: 104); Text("Clip \(i + 1)").font(.callout) }
                         }.buttonStyle(.plain).accessibilityLabel("Make clip \(i + 1) again")
                     }
@@ -722,7 +723,7 @@ private struct StudioProblem: View {
             StudioTitle(text: "This Short needs you", sub: short.problem?.text)
             HStack {
                 switch short.problem?.way {
-                case .redoClip: Button("Make clip \((short.problem?.clip ?? 0) + 1) again") { go { _ = try await $0.redoClip(short.id, short.problem?.clip ?? 0) } }.buttonStyle(.pillProminent)
+                case .redoClip: Button("Make clip \((short.problem?.clip ?? 0) + 1) again") { go { _ = try await $0.byOwner(short.id) { try $0.redoClip(short.id, short.problem?.clip ?? 0) } } }.buttonStyle(.pillProminent)
                 case .openSettings: StudioSettingsButton(title: "Open settings").buttonStyle(.pillProminent)
                     Button("Try again") { go { _ = try await $0.carryOn(short.id) } }
                 case .lookOnYouTube:
@@ -736,8 +737,10 @@ private struct StudioProblem: View {
                     else { Button("Carry on") { go { _ = try await $0.carryOn(short.id) } }.buttonStyle(.pillProminent) }
                 case .finishAgain, nil: Button("Try again") { go { _ = try await $0.carryOn(short.id) } }.buttonStyle(.pillProminent)
                 }
+                StudioKeepOld(studio: studio, short: short)
                 StudioStop(studio: studio, id: short.id)
             }
+            if short.problem?.way == .payAgain, StudioPrefs.withKey { StudioPaidWords(studio: studio) }
             if short.problem?.way == .payAgain, let p = studio.offers.problem { Text(p).font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true); StudioSettingsButton(title: "Open Studio settings") }
         } right: { StudioPicture(url: short.picture.flatMap { studio.folder?.appending(path: $0) }, label: "The picture you chose") }
     }
