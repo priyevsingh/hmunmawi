@@ -361,6 +361,13 @@ final class StudioModel {
     }
 
     /// A Short whose folder was moved, or that is missing after a restore.
+    func removeFromList(_ id: String) async {
+        if await act(nil, { try await $0.removeFromList(id) }) {
+            if short?.id == id { await open_(nil) }
+            await refresh()
+        }
+    }
+
     func findFolder() async {
         guard let folder = Self.pickFile([], "Choose the folder of the Short", folder: true) else { return }
         await act { self.short = try await $0.found(folder) }

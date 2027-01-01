@@ -604,6 +604,28 @@ struct Studio {
         #expect(try await s.engine.carryOn(id).state == .clips)
     }
 
+    @Test func removingFromTheListKeepsTheFilesAndNeverTrapsAShort() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.atClips(), folder = try #require(await s.engine.folder(id))
+        // Unfinished: Stop first.
+        await #expect(throws: StudioError("Stop it first.")) { try await s.engine.removeFromList(id) }
+        _ = try await s.engine.stop(id)
+        s.clock.change { $0 += 60 }
+        try await s.engine.removeFromList(id)
+        #expect(await s.engine.rows().isEmpty && FileManager.default.fileExists(atPath: folder.path))
+        #expect(try await s.engine.found(folder).state == .stopped)
+        #expect(await s.engine.rows().map(\.id) == [id])
+        // Carried on after being removed: it is listed again.
+        try await s.engine.removeFromList(id)
+        _ = try await s.engine.carryOn(id)
+        #expect(await s.engine.rows().map(\.id) == [id])
+        // Folder gone, never stopped: one click is enough.
+        try FileManager.default.moveItem(at: folder, to: s.root.appending(path: "gone"))
+        await #expect(throws: StudioError(StudioEngine.missingText)) { _ = try await s.engine.short(id) }
+        try await s.engine.removeFromList(id)
+        #expect(await s.engine.rows().isEmpty)
+    }
+
     @Test func theSameShortInTwoPlacesAndANewFolderSetting() async throws {
         let s = try Studio(); defer { s.clean() }; try await s.engine.open()
         let id = try await s.idea(), folder = try #require(await s.engine.folder(id)), copy = s.root.appending(path: "copy")

@@ -178,7 +178,7 @@ public actor StudioEngine {
             var r = row; r.state = .public; r.updated = tools.now(); keep(r)
             _ = try? change(row.id) { if $0.state == .scheduled { $0.state = .public } }
         }
-        return table.values.sorted { ($0.updated, $0.id) > ($1.updated, $1.id) }
+        return table.values.filter { $0.removed != true }.sorted { ($0.updated, $0.id) > ($1.updated, $1.id) }
     }
 
     public func short(_ id: String) throws -> Short { try load(id).short }
@@ -235,6 +235,7 @@ public actor StudioEngine {
         row.folder = folder.path; row.state = s.state; row.title = s.title.isEmpty ? s.topic : s.title; row.app = s.app
         row.publicAt = s.upload?.approval.publicAt ?? s.publicAt; row.updated = s.updated; row.videoID = s.upload?.videoID; row.missing = false
         row.runs = s.runs?.count
+        if s.state != .stopped, s.state != .saved { row.removed = nil }   // it moved on, so it is listed again
         keep(row)
         tell.yield(.changed(s.id))
     }
@@ -952,6 +953,23 @@ public actor StudioEngine {
         }
     }
 
+    // MARK: Off the list
+
+    /// Only the owner's click. Takes a Short off the page's lists; its folder and files are left alone.
+    public func removeFromList(_ id: String) async throws {
+        guard var row = table[id] else { throw StudioError("There is no Short with this id.") }
+        guard row.state != .scheduled else { throw StudioError("It is scheduled on YouTube, so it stays listed until it is public.") }
+        if !row.state.isOver {
+            // Without its folder there is nothing to open, so it is stopped on the way.
+            guard row.missing else { throw StudioError("Stop it first.") }
+            _ = try await stop(id, byOwner: true)
+            row = table[id] ?? row
+        }
+        if let ledger = tools.paying?.ledger { await ledger.endFree(id); await ledger.closeAuto(id) }
+        row.removed = true; row.updated = max(tools.now(), row.updated); keep(row)
+        tell.yield(.changed(id))
+    }
+
     // MARK: Stop and continue
 
     public func stop(_ id: String, byOwner: Bool = false) async throws -> Short? {
@@ -1044,7 +1062,7 @@ public actor StudioEngine {
             throw StudioError("This Short is already listed from another folder.")
         }
         var row = table[s.id] ?? ShortRow(id: s.id, folder: url.path, state: s.state, title: s.title, app: s.app, publicAt: s.upload?.approval.publicAt ?? s.publicAt, updated: s.updated, videoID: s.upload?.videoID)
-        row.folder = url.path; row.missing = false
+        row.folder = url.path; row.missing = false; row.removed = nil
         keep(row)
         let now = try change(s.id) { s in   // also applies a Stop that was made while the folder was away
             if [.approved, .uploading].contains(s.state) { s.state = .problem; s.resume = .ready; s.problem = .init(text: "The upload was cut off. Look at the Short once more to continue it.", way: .continueUpload) }
@@ -1058,7 +1076,7 @@ public actor StudioEngine {
     public static let keepDays = 30.0
     /// Over for 30 days: their raw clips and approved copies are offered for the Trash, never removed unasked.
     public func oldOnes() -> [ShortRow] {
-        table.values.filter { !$0.cleaned && $0.state.isOver && $0.state != .scheduled && tools.now().timeIntervalSince(max($0.updated, $0.publicAt ?? .distantPast)) > Self.keepDays * 86_400 }
+        table.values.filter { $0.removed != true && !$0.cleaned && $0.state.isOver && $0.state != .scheduled && tools.now().timeIntervalSince(max($0.updated, $0.publicAt ?? .distantPast)) > Self.keepDays * 86_400 }
     }
 
     public func clean(_ ids: [String]) -> Int {

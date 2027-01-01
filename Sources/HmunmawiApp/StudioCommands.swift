@@ -9,7 +9,7 @@ enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
     static let noKey = "The owner makes videos on a website, so nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow", "stillFits", "useFromFlow"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "removeFromList", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow", "stillFits", "useFromFlow"]
 
     /// Why an agent may not let Studio open Flow. The first check is the owner's, on the page, where the notice is.
     static var flowRefusal: String? {

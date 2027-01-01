@@ -16,6 +16,8 @@ public struct ShortRow: Codable, Sendable, Equatable, Identifiable {
     public var watched: Double?
     public var watchedAt: Date?
     public var cleaned = false
+    /// Taken off the page's lists by the owner. Its folder stays; "Find folder" brings it back.
+    public var removed: Bool?
     /// How many paid runs are open, so a start knows which folders to read. Missing in rows of earlier versions.
     public var runs: Int?
     /// The folder can't be reached right now. Found out when used, never saved.

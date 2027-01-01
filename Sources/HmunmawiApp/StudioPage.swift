@@ -136,6 +136,15 @@ struct StudioStop: View {
     }
 }
 
+struct StudioRemove: View {
+    let studio: StudioModel, id: String
+    var body: some View {
+        Button("Remove from list") { Task { await studio.removeFromList(id) } }
+            .help("Takes it off this list. The video files stay in its folder.")
+            .accessibilityIdentifier("studio.remove")
+    }
+}
+
 // MARK: First time
 
 private struct StudioSetup: View {
@@ -696,6 +705,7 @@ private struct StudioDone: View {
                     Button("Show in Finder") { if let f = studio.folder { NSWorkspace.shared.activateFileViewerSelecting([f.appending(path: StudioFolder.videoName)]) } }
                     Button("Back") { Task { await studio.act { _ = try await $0.carryOn(short.id) } } }
                 }
+                if short.state == .stopped || short.state == .saved { StudioRemove(studio: studio, id: short.id) }
                 if short.state.isOnYouTube || short.upload?.unknown == true { StudioTube(short: short) }
                 if short.state.isOnYouTube, short.upload?.coverDone == nil, !studio.settingCover { Button("Set the cover") { Task { await studio.act { _ = try await $0.setCover(short.id) } } } }
             }
@@ -758,11 +768,12 @@ private struct StudioComing: View {
             StudioLostAuto(studio: studio)
             if rows.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
             ForEach(rows.prefix(8)) { r in
-                Button { Task { await studio.open_(r.id) } } label: {
+                HStack { Button { Task { await studio.open_(r.id) } } label: {
                     HStack { Text(r.title.isEmpty ? "New Short" : r.title).lineLimit(1); if studio.money.auto?.id == r.id { Text("by itself").font(.callout).foregroundStyle(.secondary) }; Spacer(); Text(Self.state(r)).foregroundStyle(r.missing || r.state == .problem ? Brand.caution : Brand.secondaryText) }.contentShape(.rect)
                 }.buttonStyle(.plain).disabled(r.missing)
+                if !r.missing, r.state == .stopped || r.state == .saved { StudioRemove(studio: studio, id: r.id).controlSize(.small) } }
                 if r.missing {
-                    HStack { Button("Find folder") { Task { await studio.findFolder() } }; if !r.state.isOver { StudioStop(studio: studio, id: r.id) } }.controlSize(.small)
+                    HStack { Button("Find folder") { Task { await studio.findFolder() } }; if !r.state.isOver { StudioStop(studio: studio, id: r.id) }; if r.state != .scheduled { StudioRemove(studio: studio, id: r.id) } }.controlSize(.small)
                 }
             }
             if !studio.old.isEmpty {
