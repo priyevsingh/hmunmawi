@@ -87,7 +87,7 @@ public enum FlowName {
     public static func download(_ items: [FlowView.Item], hd: Bool) -> String? {
         func has(_ n: String) -> Bool { items.count { $0.role == "menuitem" && $0.on && isExactly($0.label, n, aria: $0.aria) } == 1 }
         for n in hd ? [clipHD, clipPlain] : [clipPlain] where has(n) { return n }
-        return ["1K Original size", "2K Original size", "Original size"].first(where: has)
+        return ["1K Original size", "2K Original size", "Original size", "1K Original size (1K)", "2K Original size (2K)"].first(where: has)
     }
     public static let clipHD = "1080p Upscaled", clipPlain = "720p Original size"
 }

@@ -193,6 +193,8 @@ private func attempt(_ count: Int = 2, before: [String] = [one], started: Date =
     @Test func menuSizesAndAddresses() {
         let both = view([("menuitem", "hd 1080p Upscaled"), ("menuitem", "720p Original size"), ("menuitem", "4K Upscaled 50 credits")]).items
         #expect(FlowName.download(both, hd: true) == "1080p Upscaled" && FlowName.download(both, hd: false) == "720p Original size")
+        let picture = view([("menuitem", "2K Original size (2K)"), ("menuitem", "4K Upscaled Upgrade")]).items
+        #expect(FlowName.download(picture, hd: true) == "2K Original size (2K)")
         #expect(FlowName.download(view([("menuitem", "4K Upscaled")]).items, hd: true) == nil)
         #expect(FlowAddress.project(project + "/?x=1") == project && FlowAddress.project("https://flow.google.com.example.com/project/abcdefg") == nil)
         for bad in ["http://flow.google.com/project/abcdefg", "https://flow.google.com/", "https://flow.google.com/project/../x"] { #expect(FlowAddress.project(bad) == nil) }
