@@ -469,9 +469,17 @@ final class StudioModel {
         return (topics + fresh).filter { (app == nil || $0.app == app || $0.app.isEmpty) && !used.contains($0.text.lowercased()) }
     }
 
+    /// The live description and "What's new" that App Store Connect reported for this app; empty without them.
+    static func storeFacts(app: String, releases: [StoredEvent]) -> String {
+        let mine = releases.filter { $0.app.map(ComingSoon.shortName) == ComingSoon.shortName(app) && $0.payload[path: "live_description"]?.string != nil }
+        guard let p = mine.max(by: { $0.occurredAt < $1.occurredAt })?.payload else { return "" }
+        return StudioScript.storeFacts(about: p[path: "live_description"]?.string, whatsNew: p[path: "live_whats_new"]?.string)
+    }
+
     /// The saved AI key (inside its budget), else Apple's AI on this Mac, else nothing: then the user or an agent writes it.
     static func write(app: String, topic: String, look: String, mayPay: Bool) async throws -> StudioScript {
-        let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language)
+        let facts = storeFacts(app: app, releases: AppDelegate.model?.snapshots("release.snapshot") ?? [])
+        let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language, facts: facts)
         var answer: String?
         let ai = AISettings.shared
         if mayPay, ai.hasKey, ai.budgetLeft, !ai.model.isEmpty { answer = try await AIWriter.draft(prompt) }
