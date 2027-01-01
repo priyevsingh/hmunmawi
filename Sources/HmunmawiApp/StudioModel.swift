@@ -84,6 +84,10 @@ final class StudioModel {
     private(set) var progress: [String: Double] = [:]
     private(set) var waiting: String?
     private(set) var shown: ShownShort?
+    /// The hashes of the video and cover on screen: the player is made anew when they change.
+    private(set) var files: ShownFiles?
+    /// The button works only for a version that was looked at.
+    var mayApprove: Bool { shown.map { !$0.changed && $0.files == files } == true && busy == nil }
     /// Why it can only be saved, or what is missing for the Yes.
     private(set) var publishProblem: String?
     private(set) var looking = false
@@ -121,7 +125,7 @@ final class StudioModel {
         let t = Task { () throws -> StudioEngine in
             let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/hmunmawi-studio-helper")
             let e = StudioEngine(.init(index: StudioStoreIndex(store: store), vault: StudioKeychain(),
-                                       youTube: YouTubeClient(signIn: { StudioPrefs.youTube ? ((try? KeychainSecretStore().peekSecret(plugin: "youtube", name: "signIn")) ?? nil) : nil }, transport: StudioNetwork()),
+                                       youTube: YouTubeClient(signIn: { StudioPrefs.youTube ? Self.savedSignIn() : nil }, transport: StudioNetwork()),
                                        helper: StudioHelper(program: helper), privateFolder: StudioPrefs.folder.appending(path: "Approved", directoryHint: .isDirectory),
                                        settings: { StudioPrefs.settings() }, wordProblem: { Wording.rules.problem($0) }, waitReason: { Self.waitReason() }))
             try await e.open()
@@ -152,7 +156,7 @@ final class StudioModel {
             if let e = engine { Task { await e.close() } }
             sleepAllowed(); uploading = false
             let after = afterUpload; afterUpload = []; for f in after { f() }
-            engine = nil; short = nil; shown = nil; rows = []; progress = [:]; publishProblem = nil; sites = nil; topics = []
+            engine = nil; short = nil; shown = nil; files = nil; rows = []; progress = [:]; publishProblem = nil; sites = nil; topics = []
         }
     }
 
@@ -194,11 +198,14 @@ final class StudioModel {
         settingsChanged()
     }
 
+    nonisolated static func savedSignIn() -> String? { (try? KeychainSecretStore().peekSecret(plugin: "youtube", name: "signIn")) ?? nil }
+
     /// Uses the Google sign-in that is saved already. Nil when it works, else why videos can only be saved for now.
-    func connectYouTube() async -> String? {
+    func connectYouTube(read: @escaping @Sendable () -> String? = { StudioModel.savedSignIn() }) async -> String? {
         guard busy == nil else { return nil }
         busy = "Asking YouTube…"; defer { busy = nil }
-        guard let saved = (try? KeychainSecretStore().peekSecret(plugin: "youtube", name: "signIn")) ?? nil, !saved.isEmpty else {
+        // The Keychain can take its time, so it is never asked on the main thread.
+        guard let saved = await Task.detached(operation: read).value, !saved.isEmpty else {
             return "No Google sign-in is saved yet, so videos are only saved for now."
         }
         let client = YouTubeClient(signIn: { saved }, transport: StudioNetwork())
@@ -278,20 +285,24 @@ final class StudioModel {
         waiting = await engine.waiting(id)
         settingCover = await engine.isSettingCover(id)
         if s != short { short = s }
+        if s?.state != .ready { files = nil }
         if let s, let p = shown, p.approval.shortID != s.id || s.state != .ready { shown = nil }
-        watchDownloads()
+        await watchDownloads()
         if s?.state == .ready { await fix() } else { publishProblem = nil }
     }
 
     /// Fixes what is on screen at Watch: the values, the file and its hash, and the live channel.
     private func fix() async {
         guard let engine, let s = short, s.state == .ready, pageShown else { return }
+        func read() async { let f = try? await engine.shownFiles(s.id); if short?.id == s.id, f != files { files = f } }
+        await read()
         guard StudioPrefs.youTube else { shown = nil; publishProblem = nil; return }
         looking = true; defer { looking = false }
         do {
             let p = try await engine.show(s.id)
             guard short?.id == s.id else { return }
             if p != shown { shown = p }
+            if files != p.files { files = p.files }   // the player shows what the button stands for
             publishProblem = nil
             if let now = try? await engine.short(s.id), now != short { short = now }
         } catch { shown = nil; publishProblem = Self.plain(error) }
@@ -306,7 +317,7 @@ final class StudioModel {
     }
 
     func open_(_ id: String?) async {
-        message = nil; shown = nil; publishProblem = nil
+        message = nil; shown = nil; files = nil; publishProblem = nil
         guard let id else { short = nil; folder = nil; pickup = nil; return }
         await act { self.short = try await $0.short(id) }
     }
@@ -427,10 +438,12 @@ final class StudioModel {
     }
 
     /// Looks at Downloads only while a Short waits for files and the website was opened for it.
-    private func watchDownloads() {
+    private func watchDownloads() async {
         guard let s = short, s.state == .picture || s.state == .clips, let since = s.openedSite, s.state == .picture ? s.picture == nil : !s.clipsMissing.isEmpty else { pickup = nil; return }
         if pickup?.id == s.id, pickup?.since == since { return }
-        pickup = StudioDownloads(id: s.id, since: since) { [weak self] files in Task { await self?.arrived(files, for: s.id) } }
+        let taken = await engine?.takenFiles(since: since) ?? []
+        guard short?.id == s.id, short?.openedSite == since, pickup?.id != s.id || pickup?.since != since else { return }
+        pickup = StudioDownloads(id: s.id, since: since, taken: taken) { [weak self] files in Task { await self?.arrived(files, for: s.id) } }
     }
 
     private func arrived(_ files: [URL], for id: String) async {
@@ -449,6 +462,12 @@ final class StudioModel {
     func yes(_ p: ShownShort) async {
         shown = nil
         await act("Starting the upload…") { e in self.short = try await e.yes(p.id) }
+    }
+
+    /// The owner's click on "I looked at it again".
+    func lookedAgain(_ p: ShownShort) async {
+        guard let engine else { return }
+        if let now = try? await engine.lookedAgain(p.id) { if shown?.id == p.id { shown = now } } else { await refresh() }
     }
 
     private func stayAwake() {
@@ -479,11 +498,12 @@ private final class StudioDownloads: @unchecked Sendable {
     let id: String, since: Date
     private let source: any DispatchSourceFileSystemObject
     private let queue = DispatchQueue(label: "studio.downloads", qos: .utility)
+    private let taken: Set<Short.Taken>
     private var known: Set<String> = [], sizes: [String: Int] = [:], looking = false
     private let found: @Sendable ([URL]) -> Void
 
-    init?(id: String, since: Date, found: @escaping @Sendable ([URL]) -> Void) {
-        self.id = id; self.since = since; self.found = found
+    init?(id: String, since: Date, taken: Set<Short.Taken>, found: @escaping @Sendable ([URL]) -> Void) {
+        self.id = id; self.since = since; self.taken = taken; self.found = found
         let fd = open(URL.downloadsDirectory.path, O_EVTONLY)
         guard fd >= 0 else { return nil }
         source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename], queue: queue)
@@ -503,7 +523,7 @@ private final class StudioDownloads: @unchecked Sendable {
     /// A file counts once its size stayed the same between two looks.
     private func look() {
         looking = false
-        let files = StudioPickup.newFiles(in: .downloadsDirectory, since: since, known: known)
+        let files = StudioPickup.newFiles(in: .downloadsDirectory, since: since, known: known, taken: taken)
         var done: [URL] = [], growing = false
         for f in files {
             let size = (try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0

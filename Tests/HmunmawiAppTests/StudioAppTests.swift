@@ -1,4 +1,6 @@
 import Foundation
+import SwiftUI
+import Synchronization
 import Testing
 @testable import HmunmawiApp
 @testable import HmunmawiCore
@@ -123,6 +125,49 @@ private struct YouTube: StudioTransport {
         }
     }
 
+    @Test func aSwappedVideoIsShownAndNeedsANewLook() async throws {
+        try await with { _, dir in
+            let id = try await ready(dir), studio = StudioModel.shared
+            studio.pageShown = true; defer { studio.pageShown = false }
+            await studio.open_(id)
+            for _ in 0..<1_000 where !studio.mayApprove { try await Task.sleep(for: .milliseconds(3)) }
+            #expect(studio.mayApprove)
+            let before = try #require(studio.files), folder = try #require(studio.folder)
+            for (name, text) in [(StudioFolder.videoName, "another video"), (StudioFolder.coverName, "another cover")] {
+                try Data(text.utf8).write(to: folder.appending(path: name))
+                await studio.refresh()
+                #expect(studio.shown?.changed == true && !studio.mayApprove)
+                await studio.lookedAgain(try #require(studio.shown))
+                #expect(studio.mayApprove)
+            }
+            #expect(studio.files?.video != before.video && studio.files?.cover != before.cover)
+            _ = await studio.act { _ = try await $0.edit(id, title: "Another title") }
+            #expect(studio.shown?.changed == true && !studio.mayApprove)
+        }
+    }
+
+    /// The Yes covers the whole description, so all of it is laid out above the button.
+    @Test func aLongDescriptionIsShownToItsEnd() {
+        func height(_ lines: Int) -> CGFloat {
+            let v = NSHostingView(rootView: StudioFullText(title: "Description", text: (1...lines).map { "Line \($0)" }.joined(separator: "\n")).frame(width: 500))
+            return v.fittingSize.height
+        }
+        let line = (height(40) - height(20)) / 20
+        #expect(line > 10 && abs((height(400) - height(40)) / 360 - line) < 1)
+    }
+
+    @Test func theSignInIsNeverReadOnTheMainThread() async {
+        let onMain = Mutex<Bool?>(nil)
+        let why = await StudioModel.shared.connectYouTube { onMain.withLock { $0 = Thread.isMainThread }; return nil }
+        #expect(onMain.withLock { $0 } == false && why?.contains("No Google sign-in") == true)
+    }
+
+    @Test func aServicesHintShowsOnlyOnceItIsChosen() throws {
+        let sites = try StudioSites(data: Data(contentsOf: #require(BundledFile.url("studio-sites.json"))))
+        #expect(!StudioForm.help("", sites).contains("Google") && !StudioForm.help("other", sites).contains("Google"))
+        #expect(StudioForm.help("flow", sites).contains("Google recommends"))
+    }
+
     @Test func paidVideosAreNotStartedAndNothingWaits() async throws {
         try await with { model, _ in
             #expect(await hm("studio-generate")["error"] as? String == StudioCommands.noKeyYet)
@@ -151,7 +196,7 @@ private struct YouTube: StudioTransport {
         let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
         let commands = try read("HmunmawiApp/StudioCommands.swift")
         func used(_ text: String) -> Set<String> { Set(text.matches(of: /\b(?:e|engine|\$0)\??\.(\w+)\(/).map { String($0.output.1) }).intersection(engine) }
-        let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover"]
+        let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover", "shownFiles", "takenFiles"]
         #expect(used(page).count > 15)
         #expect(used(page).subtracting(used(commands)).subtracting(housekeeping).isSubset(of: StudioCommands.ownerOnly), "\(used(page).subtracting(used(commands)))")
         #expect(used(commands).isDisjoint(with: StudioCommands.ownerOnly))

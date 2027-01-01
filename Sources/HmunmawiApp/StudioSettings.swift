@@ -40,6 +40,11 @@ struct StudioForm: View {
         .sheet(isPresented: $connecting) { StudioYouTubeSheet(studio: studio) }
     }
 
+    /// A service's own hint shows only once that service is chosen.
+    static func help(_ site: String, _ sites: StudioSites?) -> String {
+        sites?.site(site)?.setupHelp ?? "Any website works: make the clips there and drop them in."
+    }
+
     @ViewBuilder private var choices: some View {
         Section("How videos are made") {
             LabeledContent("Make videos") { Text("On a website").foregroundStyle(.secondary) }
@@ -47,7 +52,7 @@ struct StudioForm: View {
                 StudioSitePicker(studio: studio)
             } label: {
                 Text("Video service")
-                Text(studio.sites?.site(site)?.setupHelp ?? "Any website works: make the clips there and drop them in.")
+                Text(Self.help(site, studio.sites))
             }
             if site == "other" {
                 LabeledContent("Its address") { TextField("", text: $address, prompt: Text("https://")).multilineTextAlignment(.trailing).frame(width: 320).accessibilityLabel("Address of the video website") }

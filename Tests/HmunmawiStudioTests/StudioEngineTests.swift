@@ -58,6 +58,8 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         /// What happens to the next pieces: "lost" (arrives, answer lost), "drop" (never arrives), "500".
         var next: [String] = [], covers = 0, requests: [URLRequest] = [], body: [String: String] = [:], processing = "succeeded", found = false
         var title = "", publishAt = "", openFails = false
+        /// Runs while a piece is on its way, for example to let time pass.
+        var during: (@Sendable () -> Void)?
     }
     let s = Box(State())
     private func answer(_ r: URLRequest, _ code: Int, _ json: String = "{}", _ headers: [String: String] = [:]) -> (Data, HTTPURLResponse) {
@@ -91,10 +93,12 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
             let sent = Int64(r.httpBody?.count ?? 0)
             if !range.hasPrefix("bytes */") {
                 let how = s.change { $0.next.isEmpty ? "" : $0.next.removeFirst() }
+                now.during?()
                 if how == "drop" { throw URLError(.networkConnectionLost) }
                 if how == "500" { return answer(r, 503) }
                 if how == "off" { s.change { $0.offline = true }; throw URLError(.networkConnectionLost) }
                 s.change { $0.got += sent; if $0.got == $0.total { $0.videos += 1 } }
+                if how == "lostoff" { s.change { $0.offline = true }; throw URLError(.networkConnectionLost) }
                 if how == "lost" { throw URLError(.networkConnectionLost) }
             }
             let after = s.now
@@ -153,6 +157,11 @@ struct Studio {
         for _ in 0..<1_500 { if try await (e ?? engine).short(id).state == state { return }; try await Task.sleep(for: .milliseconds(2)) }
         Issue.record("\(try await (e ?? engine).short(id).state) instead of \(state), \(String(describing: try await (e ?? engine).short(id).problem)), line \(line)")
     }
+    /// What the owner does at Watch: looks, and looks again when something changed.
+    func look(_ id: String, _ e: StudioEngine? = nil) async throws -> ShownShort {
+        let e = e ?? engine, s = try await e.show(id)
+        return s.changed ? try await e.lookedAgain(s.id) : s
+    }
     func clean() { try? FileManager.default.removeItem(at: root) }
 }
 
@@ -191,7 +200,7 @@ struct Studio {
         let s = try Studio(); defer { s.clean() }; try await s.engine.open()
         let id = try await s.ready(), folder = try #require(await s.engine.folder(id))
         func refused(_ edit: () async throws -> Void) async throws {
-            let shown = try await s.engine.show(id)
+            let shown = try await s.look(id)
             try await edit()
             await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.yes(shown.id) }
             await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.yes(shown.id) }   // used up
@@ -206,12 +215,53 @@ struct Studio {
         await #expect(throws: StudioError.self) { _ = try await s.engine.yes(UUID()) }
         #expect(s.youTube.s.now.sessions == 0)
         // Two clicks on the same button: one upload.
-        let shown = try await s.engine.show(id)
+        let shown = try await s.look(id)
         async let a = try? s.engine.yes(shown.id); async let b = try? s.engine.yes(shown.id)
         let both = await [a, b].compactMap { $0 }
         #expect(both.count == 1)
         try await s.reach(id, .scheduled)
         #expect(s.youTube.s.now.sessions == 1 && s.youTube.s.now.videos == 1)
+    }
+
+    @Test func aReplacedVersionNeedsANewLook() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), folder = try #require(await s.engine.folder(id))
+        #expect(try await s.engine.show(id).changed == false)
+        func replaced(_ edit: () async throws -> Void) async throws {
+            let before = try await s.engine.shownFiles(id), old = try await s.engine.show(id)
+            try await edit()
+            let now = try await s.engine.show(id), files = try await s.engine.shownFiles(id)
+            #expect(now.changed && now.id != old.id)
+            #expect(files.video == now.approval.file && files.cover == now.approval.cover)   // the player and cover follow the bytes
+            #expect((files != before) == (now.approval.file != old.approval.file || now.approval.cover != old.approval.cover))
+            #expect(try await s.engine.show(id).changed)   // showing it again isn't a look
+            await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.yes(now.id) }
+            #expect(try await s.engine.short(id).state == .ready)
+            #expect(try await s.look(id).changed == false)
+        }
+        try await replaced { try Data("video two".utf8).write(to: folder.appending(path: "short.mp4")) }
+        try await replaced { try Data("cover two".utf8).write(to: folder.appending(path: "cover.jpg")) }
+        try await replaced { _ = try await s.engine.edit(id, title: "Another title") }
+        try await replaced { _ = try await s.engine.edit(id, about: "Another text") }
+        try await replaced { _ = try await s.engine.edit(id, publicAt: s.clock.now.addingTimeInterval(9_000)) }
+        #expect(s.youTube.s.now.sessions == 0)
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .scheduled)
+    }
+
+    @Test func theVideoIsReadInFullOnlyWhenItChangedAndAtTheYes() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), file = try #require(await s.engine.folder(id)).appending(path: "short.mp4")
+        let first = try await s.engine.show(id), reads = await s.engine.readsForDisplay
+        for _ in 0..<5 { _ = try await s.engine.show(id); _ = try await s.engine.shownFiles(id) }
+        #expect(await s.engine.readsForDisplay == reads)
+        // Same size, same date, written in place: still noticed.
+        let date = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as! Date
+        let h = try FileHandle(forWritingTo: file); try h.write(contentsOf: Data("VIDEO".utf8)); try h.close()
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.yes(first.id) }
+        #expect(try await s.engine.show(id).changed)
+        #expect(await s.engine.readsForDisplay == reads + 1)
     }
 
     @Test func theApprovedCopyIsWhatGoesOut() async throws {
@@ -325,11 +375,40 @@ struct Studio {
         s.clock.change { $0 += 3_000 }
         _ = try await s.engine.carryOn(id)
         // The old time can't be approved any more; the page gets the next free one, and the old address is dropped.
-        let shown = try await s.engine.show(id)
+        let shown = try await s.look(id)
         #expect(shown.approval.publicAt > s.clock.now.addingTimeInterval(StudioRules.leadTime))
         _ = try await s.engine.yes(shown.id)
         try await s.reach(id, .scheduled)
         #expect(s.youTube.s.now.sessions == 2 && s.youTube.s.now.videos == 1)
+    }
+
+    /// The whole video arrived, its answer was lost, and the public time came close: it is never sent a second time.
+    @Test func aLostAnswerNearThePublicTimeNeverUploadsTwice() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), clock = s.clock
+        _ = try await s.engine.edit(id, publicAt: clock.now.addingTimeInterval(3_600))
+        s.youTube.s.change { $0.next = ["lostoff"]; $0.during = { clock.change { $0 += 3_000 } } }
+        _ = try await s.engine.yes(s.look(id).id)
+        try await s.reach(id, .problem)
+        let x = try await s.engine.short(id)
+        #expect(x.problem?.way == .continueUpload && x.problem?.text.contains(StudioEngine.maybeText) == true)
+        #expect(x.upload?.unknown == true && s.vault.values.now[id] != nil)
+        s.youTube.s.change { $0.offline = false; $0.during = nil }
+        // Asked again by itself or by the owner's next Yes: both find it.
+        if (try? await s.engine.carryOn(id)) != nil, let again = try? await s.look(id) { _ = try? await s.engine.yes(again.id) }
+        try await s.reach(id, .scheduled)
+        #expect(s.youTube.s.now.sessions == 1 && s.youTube.s.now.videos == 1)
+    }
+
+    @Test func onlyAClearAnswerDropsTheAddressNearThePublicTime() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), clock = s.clock
+        _ = try await s.engine.edit(id, publicAt: clock.now.addingTimeInterval(3_600))
+        s.youTube.s.change { $0.next = ["drop"]; $0.during = { clock.change { $0 += 3_000 } } }
+        _ = try await s.engine.yes(s.look(id).id)
+        try await s.reach(id, .problem)
+        let x = try await s.engine.short(id)
+        #expect(x.problem?.way == .newTime && x.upload == nil && s.vault.values.now.isEmpty)
     }
 
     @Test func foreignUploadAddressesAreRefused() async throws {
@@ -377,6 +456,30 @@ struct Studio {
         let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("raw-") || $0.hasPrefix("clip-") }
         #expect(left.count == 2)
         await #expect(throws: StudioError.self) { _ = try await s.engine.useClips(id, r.clips.compactMap { $0?.picture }) }
+    }
+
+    @Test func aDownloadIsPickedUpOnce() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        s.clock.change { $0 = .now - 60 }
+        let id = try await s.atClips(), other = try await s.atClips()
+        _ = try await s.engine.siteOpened(id)
+        let since = try #require(try await s.engine.short(id).openedSite), downloads = s.root.appending(path: "in")
+        let one = try s.file("one.mp4", "clip one"), bad = try s.file("two.mp4", "bad")
+        func new(_ e: StudioEngine) async -> [String] {
+            StudioPickup.newFiles(in: downloads, since: since, known: [], taken: await e.takenFiles(since: since)).map(\.lastPathComponent).filter { $0.hasSuffix("mp4") }.sorted()
+        }
+        #expect(await new(s.engine) == ["one.mp4", "two.mp4"])
+        _ = try await s.engine.add(StudioPickup.newFiles(in: downloads, since: since, known: []).filter { [one, bad].map(\.lastPathComponent).contains($0.lastPathComponent) }, to: id)
+        #expect(await new(s.engine).isEmpty)
+        _ = try await s.engine.removeClip(id, 0)
+        #expect(await new(s.engine).isEmpty)   // after Remove
+        let e = try await s.reopened()
+        #expect(await new(e).isEmpty)          // after a restart, also for another Short
+        #expect(try await e.short(other).clipsArrived == 0)
+        // The same name with other content is a new file, and the owner can still hand the old one in by hand.
+        try FileManager.default.removeItem(at: one); _ = try s.file("one.mp4", "clip one, made again")
+        #expect(await new(e) == ["one.mp4"])
+        #expect(try await e.add([s.file("one.mp4", "clip")], to: id).clipsArrived == 1)
     }
 
     @Test func clipsCanBeRemovedSwappedAndMadeAgain() async throws {

@@ -9,7 +9,7 @@ enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
     static let noKeyYet = "Making videos with the owner's own key isn't part of this version, and nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "yes", "setCover", "settle", "found", "clean", "importPicture"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture"]
 
     /// Runs one command. `agent` may be told to write the words itself, or use the owner's paid AI key only when allowed.
     static func run(_ command: String, _ args: [String: String], agent: String) async -> [String: Any] {

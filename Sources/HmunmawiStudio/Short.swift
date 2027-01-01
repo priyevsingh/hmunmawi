@@ -81,6 +81,16 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     public var lines: [Line] = []
     public var warnings: [String] = []
 
+    /// A file from Downloads that was handed in already: never picked up again by itself, also not after Remove or a restart.
+    public struct Taken: Codable, Sendable, Hashable {
+        public var path: String
+        public var bytes: Int
+        /// When it came into the folder, in seconds.
+        public var date: Double
+    }
+    /// Missing in files of earlier versions.
+    public var taken: [Taken]?
+
     /// When the website was opened for the current step; files older than this are never picked up.
     public var openedSite: Date?
     public var picture: String?
@@ -122,7 +132,7 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
         return id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && !id.isEmpty
             && app.count <= 200 && topic.count <= 500 && look.count <= 1_000 && title.count <= 500 && about.utf8.count <= 20_000
             && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
-            && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50
+            && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200
             && name(picture) && name(icon) && name(screen?.picture) && clips.allSatisfy { name($0?.file) && name($0?.picture) }
             && (redo.map { clips.indices.contains($0) } ?? true) && (screen.map { (0..<20).contains($0.clip) } ?? true)
     }
@@ -184,6 +194,17 @@ public enum StudioRules {
         var sum = SHA256()
         while let part = try autoreleasepool(invoking: { try handle.read(upToCount: 1_048_576) }), !part.isEmpty { sum.update(data: part) }
         return sum.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// A file's identity on disk: any write changes it, also one that puts size and date back (the last change can't be set).
+struct FileStamp: Equatable, Sendable {
+    let device: Int64, file: UInt64, bytes: Int64, written: [Int], changed: [Int]
+    init?(_ url: URL) {
+        var s = stat()
+        guard stat(url.path, &s) == 0 else { return nil }
+        device = Int64(s.st_dev); file = s.st_ino; bytes = s.st_size
+        written = [s.st_mtimespec.tv_sec, s.st_mtimespec.tv_nsec]; changed = [s.st_ctimespec.tv_sec, s.st_ctimespec.tv_nsec]
     }
 }
 

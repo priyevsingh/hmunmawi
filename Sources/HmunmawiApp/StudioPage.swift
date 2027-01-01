@@ -531,9 +531,9 @@ private struct StudioWatch: View {
                 Button("Back") { change = .pick }
             }
         } right: {
-            if let folder = studio.folder, isActive {
-                StudioPlayer(url: shown?.video ?? folder.appending(path: StudioFolder.videoName))
-                    .id("\(short.revision)").frame(width: 236, height: 236 * 16 / 9).clipShape(.rect(cornerRadius: 18)).accessibilityLabel("The finished Short")
+            if let folder = studio.folder, let files = studio.files, isActive {
+                StudioPlayer(url: folder.appending(path: StudioFolder.videoName))
+                    .id(files.video).frame(width: 236, height: 236 * 16 / 9).clipShape(.rect(cornerRadius: 18)).accessibilityLabel("The finished Short")
             } else { StudioEmpty(text: "") }
         }
         .sheet(isPresented: $texts) { StudioTextEdit(studio: studio, short: short) { change = .none } }
@@ -546,18 +546,22 @@ private struct StudioWatch: View {
         checks
         VStack(spacing: 0) {
             StudioRow(title: "Title") { value(a?.title ?? short.title) }
-            StudioRow(title: "Description") { value(a?.about ?? short.about) }
+            StudioFullText(title: "Description", text: a?.about ?? short.about)
             if let a {
                 StudioRow(title: "Goes public") { value(Self.day(a.publicAt)) }
                 StudioRow(title: "On") { value("\(a.channelTitle), marked as AI-made, \(a.madeForKids ? "made for kids" : "not made for kids")") }
-                StudioRow(title: "Cover") { StudioPicture(url: shown?.cover, label: "The cover", width: 40, turn: short.revision) }
+                StudioRow(title: "Cover") { StudioPicture(url: shown?.cover, label: "The cover", width: 40, version: studio.files?.cover ?? "") }
             } else if !StudioPrefs.youTube { StudioRow(title: "YouTube") { value("Not connected, so it is saved on this Mac") } }
         }
         if studio.looking, a == nil { HStack { ProgressView().controlSize(.small); Text("Asking YouTube…").foregroundStyle(.secondary) } }
         if let p = studio.publishProblem { Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true) }
+        if let shown, shown.changed {
+            Label(StudioEngine.changedText, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.caution)
+            Button("I looked at it again") { Task { await studio.lookedAgain(shown) } }.accessibilityIdentifier("studio.looked")
+        }
         HStack {
             if StudioPrefs.youTube {
-                Button("Yes, schedule it") { if let shown { Task { await studio.yes(shown) } } }.buttonStyle(.pillProminent).disabled(shown == nil || studio.busy != nil).accessibilityIdentifier("studio.yes")
+                Button("Yes, schedule it") { if let shown { Task { await studio.yes(shown) } } }.buttonStyle(.pillProminent).disabled(!studio.mayApprove).accessibilityIdentifier("studio.yes")
                 Button("Change something") { change = .pick }
                 Button("Only save it") { save() }.buttonStyle(.link)
             } else {
@@ -582,12 +586,25 @@ private struct StudioWatch: View {
         if let n = short.note { Text(n).foregroundStyle(.secondary).font(.callout) }
     }
 
-    private func value(_ t: String) -> some View { Text(t).foregroundStyle(.secondary).multilineTextAlignment(.trailing).lineLimit(4).textSelection(.enabled) }
+    private func value(_ t: String) -> some View { Text(t).foregroundStyle(.secondary).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
     private func save() { Task { await studio.act { _ = try await $0.save(short.id) } } }
     static func day(_ d: Date) -> String { d.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) }
 }
 
 private extension Array { subscript(safeAt i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
+
+/// A text the owner's Yes covers: always all of it, however long; the page scrolls and the button comes after its end.
+struct StudioFullText: View {
+    let title: String, text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+            Text(text).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+        Divider()
+    }
+}
 
 private struct StudioTextEdit: View {
     let studio: StudioModel, short: Short
@@ -671,7 +688,7 @@ private struct StudioDone: View {
                 if short.state.isOnYouTube, short.upload?.coverDone == nil, !studio.settingCover { Button("Set the cover") { Task { await studio.act { _ = try await $0.setCover(short.id) } } } }
             }
         } right: {
-            StudioPicture(url: short.checks == nil ? short.picture.flatMap { studio.folder?.appending(path: $0) } ?? StudioPrefs.presenter : studio.folder?.appending(path: StudioFolder.coverName), label: "The Short", turn: short.revision)
+            StudioPicture(url: short.checks == nil ? short.picture.flatMap { studio.folder?.appending(path: $0) } ?? StudioPrefs.presenter : studio.folder?.appending(path: StudioFolder.coverName), label: "The Short", turn: short.revision, version: studio.files?.cover ?? "")
         }
     }
     private func next() { Task { await studio.open_(nil) } }

@@ -81,14 +81,21 @@ enum ShortFile {
 
 /// New pictures and videos in the Downloads folder since the website was opened.
 public enum StudioPickup {
-    public static func newFiles(in folder: URL, since: Date, known: Set<String>) -> [URL] {
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .creationDateKey, .addedToDirectoryDateKey, .fileSizeKey]
+    private static let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .creationDateKey, .addedToDirectoryDateKey, .fileSizeKey]
+
+    static func mark(_ file: URL) -> Short.Taken? {
+        guard let v = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: keys), let when = v.addedToDirectoryDate ?? v.creationDate else { return nil }
+        return .init(path: file.path, bytes: v.fileSize ?? 0, date: when.timeIntervalSince1970)
+    }
+
+    public static func newFiles(in folder: URL, since: Date, known: Set<String>, taken: Set<Short.Taken> = []) -> [URL] {
         let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
         return all.compactMap { url -> (URL, Date)? in
             let end = url.pathExtension.lowercased()
             guard StudioRules.pictureEndings.contains(end) || StudioRules.clipEndings.contains(end), !known.contains(url.path),
                   let v = try? url.resourceValues(forKeys: keys), v.isRegularFile == true, v.isSymbolicLink != true, (v.fileSize ?? 0) > 0,
-                  let when = v.addedToDirectoryDate ?? v.creationDate, when > since else { return nil }
+                  let when = v.addedToDirectoryDate ?? v.creationDate, when > since,
+                  !taken.contains(.init(path: url.path, bytes: v.fileSize ?? 0, date: when.timeIntervalSince1970)) else { return nil }
             return (url, when)
         }.sorted { ($0.1, $0.0.lastPathComponent) < ($1.1, $1.0.lastPathComponent) }.prefix(20).map(\.0)
     }

@@ -9,8 +9,8 @@ final class StudioThumbs: @unchecked Sendable {
     private let cache = NSCache<NSString, CGImage>()
     private init() { cache.totalCostLimit = Self.limit }
 
-    func image(_ url: URL, points: CGFloat, turn: Int) async -> CGImage? {
-        let key = "\(url.path)|\(Int(points))|\(turn)" as NSString
+    func image(_ url: URL, points: CGFloat, turn: Int, version: String = "") async -> CGImage? {
+        let key = "\(url.path)|\(Int(points))|\(turn)|\(version)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let made = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
@@ -29,6 +29,8 @@ struct StudioPicture: View {
     let label: String
     var width: CGFloat = 236
     var turn = 0
+    /// The hash of the file, where the same name can hold another picture later.
+    var version = ""
     @State private var image: CGImage?
 
     var body: some View {
@@ -40,7 +42,7 @@ struct StudioPicture: View {
         .clipShape(.rect(cornerRadius: width > 150 ? 18 : 12))
         .overlay(RoundedRectangle(cornerRadius: width > 150 ? 18 : 12).strokeBorder(Color.primary.opacity(0.1)))
         .accessibilityElement().accessibilityLabel(label).accessibilityAddTraits(.isImage)
-        .task(id: "\(url?.path ?? "")|\(turn)") { image = nil; if let url { image = await StudioThumbs.shared.image(url, points: width * 16 / 9, turn: turn) } }
+        .task(id: "\(url?.path ?? "")|\(turn)|\(version)") { image = nil; if let url { image = await StudioThumbs.shared.image(url, points: width * 16 / 9, turn: turn, version: version) } }
     }
 }
 

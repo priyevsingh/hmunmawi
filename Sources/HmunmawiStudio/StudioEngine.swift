@@ -36,6 +36,14 @@ public struct ShownShort: Sendable, Equatable, Identifiable {
     public let approval: Approval
     public let video: URL
     public let cover: URL
+    /// Something differs from what the owner last saw here: a new look (`lookedAgain`) comes before the Yes.
+    public var changed = false
+    public var files: ShownFiles { ShownFiles(video: approval.file, cover: approval.cover) }
+}
+
+/// What the player and the cover picture are keyed to: other bytes, another key.
+public struct ShownFiles: Sendable, Equatable {
+    public let video: String, cover: String
 }
 
 /// Everything Studio does, used by the page and by the `hm studio-*` commands alike. Files, hashes and the helper are
@@ -82,6 +90,11 @@ public actor StudioEngine {
     private var table: [String: ShortRow] = [:]
     private var opened = false
     private var shown: [UUID: ShownShort] = [:]
+    /// What the owner last saw at Watch, per Short.
+    private var seen: [String: Approval] = [:]
+    private var hashes: [String: (stamp: FileStamp, hash: String)] = [:]
+    /// How many files were read in full for the page (tests).
+    private(set) var readsForDisplay = 0
     private var queue: [String] = [], working: String?, workTask: Task<Void, Never>?
     private var hurry: Set<String> = []
     private var helperTurn: Task<Void, Never>?
@@ -343,8 +356,14 @@ public actor StudioEngine {
                 }
             }
             s.refused = Array(refused.prefix(20))
+            s.taken = Array(((s.taken ?? []) + files.prefix(20).compactMap(StudioPickup.mark)).suffix(200))
         }
         return result
+    }
+
+    /// Downloads handed in already, for any Short that changed since then.
+    public func takenFiles(since: Date) -> Set<Short.Taken> {
+        Set(table.values.filter { $0.updated >= since && !$0.missing }.flatMap { (try? load($0.id).short.taken) ?? [] })
     }
 
     /// "Yes, make the video". `picture` is the one that was on screen.
@@ -572,15 +591,31 @@ public actor StudioEngine {
 
     /// What stands in the way of the Yes, in plain words, or nil.
     public func publishProblem(_ id: String) async -> String? {
-        do { _ = try await values(id); return nil } catch { return Self.plain(error) }
+        do { _ = try await values(id, fresh: false); return nil } catch { return Self.plain(error) }
     }
 
     static func plain(_ error: any Error) -> String {
         (error as? StudioError)?.message ?? (error as? YouTubeProblem)?.text ?? (error is URLError ? "YouTube can't be reached right now." : "Something went wrong. Try again.")
     }
 
-    /// The values as they are this moment, with fresh hashes and the live channel.
-    private func values(_ id: String) async throws -> Approval {
+    /// For the page: the hash of a file, read in full again only when the file on disk is another one or was written to.
+    private func shownHash(_ file: URL) throws -> String {
+        let stamp = FileStamp(file)
+        if let stamp, let known = hashes[file.path], known.stamp == stamp { return known.hash }
+        readsForDisplay += 1
+        let hash = try StudioRules.hash(file)
+        hashes[file.path] = stamp.flatMap { $0 == FileStamp(file) ? ($0, hash) : nil }
+        return hash
+    }
+
+    /// Which files the page shows right now, with or without YouTube.
+    public func shownFiles(_ id: String) throws -> ShownFiles {
+        let f = StudioFolder(try load(id).folder)
+        return ShownFiles(video: try shownHash(f.file(StudioFolder.videoName, maxBytes: 2_000_000_000)), cover: try shownHash(f.file(StudioFolder.coverName, maxBytes: 2_000_000)))
+    }
+
+    /// The values as they are this moment, with the live channel. `fresh`: both files are read in full, as the Yes needs it.
+    private func values(_ id: String, fresh: Bool) async throws -> Approval {
         let (s, folder) = try load(id)
         try mustBe(s, .ready)
         if let p = StudioRules.textProblem(title: s.title, about: s.about) { throw StudioError(p) }
@@ -598,27 +633,36 @@ public actor StudioEngine {
         let f = StudioFolder(folder)
         let video = try f.file(StudioFolder.videoName, maxBytes: 2_000_000_000), cover = try f.file(StudioFolder.coverName, maxBytes: 2_000_000)
         let bytes = (try? video.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-        return Approval(shortID: id, file: try StudioRules.hash(video), fileBytes: Int64(bytes), cover: try StudioRules.hash(cover), title: now.title, about: now.about,
+        return Approval(shortID: id, file: try fresh ? StudioRules.hash(video) : shownHash(video), fileBytes: Int64(bytes), cover: try fresh ? StudioRules.hash(cover) : shownHash(cover), title: now.title, about: now.about,
                         publicAt: now.publicAt ?? .distantPast, channelID: channel.id, channelTitle: channel.title, madeForKids: kids)
     }
 
     /// For the page only: fixes what is on screen. The Yes for it lives in memory, works once and is never written down.
     public func show(_ id: String) async throws -> ShownShort {
-        let approval = try await values(id)
+        let approval = try await values(id, fresh: false)
         if let same = shown.values.first(where: { $0.approval == approval }) { return same }
         shown = shown.filter { $0.value.approval.shortID != id }
         guard let folder = folder(id) else { throw StudioError(Self.missingText) }
-        let s = ShownShort(id: UUID(), approval: approval, video: folder.appending(path: StudioFolder.videoName), cover: folder.appending(path: StudioFolder.coverName))
+        let s = ShownShort(id: UUID(), approval: approval, video: folder.appending(path: StudioFolder.videoName), cover: folder.appending(path: StudioFolder.coverName),
+                           changed: seen[id].map { $0 != approval } ?? false)
+        if !s.changed { seen[id] = approval }
         shown[s.id] = s
+        return s
+    }
+
+    /// The owner looked at the changed version on screen. Only the page calls it.
+    public func lookedAgain(_ click: UUID) throws -> ShownShort {
+        guard var s = shown[click] else { throw StudioError(Self.changedText) }
+        s.changed = false; shown[click] = s; seen[s.approval.shortID] = s.approval
         return s
     }
 
     /// The owner's click on "Yes, schedule it". Only the page calls it; no command, card or file can.
     public func yes(_ click: UUID) async throws -> Short {
-        guard let s = shown.removeValue(forKey: click) else { throw StudioError(Self.changedText) }
+        guard let s = shown.removeValue(forKey: click), !s.changed else { throw StudioError(Self.changedText) }
         let id = s.approval.shortID
         guard upload == nil else { throw StudioError("Another Short is being uploaded. Wait until it is done.") }
-        guard try await values(id) == s.approval else { throw StudioError(Self.changedText) }
+        guard try await values(id, fresh: true) == s.approval else { throw StudioError(Self.changedText) }
         let home = tools.privateFolder.appending(path: id, directoryHint: .isDirectory), fm = FileManager.default
         try fm.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         for (from, name, hash) in [(s.video, StudioFolder.videoName, s.approval.file), (s.cover, StudioFolder.coverName, s.approval.cover)] {
@@ -658,9 +702,10 @@ public actor StudioEngine {
 
     private func send(_ a: Approval) async {
         let id = a.shortID, client = tools.youTube
+        var session: URL?
         do {
             var from: Int64 = 0
-            var session = tools.vault.get(id).flatMap { URL(string: $0) }
+            session = tools.vault.get(id).flatMap { URL(string: $0) }
             let old = try load(id).short.upload
             if let open = session {
                 // Cut off before: YouTube is asked first, nothing is sent blindly a second time.
@@ -690,11 +735,11 @@ public actor StudioEngine {
                 }
                 session = fresh
             }
-            guard let session else { return }
-            try await pieces(a, session, from)
+            guard let open = session else { return }
+            try await pieces(a, open, from)
         } catch is CancellationError {
         } catch Halt.changed { fail(id, "The approved video changed, so nothing was sent.", .continueUpload, back: .ready)
-        } catch Halt.late { await tooLate(a)
+        } catch Halt.late { await tooLate(a, session)
         } catch Halt.channel(let now) { fail(id, "YouTube is now signed in to “\(now)”, not “\(a.channelTitle)”. Nothing was sent.", .openSettings, back: .ready)
         } catch { if !Task.isCancelled { unsure(id, Self.plain(error)) } }
     }
@@ -703,7 +748,7 @@ public actor StudioEngine {
         let id = a.shortID, client = tools.youTube, file = approvedCopy(id, StudioFolder.videoName)
         var from = start, failures = 0
         while !Task.isCancelled {
-            guard a.publicAt >= tools.now().addingTimeInterval(StudioRules.leadTime) else { return await tooLate(a) }
+            guard a.publicAt >= tools.now().addingTimeInterval(StudioRules.leadTime) else { return await tooLate(a, session) }
             var answer = (try? await client.send(session, file: file, from: from, total: a.fileBytes)) ?? .later
             if Task.isCancelled { return }
             while answer == .later {
@@ -728,12 +773,20 @@ public actor StudioEngine {
         }
     }
 
-    /// The public time is too close. Asked once more; still incomplete: the address is dropped and never used again.
-    private func tooLate(_ a: Approval) async {
+    /// The public time is too close. Asked once more: only when YouTube says for sure that parts are missing, the address and
+    /// the record are dropped. Without a clear answer both stay, so a new Yes asks that address first and never sends twice.
+    private func tooLate(_ a: Approval, _ session: URL?) async {
         let id = a.shortID
-        if let session = tools.vault.get(id).flatMap({ URL(string: $0) }) {
-            if case .made(let made)? = try? await tools.youTube.ask(session, total: a.fileBytes) { return await done(id, made) }
-            tools.vault.remove(id)
+        if let session {
+            switch try? await tools.youTube.ask(session, total: a.fileBytes) {
+            case .made(let made)?: return await done(id, made)
+            case .more?: tools.vault.remove(id)
+            case .gone?: return await lost(a, (try? load(id).short.upload) ?? nil)
+            case .refused?, .later?, nil:
+                fail(id, Self.maybeText + " The public time is too close and YouTube gave no clear answer. Continue asks YouTube first and never sends it twice.",
+                     .continueUpload, back: .ready) { $0.upload?.unknown = true }
+                return askAgain()
+            }
         }
         fail(id, "The public time is less than 15 minutes away, so the upload was ended. Pick a new time.", .newTime, back: .ready) { $0.upload = nil; $0.publicAt = nil }
     }
