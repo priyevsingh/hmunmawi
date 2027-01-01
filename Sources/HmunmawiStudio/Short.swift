@@ -1,0 +1,209 @@
+import CryptoKit
+import Foundation
+
+/// Where a Short stands. Every state before `scheduled` can be stopped and continued.
+public enum ShortState: String, Codable, Sendable, CaseIterable {
+    case idea, picture, clips, finishing, ready, approved, uploading, scheduled, `public`, saved, stopped, problem
+
+    /// On YouTube for good: only YouTube Studio can change or stop it.
+    public var isOnYouTube: Bool { self == .scheduled || self == .public }
+    /// Nothing is left to do for it.
+    public var isOver: Bool { isOnYouTube || self == .saved || self == .stopped }
+}
+
+/// One Short, kept as `short.json` in its own folder. The folder is the truth; the database only holds a small row.
+public struct Short: Codable, Sendable, Equatable, Identifiable {
+    public static let fileName = "short.json"
+    public static let clipCount = 4
+
+    public struct Line: Codable, Sendable, Equatable {
+        /// What the presenter says in this clip.
+        public var text: String
+        /// A short note above the captions.
+        public var label: String?
+        public init(text: String, label: String? = nil) { self.text = text; self.label = label }
+    }
+    public struct Clip: Codable, Sendable, Equatable {
+        /// The raw file, opened only by the helper.
+        public var file: String
+        /// The safe picture the helper made of it.
+        public var picture: String
+        public var seconds: Double
+        public var hasSound: Bool
+    }
+    public struct Screen: Codable, Sendable, Equatable {
+        public var picture: String
+        /// In which clip it shows, from 0.
+        public var clip: Int
+        /// From this spoken word on it fills the video. Missing: it stays small.
+        public var word: String?
+    }
+    public struct Problem: Codable, Sendable, Equatable {
+        /// What the one main button does.
+        public enum Way: String, Codable, Sendable { case finishAgain, redoClip, continueUpload, newTime, lookOnYouTube, openSettings }
+        public var text: String
+        public var way: Way
+        public var clip: Int?
+    }
+    public struct Checks: Codable, Sendable, Equatable {
+        public var seconds: Double
+        /// One per clip: "matches", "differs" or "notChecked" (never shown as a pass).
+        public var words: [StudioResult.WordCheck.State]
+        public var heard: [String]
+        public var loudness: Double?
+    }
+    public struct Upload: Codable, Sendable, Equatable {
+        /// Written BEFORE the first byte can go out. Without `videoID` it means "may have happened".
+        public var started: Date
+        public var approval: Approval
+        public var sent: Int64 = 0
+        public var videoID: String?
+        /// YouTube's answer to the upload named the AI mark. It isn't given again later.
+        public var aiMarkConfirmed: Bool?
+        public var coverDone: Bool?
+        /// Sending stopped and YouTube couldn't be asked how far it got.
+        public var unknown: Bool?
+    }
+
+    public var id: String
+    public var revision = 0
+    public var created: Date
+    public var updated: Date
+    public var state: ShortState = .idea
+    /// Where "Continue" goes after a stop or a problem.
+    public var resume: ShortState?
+    public var problem: Problem?
+
+    public var app: String
+    public var topic: String
+    public var look: String
+    public var language: String
+    public var lines: [Line] = []
+    public var warnings: [String] = []
+
+    /// When the website was opened for the current step; files older than this are never picked up.
+    public var openedSite: Date?
+    public var picture: String?
+    /// One place per line; nil = still missing.
+    public var clips: [Clip?] = []
+    /// Only this clip is being made again.
+    public var redo: Int?
+    public var screen: Screen?
+    public var icon: String?
+    /// Files that were refused, in plain words, until the next ones arrive.
+    public var refused: [String] = []
+
+    public var title: String
+    public var about: String
+    public var publicAt: Date?
+    public var checks: Checks?
+    public var upload: Upload?
+    /// Things worth saying that don't stop anything.
+    public var note: String?
+
+    public init(id: String = Short.newID(), app: String, topic: String, look: String, language: String, now: Date = .now) {
+        self.id = id; created = now; updated = now
+        self.app = app; self.topic = topic; self.look = look; self.language = language
+        title = String(topic.prefix(StudioRules.titleMax))
+        about = app.isEmpty ? "Made with AI." : "Made with AI. \(app) is linked on my channel."
+    }
+
+    public static func newID() -> String { UUID().uuidString.lowercased() }
+
+    public var clipsMissing: [Int] {
+        if let redo { return clips.indices.contains(redo) && clips[redo] == nil ? [redo] : [] }
+        return clips.indices.filter { clips[$0] == nil }
+    }
+    public var clipsArrived: Int { clips.count { $0 != nil } }
+
+    /// A file from disk is data from outside: sizes and names are checked before anything uses it.
+    public var isSane: Bool {
+        func name(_ s: String?) -> Bool { s.map { !$0.isEmpty && $0.count <= 120 && !$0.contains("/") && !$0.hasPrefix(".") } ?? true }
+        return id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && !id.isEmpty
+            && app.count <= 200 && topic.count <= 500 && look.count <= 1_000 && title.count <= 500 && about.utf8.count <= 20_000
+            && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
+            && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50
+            && name(picture) && name(icon) && name(screen?.picture) && clips.allSatisfy { name($0?.file) && name($0?.picture) }
+            && (redo.map { clips.indices.contains($0) } ?? true) && (screen.map { (0..<20).contains($0.clip) } ?? true)
+    }
+}
+
+/// Exactly what the owner's Yes covers. Anything different needs a new look and a new Yes.
+public struct Approval: Codable, Sendable, Equatable {
+    public var shortID: String
+    public var file: String
+    public var fileBytes: Int64
+    public var cover: String
+    public var title: String
+    public var about: String
+    public var publicAt: Date
+    public var channelID: String
+    public var channelTitle: String
+    public var madeForKids: Bool
+    /// Always on: these videos are made with AI.
+    public var aiMark = true
+}
+
+public enum StudioRules {
+    /// YouTube's own limits: title 100 characters, description 5,000, neither with < or >.
+    public static let titleMax = 100, aboutMax = 5_000
+    /// Less time than this before the public time: a new time is needed, because YouTube publishes at once when it has passed.
+    public static let leadTime: TimeInterval = 15 * 60
+    public static let freeBytesNeeded: Int64 = 2_000_000_000
+    public static let maxFileBytes = 500_000_000
+    public static let pictureEndings: Set<String> = ["png", "jpg", "jpeg", "heic"], clipEndings: Set<String> = ["mp4", "mov", "m4v"]
+
+    public static func textProblem(title: String, about: String) -> String? {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "The title is empty." }
+        if title.count > titleMax { return "The title is longer than \(titleMax) characters." }
+        if about.utf8.count > aboutMax { return "The description is longer than \(aboutMax) characters." }
+        if (title + about).contains(where: { "<>".contains($0) }) { return "YouTube doesn't allow < or > in the title and description." }
+        return nil
+    }
+
+    /// YouTube doesn't pay for AI presenters who act as health experts, so a script that sounds like one is pointed out.
+    public static func healthWarning(_ lines: [String]) -> String? {
+        let words = ["diagnos", "cure", "cures", "cured", "treatment", "treats", "disease", "illness", "symptom", "medication", "medicine", "medical",
+                     "doctor", "physician", "therapist", "as a nurse", "prescri", "dosage", "blood pressure", "diabet", "cancer", "depression",
+                     "heart attack", "lose weight fast", "detox", "clinically proven", "you should take", "supplement"]
+        for line in lines {
+            let plain = " " + line.lowercased() + " "
+            if let hit = words.first(where: { w in
+                plain.range(of: "\\b" + NSRegularExpression.escapedPattern(for: w), options: .regularExpression) != nil
+            }) {
+                return "This sounds like health advice (“\(hit)”). YouTube doesn't pay for AI presenters who act as health experts. Better to say what the app shows."
+            }
+        }
+        return nil
+    }
+
+    /// SHA-256 of a file, read in pieces. Never call it on the main thread.
+    public static func hash(_ url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var sum = SHA256()
+        while let part = try autoreleasepool(invoking: { try handle.read(upToCount: 1_048_576) }), !part.isEmpty { sum.update(data: part) }
+        return sum.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// The days and the time at which Shorts go public.
+public struct PostingPlan: Codable, Sendable, Equatable {
+    /// 1 = Sunday … 7 = Saturday, as in Calendar.
+    public var days: Set<Int>
+    /// Minutes after midnight.
+    public var minute: Int
+    public init(days: Set<Int>, minute: Int) { self.days = days.filter { (1...7).contains($0) }; self.minute = min(max(minute, 0), 1_439) }
+
+    /// The next free time at least an hour away. A time counts as taken when another video goes public within half an hour of it.
+    public func next(after now: Date, taken: [Date], calendar: Calendar = .current) -> Date? {
+        guard !days.isEmpty else { return nil }
+        let earliest = now.addingTimeInterval(3_600), start = calendar.startOfDay(for: now)
+        for offset in 0..<400 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: start), days.contains(calendar.component(.weekday, from: day)),
+                  let time = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day) else { continue }
+            if time >= earliest, !taken.contains(where: { abs($0.timeIntervalSince(time)) < 1_800 }) { return time }
+        }
+        return nil
+    }
+}

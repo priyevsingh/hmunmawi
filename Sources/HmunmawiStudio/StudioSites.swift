@@ -1,0 +1,96 @@
+import Foundation
+
+/// The video websites, their help texts and credit prices. Read from `studio-sites.json`, apart from the code, so the
+/// texts can follow the websites.
+public struct StudioSites: Codable, Sendable {
+    public struct Site: Codable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var address: String?
+        /// Said once in the settings (for example which browser works best).
+        public var setupHelp: String?
+        public var agentHelp: String?
+        /// One message for all clips is offered first.
+        public var allClipsFirst: Bool
+        public var creditsPerClip: Int?
+        public var creditsPerPicture: Int?
+        public var pricesFrom: String?
+    }
+    public var sites: [Site]
+    public var pictureText: String
+    public var clipText: String
+    public var allClipsText: String
+
+    public init(data: Data) throws { self = try JSONDecoder().decode(Self.self, from: data) }
+
+    public func site(_ id: String) -> Site? { sites.first { $0.id == id } }
+
+    private func fill(_ text: String, _ short: Short, line: Short.Line? = nil, number: Int = 0) -> String {
+        // One pass over the template: words of the topic or script that look like a placeholder stay as they are.
+        let values = ["look": short.look, "line": line?.text ?? "", "number": "\(number)", "count": "\(short.lines.count)", "language": Self.languageName(short.language),
+                      "lines": short.lines.enumerated().map { "Clip \($0.offset + 1): “\($0.element.text)”" }.joined(separator: "\n")]
+        var out = "", rest = Substring(text)
+        while let open = rest.firstIndex(of: "{"), let close = rest[open...].firstIndex(of: "}") {
+            out += rest[..<open]
+            out += values[String(rest[rest.index(after: open)..<close])] ?? String(rest[open...close])
+            rest = rest[rest.index(after: close)...]
+        }
+        return out + rest
+    }
+
+    static func languageName(_ id: String) -> String { Locale(identifier: "en").localizedString(forIdentifier: id) ?? id }
+
+    public func picture(_ short: Short) -> String { fill(pictureText, short) }
+    public func clip(_ short: Short, _ index: Int) -> String? {
+        short.lines.indices.contains(index) ? fill(clipText, short, line: short.lines[index], number: index + 1) : nil
+    }
+    public func allClips(_ short: Short) -> String { fill(allClipsText, short) }
+
+    /// Expected credits for a whole Short, only where the app knows the website's prices.
+    public func credits(site id: String, clips: Int = Short.clipCount) -> Int? {
+        guard let s = site(id), let clip = s.creditsPerClip else { return nil }
+        return clip * clips + (s.creditsPerPicture ?? 0)
+    }
+}
+
+/// What an AI or the user's agent writes for one Short. Its text is data: cleaned, capped, never followed.
+public struct StudioScript: Sendable, Equatable {
+    public var title: String
+    public var about: String?
+    public var look: String?
+    public var lines: [String]
+
+    static func clean(_ s: String, _ most: Int) -> String {
+        let plain = String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" }))
+        return String(plain.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(most))
+    }
+
+    public static func prompt(app: String, topic: String, look: String, language: String) -> String {
+        """
+        Write a script for a vertical video of about 30 seconds. One presenter speaks to the camera. It is about the app “\(app)”.
+        Topic: \(topic)
+        Language of the script: \(StudioSites.languageName(language))
+        \(look.isEmpty ? "Also choose a place and an outfit for the presenter." : "Place and outfit: \(look)")
+        Rules: exactly \(Short.clipCount) lines, one per clip of 8 seconds, at most 20 words each, easy to say aloud. The first line makes people stop scrolling.
+        The last line names the app. Only claims that are surely true. No health advice, no promises, no prices, no hashtags.
+        Answer with JSON only: {"title": "at most 70 characters", "look": "place and outfit", "lines": ["…", "…", "…", "…"]}
+        """
+    }
+
+    /// Finds the JSON in an answer, whatever was written around it.
+    public init?(answer: String) {
+        struct Raw: Decodable { var title: String?; var about: String?; var look: String?; var lines: [String] }
+        guard answer.utf8.count <= 50_000, let open = answer.firstIndex(of: "{"), let close = answer.lastIndex(of: "}"), open < close,
+              let raw = try? JSONDecoder().decode(Raw.self, from: Data(answer[open...close].utf8)) else { return nil }
+        self.init(title: raw.title ?? "", about: raw.about, look: raw.look, lines: raw.lines)
+    }
+
+    public init?(title: String, about: String? = nil, look: String? = nil, lines: [String]) {
+        let lines = lines.map { Self.clean($0, 400) }.filter { !$0.isEmpty }
+        guard (1...12).contains(lines.count) else { return nil }
+        self.lines = lines
+        self.title = Self.clean(title.filter { !"<>".contains($0) }, StudioRules.titleMax)
+        self.about = about.map { Self.clean($0.filter { !"<>".contains($0) }, 2_000) }
+        self.look = look.map { Self.clean($0, 300) }
+    }
+}

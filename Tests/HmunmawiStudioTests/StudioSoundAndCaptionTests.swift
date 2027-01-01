@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import HmunmawiStudio
+@testable import HmunmawiStudioMedia
 
 @Suite struct StudioSoundTests {
     @Test func loudnessFollowsTheStandard() throws {

@@ -81,7 +81,11 @@ public struct PluginManifest: Codable, Sendable, Equatable {
 
     /// Names of the app's own Keychain areas. Never usable as an add-on id.
     public static let reservedIDs = ["hmunmawi", "agent-pending", "agent", "live", "usage", "mail", "hook", "hooks", "trust", "keychain-probe",
-                                     "ai", "applehistory"]
+                                     "ai", "applehistory", "studio"]
+    /// Every Keychain area of Studio starts with "studio", so no add-on or command may take such a name at all.
+    public static func isReserved(_ id: String) -> Bool {
+        reservedIDs.contains { id == $0 || ($0 != "ai" && (id.hasPrefix($0 + ".") || id.hasPrefix($0 + "-"))) } || id.hasPrefix("studio")
+    }
 
     public func validate() throws {
         func fail(_ message: String) -> WireError { WireError("invalid_manifest", "\(id): \(message)") }
@@ -90,7 +94,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         // An add-on's secrets live in the Keychain under "<id>/<name>"; these ids belong to the app's own items (trust key,
         // live-sales and mail keys ...), so no add-on may take them, however its manifest is worded.
         // "ai" is taken only as a whole word: "ai-something" is a likely name for an add-on and can't reach "ai/<name>".
-        if Self.reservedIDs.contains(where: { id == $0 || ($0 != "ai" && (id.hasPrefix($0 + ".") || id.hasPrefix($0 + "-"))) }) {
+        if Self.isReserved(id) {
             throw fail("this id is reserved for the app itself")
         }
         guard protocolVersion == hmunmawiProtocolVersion else { throw fail("needs protocol \(protocolVersion), this app speaks \(hmunmawiProtocolVersion)") }

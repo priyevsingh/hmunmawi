@@ -1,5 +1,6 @@
 import Accelerate
 import Foundation
+import HmunmawiStudio
 
 /// Stereo sound at 48 kHz, the only form the finishing works with.
 struct Sound: Sendable {

@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 @testable import HmunmawiStudio
+@testable import HmunmawiStudioMedia
 
 /// Made-up clips and pictures: flat colours and tones, nothing real.
 enum SyntheticMedia {

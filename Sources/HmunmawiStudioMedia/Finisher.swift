@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import Foundation
+import HmunmawiStudio
 import VideoToolbox
 
 /// Builds the finished Short from a folder: joins the clips, lays the app screen, captions and end card over them,
@@ -140,6 +141,9 @@ public struct Finisher: Sendable {
                                   workSeconds: (ContinuousClock.now - began) / .seconds(1), peakMemoryMB: Self.peakMemoryMB())
         guard abs(made.seconds - Double(total) / Double(Self.rate)) < 0.1 else { throw StudioError("The finished video has the wrong length.") }
         if let peak = result.truePeak, peak > Self.peakLimit { throw StudioError("The sound of the finished video is too loud in one place.") }
+        // The cover: the first picture, a moment in so it isn't a closed eye or a fade.
+        let cover = try await Checker.still(made.asset, at: min(0.4, made.seconds / 2), side: Overlay.height)
+        try Checker.save(cover, as: StudioFolder.coverName, side: Overlay.height, in: folder)
         try folder.save(result)
         progress("done", 1)
         return result

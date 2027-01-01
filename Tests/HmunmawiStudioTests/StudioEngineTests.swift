@@ -1,0 +1,549 @@
+import Foundation
+import Testing
+@testable import HmunmawiStudio
+
+// MARK: Stand-ins (no network, no helper program, no Keychain)
+
+final class Box<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock(); private var value: T
+    init(_ v: T) { value = v }
+    var now: T { lock.withLock { value } }
+    func change<R>(_ f: (inout T) -> R) -> R { lock.withLock { f(&value) } }
+}
+
+actor FakeIndex: ShortIndex {
+    private(set) var saved: [String: ShortRow] = [:]
+    init(_ rows: [ShortRow] = []) { for r in rows { saved[r.id] = r } }
+    func rows() -> [ShortRow] { Array(saved.values) }
+    func put(_ row: ShortRow) { if row.updated >= saved[row.id]?.updated ?? .distantPast { saved[row.id] = row } }
+}
+
+struct FakeVault: StudioVault {
+    let values = Box<[String: String]>([:]); let refuses = Box(false)
+    func get(_ name: String) -> String? { values.now[name] }
+    func set(_ name: String, _ value: String) throws { if refuses.now { throw StudioError("no Keychain") }; values.change { $0[name] = value } }
+    func remove(_ name: String) { values.change { $0[name] = nil } }
+}
+
+struct FakeHelper: StudioHelping {
+    let problem = Box<String?>(nil), holds = Box(false), runs = Box(0), video = Box("video one")
+    func finish(_ folder: URL, onStep: @escaping @Sendable (FinishingHelper.Step) -> Void) async throws -> StudioResult {
+        runs.change { $0 += 1 }
+        while holds.now { try await Task.sleep(for: .milliseconds(2)) }
+        try Task.checkCancellation()
+        if let p = problem.now { throw StudioError(p) }
+        _ = try StudioFolder(folder).project()
+        try Data(video.now.utf8).write(to: folder.appending(path: StudioFolder.videoName)); try Data("cover".utf8).write(to: folder.appending(path: StudioFolder.coverName))
+        return StudioResult(video: StudioFolder.videoName, seconds: 30, cuts: [0], captions: [], wordChecks: [.init(state: .matches, heard: "hi", likeness: 1)],
+                            loudness: -14.5, truePeak: -2, hardwareEncoder: true, workSeconds: 1, peakMemoryMB: 1)
+    }
+    /// Files whose bytes start with "bad" are refused, "pic" are pictures, "long" one joined video.
+    func check(_ intake: StudioIntake, _ folder: URL) async throws -> [StudioIntake.Answer] {
+        try intake.items.map { i in
+            let text = String(decoding: try Data(contentsOf: folder.appending(path: i.file)), as: UTF8.self)
+            if text.hasPrefix("bad") || (i.kind == .picture && !text.hasPrefix("pic")) { return .init(file: i.file, problem: "“\(i.file)” isn't a normal video (MP4 or MOV).") }
+            try Data("safe \(text)".utf8).write(to: folder.appending(path: i.name + ".jpg"))
+            return .init(file: i.file, kind: text.hasPrefix("pic") ? .picture : .clip, picture: i.name + ".jpg", seconds: text.hasPrefix("long") ? 32 : 8, hasSound: true, upright: true)
+        }
+    }
+    func stop() async {}
+}
+
+/// YouTube as its documents describe it, in memory.
+final class FakeYouTube: StudioTransport, @unchecked Sendable {
+    struct State: Sendable {
+        var scope = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+        var channel = "UCone", offline = false, got: Int64 = 0, sessions = 0, videos = 0, total: Int64 = 0
+        var location = "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=x1", gone = false, aiMark = true
+        /// What happens to the next pieces: "lost" (arrives, answer lost), "drop" (never arrives), "500".
+        var next: [String] = [], covers = 0, requests: [URLRequest] = [], body: [String: String] = [:], processing = "succeeded", found = false
+        var title = "", publishAt = "", openFails = false
+    }
+    let s = Box(State())
+    private func answer(_ r: URLRequest, _ code: Int, _ json: String = "{}", _ headers: [String: String] = [:]) -> (Data, HTTPURLResponse) {
+        (Data(json.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: headers)!)
+    }
+    func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try Task.checkCancellation()
+        s.change { $0.requests.append(r) }
+        let now = s.now, url = r.url!, path = url.path()
+        if now.offline { throw URLError(.notConnectedToInternet) }
+        if url.host() == "oauth2.googleapis.com" { return answer(r, 200, "{\"access_token\":\"pass\",\"expires_in\":3600,\"scope\":\"\(now.scope)\"}") }
+        let made = "{\"id\":\"video12345\",\"status\":{\"containsSyntheticMedia\":\(now.aiMark)}}"
+        switch (r.httpMethod, path) {
+        case ("GET", "/youtube/v3/channels"):
+            return answer(r, 200, "{\"items\":[{\"id\":\"\(now.channel)\",\"snippet\":{\"title\":\"My channel\"},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUone\"}}}]}")
+        case ("GET", "/youtube/v3/playlistItems"):
+            return answer(r, 200, now.found ? "{\"items\":[{\"snippet\":{\"title\":\"\(now.title)\",\"publishedAt\":\"2099-01-01T00:00:00Z\"},\"contentDetails\":{\"videoId\":\"video12345\"}}]}" : "{\"items\":[]}")
+        case ("GET", "/youtube/v3/videos"):
+            return answer(r, 200, "{\"items\":[{\"id\":\"video12345\",\"statistics\":{\"viewCount\":\"41\"},\"status\":{\"privacyStatus\":\"private\",\"publishAt\":\"\(now.publishAt)\",\"selfDeclaredMadeForKids\":false},\"processingDetails\":{\"processingStatus\":\"\(now.processing)\"}}]}")
+        case ("POST", "/upload/youtube/v3/thumbnails/set"): s.change { $0.covers += 1 }; return answer(r, 200)
+        case ("POST", "/upload/youtube/v3/videos"):
+            if now.openFails { throw URLError(.timedOut) }
+            let j = try JSONSerialization.jsonObject(with: r.httpBody!) as! [String: [String: Any]]
+            s.change { $0.sessions += 1; $0.got = 0; $0.total = Int64(r.value(forHTTPHeaderField: "X-Upload-Content-Length")!)!
+                $0.title = j["snippet"]!["title"] as! String; $0.publishAt = j["status"]!["publishAt"] as! String
+                $0.body = ["privacy": "\(j["status"]!["privacyStatus"]!)", "ai": "\(j["status"]!["containsSyntheticMedia"]!)", "kids": "\(j["status"]!["selfDeclaredMadeForKids"]!)"] }
+            return answer(r, 200, "{}", ["Location": now.location])
+        case ("PUT", "/upload/youtube/v3/videos"):
+            if now.gone { return answer(r, 404) }
+            let range = r.value(forHTTPHeaderField: "Content-Range")!
+            let sent = Int64(r.httpBody?.count ?? 0)
+            if !range.hasPrefix("bytes */") {
+                let how = s.change { $0.next.isEmpty ? "" : $0.next.removeFirst() }
+                if how == "drop" { throw URLError(.networkConnectionLost) }
+                if how == "500" { return answer(r, 503) }
+                if how == "off" { s.change { $0.offline = true }; throw URLError(.networkConnectionLost) }
+                s.change { $0.got += sent; if $0.got == $0.total { $0.videos += 1 } }
+                if how == "lost" { throw URLError(.networkConnectionLost) }
+            }
+            let after = s.now
+            if after.got == after.total { return answer(r, 201, made) }
+            return answer(r, 308, "", after.got > 0 ? ["Range": "bytes=0-\(after.got - 1)"] : [:])
+        default: return answer(r, 400)
+        }
+    }
+}
+
+struct Studio {
+    let root: URL, index: FakeIndex, vault = FakeVault(), helper = FakeHelper(), youTube = FakeYouTube()
+    let clock = Box(Date(timeIntervalSince1970: 1_800_000_000)), settings: Box<StudioSettings>, wait = Box<String?>(nil), signIn = Box(#"{"client_id":"a","client_secret":"b","refresh_token":"c"}"#)
+    let engine: StudioEngine
+
+    init(root: URL? = nil, index: FakeIndex = FakeIndex()) throws {
+        let root = try root ?? SyntheticMedia.folder()
+        self.root = root; self.index = index
+        settings = Box(StudioSettings(root: root.appending(path: "Shorts"), plan: .init(days: [1, 2, 3, 4, 5, 6, 7], minute: 19 * 60), madeForKids: false))
+        engine = Self.make(root, index, vault, helper, youTube, clock, settings, wait, signIn)
+    }
+    static func make(_ root: URL, _ index: FakeIndex, _ vault: FakeVault, _ helper: FakeHelper, _ youTube: FakeYouTube, _ clock: Box<Date>, _ settings: Box<StudioSettings>,
+                     _ wait: Box<String?>, _ signIn: Box<String>) -> StudioEngine {
+        StudioEngine(.init(index: index, vault: vault, youTube: YouTubeClient(signIn: { signIn.now }, transport: youTube, now: { clock.now }), helper: helper,
+                           privateFolder: root.appending(path: "private"), settings: { settings.now }, wordProblem: { $0.contains("neverword") ? "neverword" : nil },
+                           waitReason: { wait.now }, now: { clock.now }, pause: { _ in try Task.checkCancellation(); await Task.yield() }))
+    }
+    /// The app quits and opens again: a new engine over the same disk, database and Keychain.
+    func reopened() async throws -> StudioEngine {
+        try await settle()
+        let e = Self.make(root, index, vault, helper, youTube, clock, settings, wait, signIn)
+        try await e.open(); return e
+    }
+    /// Lets the row writes reach the index.
+    func settle() async throws { try await Task.sleep(for: .milliseconds(20)) }
+    func file(_ name: String, _ text: String) throws -> URL {
+        let d = root.appending(path: "in"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let u = d.appending(path: name); try Data(text.utf8).write(to: u); return u
+    }
+    static let script = StudioScript(title: "A title", look: "A park", lines: ["One two three four five six", "b", "c", "d"])!
+
+    func idea() async throws -> String { try await engine.new(app: "Example", topic: "A topic", look: "", script: Self.script).id }
+    func atClips() async throws -> String {
+        let id = try await idea()
+        _ = try await engine.make(id)
+        let s = try await engine.add([file("p.png", "pic")], to: id)
+        _ = try await engine.usePicture(id, #require(s.picture)); return id
+    }
+    func atFinishing() async throws -> String {
+        let id = try await atClips()
+        let s = try await engine.add((1...4).map { try file("\($0).mp4", "clip \($0)") }, to: id)
+        _ = try await engine.useClips(id, s.clips.compactMap { $0?.picture }); return id
+    }
+    func ready() async throws -> String { let id = try await atFinishing(); try await reach(id, .ready); return id }
+    func reach(_ id: String, _ state: ShortState, _ e: StudioEngine? = nil, line: Int = #line) async throws {
+        for _ in 0..<1_500 { if try await (e ?? engine).short(id).state == state { return }; try await Task.sleep(for: .milliseconds(2)) }
+        Issue.record("\(try await (e ?? engine).short(id).state) instead of \(state), \(String(describing: try await (e ?? engine).short(id).problem)), line \(line)")
+    }
+    func clean() { try? FileManager.default.removeItem(at: root) }
+}
+
+// MARK: Tests
+
+@Suite struct StudioEngineTests {
+    @Test func aShortFromIdeaToYouTube() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        #expect(try await s.engine.short(id).checks?.words == [.matches])
+        let shown = try await s.engine.show(id)
+        #expect(shown.approval.channelTitle == "My channel" && shown.approval.aiMark)
+        _ = try await s.engine.yes(shown.id)
+        try await s.reach(id, .scheduled)
+        let end = try await s.engine.short(id), y = s.youTube.s.now
+        #expect(end.upload?.videoID == "video12345" && end.upload?.aiMarkConfirmed == true && end.note == nil)
+        #expect(y.videos == 1 && y.sessions == 1 && y.body == ["privacy": "private", "ai": "1", "kids": "0"])
+        #expect(s.vault.values.now.isEmpty)
+        for _ in 0..<500 where s.youTube.s.now.covers == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(s.youTube.s.now.covers == 1)
+        // The pass goes only to YouTube, the sign-in only to Google's token address, and no secret is in an address.
+        for r in y.requests {
+            let token = r.url!.host() == "oauth2.googleapis.com"
+            #expect(token || r.url!.host() == "www.googleapis.com")
+            #expect((r.value(forHTTPHeaderField: "Authorization") == nil) == token && !r.url!.absoluteString.contains("pass"))
+        }
+        // Public once its time has passed; still can't be stopped.
+        await #expect(throws: StudioError(StudioEngine.onYouTubeText)) { _ = try await s.engine.stop(id) }
+        s.clock.change { $0 += 3 * 86_400 }
+        #expect(await s.engine.rows().first?.state == .public)
+        await s.engine.refreshViews()
+        #expect(await s.engine.rows().first?.views == 41)
+    }
+
+    @Test func theOwnersYesWorksOnceAndOnlyForWhatWasShown() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), folder = try #require(await s.engine.folder(id))
+        func refused(_ edit: () async throws -> Void) async throws {
+            let shown = try await s.engine.show(id)
+            try await edit()
+            await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.yes(shown.id) }
+            await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.yes(shown.id) }   // used up
+            #expect(try await s.engine.short(id).state == .ready)
+        }
+        try await refused { _ = try await s.engine.edit(id, title: "Another title") }
+        try await refused { _ = try await s.engine.edit(id, publicAt: s.clock.now.addingTimeInterval(9_000)) }
+        try await refused { try Data("other video".utf8).write(to: folder.appending(path: "short.mp4")) }
+        try await refused { try Data("other cover".utf8).write(to: folder.appending(path: "cover.jpg")) }
+        try await refused { s.settings.change { $0.madeForKids = true } }
+        try await refused { s.youTube.s.change { $0.channel = "UCtwo" } }
+        await #expect(throws: StudioError.self) { _ = try await s.engine.yes(UUID()) }
+        #expect(s.youTube.s.now.sessions == 0)
+        // Two clicks on the same button: one upload.
+        let shown = try await s.engine.show(id)
+        async let a = try? s.engine.yes(shown.id); async let b = try? s.engine.yes(shown.id)
+        let both = await [a, b].compactMap { $0 }
+        #expect(both.count == 1)
+        try await s.reach(id, .scheduled)
+        #expect(s.youTube.s.now.sessions == 1 && s.youTube.s.now.videos == 1)
+    }
+
+    @Test func theApprovedCopyIsWhatGoesOut() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), shown = try await s.engine.show(id)
+        s.youTube.s.change { $0.next = ["off"] }
+        _ = try await s.engine.yes(shown.id)
+        try await s.reach(id, .problem)
+        // Swapped after the click, before the resume: refused, whoever did it.
+        try Data("swapped vid".utf8).write(to: s.root.appending(path: "private/\(id)/short.mp4"))
+        s.youTube.s.change { $0.offline = false }
+        #expect(try await s.engine.short(id).problem?.way == .continueUpload)
+        #expect(s.youTube.s.now.videos == 0)
+        _ = try await s.engine.carryOn(id)
+        _ = try await s.engine.yes(s.engine.show(id).id)   // makes a fresh copy of what is shown now
+        try await s.reach(id, .scheduled)
+        #expect(s.youTube.s.now.videos == 1)
+    }
+
+    @Test(arguments: [["lost"], ["drop", "500", "drop"], ["500"]]) func breaksNeverUploadTwice(_ breaks: [String]) async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.next = breaks }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .scheduled)
+        #expect(s.youTube.s.now.videos == 1 && s.youTube.s.now.sessions == 1)
+    }
+
+    @Test func aRestartDuringAnUploadAsksAgainAndNeverRepeats() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.next = ["off"] }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .problem)
+        // As if the app had died in the middle.
+        let folder = try #require(await s.engine.folder(id))
+        var dead = try ShortFile.read(folder); dead.state = .uploading; dead.problem = nil; dead.upload?.unknown = nil; dead.updated += 1; try ShortFile.write(dead, folder)
+        try await s.settle()
+        var row = try #require(await s.index.rows().first); row.state = .uploading; row.updated += 2; await s.index.put(row)
+        s.youTube.s.change { $0.offline = false; $0.got = $0.total; $0.videos = 1 }   // it had arrived after all
+        let e = try await s.reopened()
+        #expect(try await e.short(id).problem?.way == .continueUpload)
+        _ = try await e.carryOn(id)
+        _ = try await e.yes(e.show(id).id)
+        try await s.reach(id, .scheduled, e)
+        #expect(s.youTube.s.now.videos == 1 && s.youTube.s.now.sessions == 1)
+    }
+
+    @Test func quittingBetweenClickAndSendAsksAgain() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), folder = try #require(await s.engine.folder(id))
+        try await s.settle()
+        var x = try ShortFile.read(folder); x.state = .approved; try ShortFile.write(x, folder)
+        var row = try #require(await s.index.rows().first); row.state = .approved; row.updated += 1; await s.index.put(row)
+        let e = try await s.reopened()
+        #expect(try await e.short(id).state == .ready)
+        #expect(s.youTube.s.now.sessions == 0)
+    }
+
+    @Test func startedWithoutAnAddressIsNeverRepeatedByItself() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.next = ["off"] }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .problem)
+        s.vault.values.change { $0 = [:] }
+        s.youTube.s.change { $0.offline = false }
+        _ = try await s.engine.carryOn(id)
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .problem)
+        #expect(try await s.engine.short(id).problem?.way == .lookOnYouTube)
+        #expect(s.youTube.s.now.sessions == 1)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.carryOn(id) }
+        // Only the owner can say it isn't there.
+        #expect(try await s.engine.settle(id, isThere: false).state == .ready)
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .scheduled)
+    }
+
+    @Test func aLostAddressLooksThroughTheChannelFirst() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.gone = true; $0.found = true }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .scheduled)
+        #expect(try await s.engine.short(id).note?.contains("AI mark") == true)
+    }
+
+    @Test func stopWhileOfflineSaysItMayBeThere() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.next = ["off"] }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .problem)
+        let stopped = try await s.engine.stop(id)
+        #expect(stopped?.state == .stopped && stopped?.note == StudioEngine.maybeText)
+        s.youTube.s.change { $0.offline = false; $0.got = $0.total }
+        let e = try await s.reopened()   // the connection is back: asked again, found
+        try await s.reach(id, .scheduled, e)
+        #expect(s.youTube.s.now.sessions == 1)
+    }
+
+    @Test func aPassedTimeEndsTheUpload() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        _ = try await s.engine.edit(id, publicAt: s.clock.now.addingTimeInterval(3_600))
+        s.youTube.s.change { $0.next = ["off"] }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .problem)
+        s.youTube.s.change { $0.offline = false }
+        s.clock.change { $0 += 3_000 }
+        _ = try await s.engine.carryOn(id)
+        // The old time can't be approved any more; the page gets the next free one, and the old address is dropped.
+        let shown = try await s.engine.show(id)
+        #expect(shown.approval.publicAt > s.clock.now.addingTimeInterval(StudioRules.leadTime))
+        _ = try await s.engine.yes(shown.id)
+        try await s.reach(id, .scheduled)
+        #expect(s.youTube.s.now.sessions == 2 && s.youTube.s.now.videos == 1)
+    }
+
+    @Test func foreignUploadAddressesAreRefused() async throws {
+        for bad in ["https://evil.example/upload/youtube/v3/videos?upload_id=1", "http://www.googleapis.com/upload/youtube/v3/videos", "https://www.googleapis.com.evil.example/upload/youtube/v3/videos",
+                    "https://www.googleapis.com/other", "https://x\u{40}www.googleapis.com/upload/youtube/v3/videos", "https://www.googleapis.com/upload/youtube/v3/videos/../../x"] {
+            #expect(!YouTubeClient.isUploadAddress(URL(string: bad)))
+        }
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.location = "https://evil.example/upload/youtube/v3/videos" }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .problem)
+        #expect(!s.youTube.s.now.requests.contains { $0.url?.host() == "evil.example" } && s.vault.values.now.isEmpty)
+        #expect(try await s.engine.short(id).problem?.text.contains("Nothing was uploaded") == true)
+    }
+
+    @Test func withoutRightsOrSignInItCanOnlyBeSaved() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.scope = "https://www.googleapis.com/auth/youtube.readonly" }
+        await #expect(throws: StudioError.self) { _ = try await s.engine.show(id) }
+        #expect(await s.engine.publishProblem(id)?.contains("youtube.upload") == true)
+        s.vault.refuses.change { $0 = true }
+        #expect(try await s.engine.save(id).state == .saved)
+        #expect(try await s.engine.carryOn(id).state == .ready)   // "Back"
+    }
+
+    @Test func noKeychainNoUpload() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.vault.refuses.change { $0 = true }
+        _ = try await s.engine.yes(s.engine.show(id).id)
+        try await s.reach(id, .problem)
+        #expect(s.youTube.s.now.videos == 0 && s.youTube.s.now.got == 0)
+    }
+
+    // MARK: Files
+
+    @Test func refusedFilesAreSaidAndRemoved() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.atClips(), folder = try #require(await s.engine.folder(id))
+        try FileManager.default.createSymbolicLink(at: s.root.appending(path: "in/link.mp4"), withDestinationURL: s.file("real.mp4", "clip"))
+        let r = try await s.engine.add([s.file("x.mp4", "bad"), s.file("p2.png", "pic"), s.file("j.mp4", "long"), s.file("t.txt", "clip"), s.root.appending(path: "in/link.mp4"), s.file("ok.mp4", "clip ok")], to: id)
+        #expect(r.refused.count == 5 && r.clipsArrived == 1 && r.refused.contains { $0.contains("x.mp4") } && !r.refused.contains { $0.contains("raw-") })
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("raw-") || $0.hasPrefix("clip-") }
+        #expect(left.count == 2)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.useClips(id, r.clips.compactMap { $0?.picture }) }
+    }
+
+    @Test func clipsCanBeRemovedSwappedAndMadeAgain() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.atClips()
+        var r = try await s.engine.add((1...4).map { try s.file("\($0).mp4", "clip \($0)") }, to: id)
+        let first = r.clips
+        r = try await s.engine.swapClips(id, 0, 1)
+        #expect(r.clips[0] == first[1] && r.clips[1] == first[0])
+        await #expect(throws: StudioError(StudioEngine.changedText)) { _ = try await s.engine.useClips(id, first.compactMap { $0?.picture }) }
+        r = try await s.engine.removeClip(id, 2)
+        #expect(r.clipsMissing == [2])
+        r = try await s.engine.add([s.file("5.mp4", "clip 5")], to: id)
+        _ = try await s.engine.useClips(id, r.clips.compactMap { $0?.picture })
+        try await s.reach(id, .ready)
+        r = try await s.engine.redoClip(id, 3)
+        #expect(r.state == .clips && r.clipsMissing == [3] && r.clipsArrived == 3)
+        r = try await s.engine.add([s.file("6.mp4", "clip 6")], to: id)
+        _ = try await s.engine.useClips(id, r.clips.compactMap { $0?.picture })
+        try await s.reach(id, .ready)
+        _ = try await s.engine.setPicture(id, s.file("screen.png", "pic"))
+        try await s.reach(id, .ready)
+        #expect(s.helper.runs.now == 3)
+    }
+
+    @Test func aShortFileFromOutsideIsChecked() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.idea(), folder = try #require(await s.engine.folder(id))
+        var x = try ShortFile.read(folder); x.picture = "../../other.jpg"; try ShortFile.write(x, folder)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.short(id) }
+        #expect(await s.engine.safeFile(id, "../x.jpg") == nil)
+        #expect(await s.engine.safeFile(id, "raw-1.mp4") == nil)
+    }
+
+    // MARK: Stop, restart, folders
+
+    @Test func everyStateBeforeYouTubeStopsAndContinues() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        s.wait.change { $0 = "Low Power Mode is on." }
+        for (id, state) in [(try await s.idea(), ShortState.idea), (try await s.atClips(), .clips), (try await s.atFinishing(), .finishing)] {
+            #expect(try await s.engine.stop(id)?.state == .stopped)
+            #expect(try await s.engine.carryOn(id).state == state)
+        }
+    }
+
+    @Test func aRestartCarriesOnWithFinishingOnly() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let other = try await s.atClips()
+        // Everything that needs the helper waits for the one before, so the hold starts only now.
+        let id = try await s.atClips()
+        let r = try await s.engine.add((1...4).map { try s.file("\($0).mp4", "clip \($0)") }, to: id)
+        s.helper.holds.change { $0 = true }
+        _ = try await s.engine.useClips(id, r.clips.compactMap { $0?.picture })
+        s.helper.holds.change { $0 = false }
+        let e = try await s.reopened()
+        try await s.reach(id, .ready, e)
+        #expect(try await e.short(other).state == .clips)
+    }
+
+    @Test func aHelperProblemIsSaidAndCanBeTriedAgain() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        s.helper.problem.change { $0 = "No room." }
+        let id = try await s.atFinishing()
+        try await s.reach(id, .problem)
+        #expect(try await s.engine.short(id).problem == .init(text: "No room.", way: .finishAgain))
+        s.helper.problem.change { $0 = nil }
+        _ = try await s.engine.carryOn(id)
+        try await s.reach(id, .ready)
+    }
+
+    @Test func finishingWaitsForACoolMacUnlessHurried() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        s.wait.change { $0 = "Low Power Mode is on." }
+        let id = try await s.atFinishing()
+        #expect(await s.engine.waiting(id) == "Low Power Mode is on." && s.helper.runs.now == 0)
+        try await s.engine.finishNow(id)
+        try await s.reach(id, .ready)
+    }
+
+    @Test func aMissingFolderKeepsItsRowAndStopCountsLater() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.atClips(), folder = try #require(await s.engine.folder(id)), away = s.root.appending(path: "away")
+        try FileManager.default.moveItem(at: folder, to: away)
+        await #expect(throws: StudioError(StudioEngine.missingText)) { _ = try await s.engine.short(id) }
+        #expect(await s.engine.rows().first?.missing == true)
+        s.clock.change { $0 += 60 }
+        #expect(try await s.engine.stop(id) == nil)
+        #expect(try await s.engine.found(away).state == .stopped)
+        #expect(try await s.engine.carryOn(id).state == .clips)
+    }
+
+    @Test func theSameShortInTwoPlacesAndANewFolderSetting() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.idea(), folder = try #require(await s.engine.folder(id)), copy = s.root.appending(path: "copy")
+        try FileManager.default.copyItem(at: folder, to: copy)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.found(copy) }
+        s.settings.change { $0.root = s.root.appending(path: "Elsewhere") }
+        #expect(await s.engine.folder(id) == folder)
+        let next = try await s.idea()
+        #expect(await s.engine.folder(next)?.path.contains("Elsewhere") == true)
+        // A restored database without the row: the folder brings it back.
+        let e = Studio.make(s.root, FakeIndex(), s.vault, s.helper, s.youTube, s.clock, s.settings, s.wait, s.signIn); try await e.open()
+        #expect(try await e.found(folder).id == id)
+    }
+
+    @Test func switchedOffNothingStarts() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        s.helper.holds.change { $0 = true }
+        let id = try await s.atFinishing()
+        for _ in 0..<500 where s.helper.runs.now == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        await s.engine.close()
+        s.helper.holds.change { $0 = false }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(s.helper.runs.now == 1)
+        #expect(try await s.engine.short(id).state == .finishing)
+        try await s.engine.open()
+        try await s.reach(id, .ready)
+    }
+
+    @Test func rulesForWordsAndOldFiles() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.idea()
+        await #expect(throws: StudioError.self) { _ = try await s.engine.edit(id, title: "neverword") }
+        await #expect(throws: StudioError.self) { _ = try await s.engine.edit(id, title: "a < b") }
+        await #expect(throws: StudioError.self) { _ = try await s.engine.setScript(id, StudioScript(title: "", lines: ["neverword"])!) }
+        #expect(try await s.engine.setScript(id, StudioScript(title: "T", lines: ["This cures your disease"])!).warnings.count == 1)
+        _ = try await s.engine.stop(id)
+        #expect(await s.engine.oldOnes().isEmpty)
+        s.clock.change { $0 += 31 * 86_400 }
+        #expect(await s.engine.oldOnes().map(\.id) == [id])
+    }
+}
+
+@Suite struct StudioRuleTests {
+    @Test func postingTimes() throws {
+        var c = Calendar(identifier: .gregorian); c.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let monday = try #require(c.date(from: DateComponents(year: 2027, month: 1, day: 4, hour: 18, minute: 30)))
+        let plan = PostingPlan(days: [2, 6, 99], minute: 19 * 60)   // Monday and Friday, 19:00
+        let friday = try #require(c.date(from: DateComponents(year: 2027, month: 1, day: 8, hour: 19)))
+        #expect(plan.next(after: monday, taken: [], calendar: c) == friday)   // today is less than an hour away
+        #expect(plan.next(after: monday, taken: [friday.addingTimeInterval(600)], calendar: c) == friday.addingTimeInterval(3 * 86_400))
+        #expect(PostingPlan(days: [], minute: 0).next(after: monday, taken: []) == nil)
+    }
+
+    @Test func scriptsFromAnAnswer() {
+        let s = StudioScript(answer: "Sure!\n```json\n{\"title\": \"<b>Hi\", \"lines\": [\"a\\u0007\", \" \", \"b\"]}\n```")
+        #expect(s?.title == "bHi" && s?.lines == ["a", "b"])
+        #expect(StudioScript(answer: "no json") == nil && StudioScript(answer: "{\"lines\": []}") == nil)
+        #expect(StudioRules.healthWarning(["It shows your steps."]) == nil && StudioRules.healthWarning(["Ask your Doctor"]) != nil && StudioRules.healthWarning(["A secure app"]) == nil)
+        #expect(StudioEngine.middleWord("One two three four five six") == "four" && StudioEngine.middleWord("a b") == nil)
+    }
+
+    @Test func websiteTexts() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources/HmunmawiApp/Resources/studio-sites.json")
+        let sites = try StudioSites(data: Data(contentsOf: file))
+        var s = Short(app: "Example", topic: "T", look: "A park {line}", language: "en-US"); s.lines = [.init(text: "Hello {look}"), .init(text: "Bye")]
+        #expect(sites.clip(s, 0)?.contains("“Hello {look}”") == true && sites.clip(s, 2) == nil)   // the user's words are never filled in
+        #expect(sites.picture(s).contains("A park {line}") && sites.allClips(s).contains("Clip 2: “Bye”") && sites.allClips(s).contains("2 separate"))
+        #expect(sites.credits(site: "flow") == 96 && sites.credits(site: "other") == nil && sites.site("flow")?.pricesFrom != nil)
+    }
+
+    @Test func pickupTakesOnlyNewPicturesAndVideos() throws {
+        let d = try SyntheticMedia.folder(); defer { try? FileManager.default.removeItem(at: d) }
+        for n in ["a.mp4", "b.png", "c.zip", "d.mp4.crdownload", ".e.mp4"] { try Data("x".utf8).write(to: d.appending(path: n)) }
+        try FileManager.default.createSymbolicLink(at: d.appending(path: "l.mp4"), withDestinationURL: d.appending(path: "a.mp4"))
+        #expect(Set(StudioPickup.newFiles(in: d, since: .now - 60, known: []).map(\.lastPathComponent)) == ["a.mp4", "b.png"])
+        #expect(StudioPickup.newFiles(in: d, since: .now + 60, known: []).isEmpty)
+        #expect(StudioPickup.newFiles(in: d, since: .now - 60, known: Set(StudioPickup.newFiles(in: d, since: .now - 60, known: []).map(\.path))).isEmpty)
+    }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import HmunmawiStudio
 
 /// One spoken word as the speech recognition heard it, in seconds from the clip's start.
 public struct HeardWord: Sendable, Equatable {

@@ -810,6 +810,10 @@ enum Schema {
         """
         ALTER TABLE plugin_approvals ADD COLUMN permissions_sha TEXT;
         """,
+        // 9: one small row per Short made in Studio (its folder holds the work; see StudioRows).
+        """
+        CREATE TABLE IF NOT EXISTS studio_shorts (id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, row TEXT NOT NULL);
+        """,
     ]
 
     /// The version a fully upgraded database has.

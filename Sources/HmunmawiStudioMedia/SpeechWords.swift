@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import HmunmawiStudio
 import Speech
 
 /// Spoken words of a clip, recognised on this Mac. Uses only a language that is already installed, never downloads one

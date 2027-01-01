@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import Foundation
+import HmunmawiStudio
 import ImageIO
 
 /// Opens pictures and clips that came from a website or service: only the normal kinds, only within sane sizes.

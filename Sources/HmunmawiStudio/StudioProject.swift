@@ -67,6 +67,7 @@ public struct StudioResult: Codable, Sendable {
         public var start: Double
         public var end: Double
         public var text: String
+        package init(start: Double, end: Double, text: String) { self.start = start; self.end = end; self.text = text }
     }
     public struct WordCheck: Codable, Sendable {
         /// `notChecked` when this Mac can't recognise the language: never shown as a pass.
@@ -74,6 +75,7 @@ public struct StudioResult: Codable, Sendable {
         public var state: State
         public var heard: String
         public var likeness: Double
+        package init(state: State, heard: String, likeness: Double) { self.state = state; self.heard = heard; self.likeness = likeness }
     }
     public var video: String
     public var seconds: Double
@@ -87,6 +89,13 @@ public struct StudioResult: Codable, Sendable {
     public var hardwareEncoder: Bool
     public var workSeconds: Double
     public var peakMemoryMB: Double
+
+    package init(video: String, seconds: Double, cuts: [Double], captions: [Caption], wordChecks: [WordCheck], loudness: Double?, truePeak: Double?,
+                 hardwareEncoder: Bool, workSeconds: Double, peakMemoryMB: Double) {
+        self.video = video; self.seconds = seconds; self.cuts = cuts; self.captions = captions; self.wordChecks = wordChecks
+        self.loudness = loudness; self.truePeak = truePeak; self.hardwareEncoder = hardwareEncoder
+        self.workSeconds = workSeconds; self.peakMemoryMB = peakMemoryMB
+    }
 }
 
 /// A reason the owner can read.
@@ -101,26 +110,27 @@ public struct StudioFolder: Sendable {
     public static let projectName = "project.json"
     public static let videoName = "short.mp4"
     public static let resultName = "result.json"
-    static let workName = ".work"
+    public static let coverName = "cover.jpg"
+    package static let workName = ".work"
 
     public let url: URL
     public init(_ url: URL) { self.url = Self.real(url) }
 
-    var work: URL { url.appending(path: Self.workName) }
-    var home: URL { work.appending(path: "home") }
-    var temporary: URL { work.appending(path: "tmp") }
+    package var work: URL { url.appending(path: Self.workName) }
+    package var home: URL { work.appending(path: "home") }
+    package var temporary: URL { work.appending(path: "tmp") }
     public var video: URL { url.appending(path: Self.videoName) }
     public var result: URL { url.appending(path: Self.resultName) }
 
     /// The path as the kernel sees it (/tmp and /var are links; Foundation's own resolving strips "/private").
-    static func real(_ u: URL) -> URL {
+    package static func real(_ u: URL) -> URL {
         guard let r = realpath(u.path, nil) else { return u.standardizedFileURL }
         defer { free(r) }
         return URL(fileURLWithPath: String(cString: r))
     }
 
     /// A file named in the project: must be a normal file inside the folder and below the size limit.
-    func file(_ name: String, maxBytes: Int) throws -> URL {
+    package func file(_ name: String, maxBytes: Int) throws -> URL {
         let problem = StudioError("“\(name)” isn't a file in this Short's folder.")
         guard !name.isEmpty, !name.hasPrefix("/"), !name.split(separator: "/").contains("..") else { throw problem }
         let full = Self.real(url.appending(path: name))
@@ -158,7 +168,7 @@ public struct StudioFolder: Sendable {
     }
 
     /// In one step: there is either the old file or the whole new one.
-    func swapIn(_ partial: URL, as final: URL) throws {
+    package func swapIn(_ partial: URL, as final: URL) throws {
         guard rename(partial.path, final.path) == 0 else { throw StudioError("The finished video can't be saved.") }
     }
 
@@ -169,13 +179,13 @@ public struct StudioFolder: Sendable {
         return Self.freeBytes(important: v?.volumeAvailableCapacityForImportantUsage, plain: v?.volumeAvailableCapacity)
     }
 
-    static func freeBytes(important: Int64?, plain: Int?) -> Int64 {
+    package static func freeBytes(important: Int64?, plain: Int?) -> Int64 {
         if let important, important > 0 { return important }
         return Int64(plain ?? 0)
     }
 
     /// The system's file writer can leave "<name>.sb-…" behind when it is stopped or swaps files in a sandbox.
-    func removeLeftovers() {
+    package func removeLeftovers() {
         let fm = FileManager.default
         for name in (try? fm.contentsOfDirectory(atPath: url.path)) ?? [] where name.contains(".sb-") || name.hasPrefix(".partial-") {
             try? fm.removeItem(at: url.appending(path: name))

@@ -61,20 +61,42 @@ public actor FinishingHelper {
     /// Finishes the Short in `folder`. `quiet` is how long the helper may go without progress; a sleeping Mac doesn't count.
     public func finish(folder url: URL, helper: URL, quiet: Duration = .seconds(180),
                        onStep: @escaping @Sendable (Step) -> Void = { _ in }) async throws -> StudioResult {
+        let folder = StudioFolder(url)
+        try? FileManager.default.removeItem(at: folder.result)
+        try await run("finish", folder: folder, helper: helper, quiet: quiet, onStep: onStep)
+        guard let data = try? Data(contentsOf: folder.file(StudioFolder.resultName, maxBytes: 5_000_000)), let result = try? JSONDecoder().decode(StudioResult.self, from: data) else {
+            throw StudioError("Finishing the video stopped unexpectedly.")
+        }
+        return result
+    }
+
+    /// Opens files that came from a website and makes safe copies, all inside the sandbox. One answer per item.
+    public func check(_ intake: StudioIntake, folder url: URL, helper: URL, quiet: Duration = .seconds(180)) async throws -> [StudioIntake.Answer] {
+        let folder = StudioFolder(url), fm = FileManager.default
+        let ask = folder.url.appending(path: StudioIntake.askName), answer = folder.url.appending(path: StudioIntake.answerName)
+        defer { try? fm.removeItem(at: ask); try? fm.removeItem(at: answer) }
+        try? fm.removeItem(at: answer)
+        try JSONEncoder().encode(intake).write(to: ask, options: .atomic)
+        try await run("check", folder: folder, helper: helper, quiet: quiet, onStep: { _ in })
+        guard let data = try? Data(contentsOf: folder.file(StudioIntake.answerName, maxBytes: 1_000_000)),
+              let answers = try? JSONDecoder().decode([StudioIntake.Answer].self, from: data),
+              answers.map(\.file) == intake.items.map(\.file) else { throw StudioError("Checking the files stopped unexpectedly.") }
+        return answers
+    }
+
+    private func run(_ job: String, folder: StudioFolder, helper: URL, quiet: Duration, onStep: @escaping @Sendable (Step) -> Void) async throws {
         guard process == nil else { throw StudioError("Another Short is being finished.") }
         guard FileManager.default.isExecutableFile(atPath: Self.sandboxExec), FileManager.default.isExecutableFile(atPath: helper.path) else {
             throw StudioError("The finishing helper can't be started on this Mac.")
         }
-        let folder = StudioFolder(url)
         let fm = FileManager.default
         try? fm.removeItem(at: folder.work)
-        try? fm.removeItem(at: folder.result)
         for d in [folder.home, folder.temporary] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
         defer { try? fm.removeItem(at: folder.work); folder.removeLeftovers() }
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Self.sandboxExec)
-        p.arguments = ["-p", Self.sandboxProfile(executable: helper, folder: folder.url), StudioFolder.real(helper).path, folder.url.path]
+        p.arguments = ["-p", Self.sandboxProfile(executable: helper, folder: folder.url), StudioFolder.real(helper).path, job, folder.url.path]
         p.currentDirectoryURL = folder.url
         // A clean environment: no variable of the user's (which may hold keys) reaches the helper, and everything it
         // or the system's frameworks want to keep goes into this Short's work folder.
@@ -122,10 +144,7 @@ public actor FinishingHelper {
 
         if let problem { throw StudioError(problem) }
         if stopped { throw CancellationError() }
-        guard status == 0, let data = try? Data(contentsOf: folder.file(StudioFolder.resultName, maxBytes: 5_000_000)), let result = try? JSONDecoder().decode(StudioResult.self, from: data) else {
-            throw StudioError("Finishing the video stopped unexpectedly.")
-        }
-        return result
+        guard status == 0 else { throw StudioError("Finishing the video stopped unexpectedly.") }
     }
 
     /// Ends the helper at once; the Short keeps its clips and can be finished again.

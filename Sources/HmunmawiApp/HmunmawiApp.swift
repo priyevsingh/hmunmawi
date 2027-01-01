@@ -204,7 +204,7 @@ struct HmunmawiApp: App {
         }
         // The app's own items (trust key, pending agent keys, live and usage keys) can never be set from outside.
         let owner = args[index + 1].lowercased()
-        if PluginManifest.reservedIDs.contains(where: { owner == $0 || owner.hasPrefix($0 + "/") }) {
+        if PluginManifest.reservedIDs.contains(where: { owner == $0 || owner.hasPrefix($0 + "/") }) || owner.hasPrefix("studio") {
             FileHandle.standardError.write(Data("that name is reserved for the app\n".utf8))
             exit(2)
         }

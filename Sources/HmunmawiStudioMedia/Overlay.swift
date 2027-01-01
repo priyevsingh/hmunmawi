@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreImage
 import CoreText
 import Foundation
+import HmunmawiStudio
 
 /// Texts and cards drawn once each, then laid over the video. Positions count from the top left of 1080x1920.
 enum Overlay {

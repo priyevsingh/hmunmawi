@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import HmunmawiStudio
+@testable import HmunmawiStudioMedia
 
 /// Runs only from scripts/studio-trial.sh, on a folder the developer names.
 @Suite struct StudioTrialTests {

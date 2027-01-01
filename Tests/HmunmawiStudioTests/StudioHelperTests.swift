@@ -3,6 +3,7 @@ import CoreImage
 import Foundation
 import Testing
 @testable import HmunmawiStudio
+@testable import HmunmawiStudioMedia
 
 @Suite struct StudioFolderTests {
     @Test func onlyFilesInsideTheFolderAreOpened() throws {
@@ -98,7 +99,7 @@ import Testing
 
         // Nothing is left behind: no work folder, no half-written file.
         let after = Set(try FileManager.default.contentsOfDirectory(atPath: url.path))
-        #expect(after.subtracting(before) == [StudioFolder.videoName, StudioFolder.resultName])
+        #expect(after.subtracting(before) == [StudioFolder.videoName, StudioFolder.resultName, StudioFolder.coverName])
     }
 
     @Test func aClipStoredOnItsSideIsShownUpright() async throws {
@@ -122,6 +123,22 @@ import Testing
             try await FinishingHelper().finish(folder: url, helper: Self.helper)
         }
         #expect(!FileManager.default.fileExists(atPath: url.appending(path: StudioFolder.videoName).path))
+    }
+
+    @Test func filesFromAWebsiteAreCheckedAndCopied() async throws {
+        let url = try await short()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("<html></html>".utf8).write(to: url.appending(path: "bad.mp4"))
+        let answers = try await FinishingHelper().check(StudioIntake(items: [
+            .init(file: "a.mp4", kind: .clip, name: "clip-1"), .init(file: "b.mp4", kind: nil, name: "clip-2"),
+            .init(file: "screen.png", kind: nil, name: "picture"), .init(file: "bad.mp4", kind: nil, name: "clip-3"),
+            .init(file: "a.mp4", kind: .picture, name: "x")]), folder: url, helper: Self.helper)
+        #expect(answers.map(\.kind) == [.clip, .clip, .picture, nil, nil])
+        #expect(answers[0].hasSound == true && answers[0].upright == true && abs((answers[0].seconds ?? 0) - 2) < 0.1)
+        #expect(answers[1].hasSound == false && answers[1].upright == false)
+        #expect(answers[3].problem?.contains("isn't a normal video") == true && answers[4].problem?.contains("isn't a normal picture") == true)
+        for name in ["clip-1.jpg", "clip-2.jpg", "picture.jpg"] { _ = try MediaFiles.picture(url.appending(path: name)) }
+        #expect(!FileManager.default.fileExists(atPath: url.appending(path: "x.jpg").path) && !FileManager.default.fileExists(atPath: url.appending(path: "check.json").path))
     }
 
     @Test func aStuckHelperIsStoppedAndANewOneCanStart() async throws {
