@@ -291,7 +291,7 @@ actor SystemFlowMouse: FlowMouse {
 
     func aim(_ name: String, spot: @escaping @Sendable () async throws -> FlowSpot?) async throws -> (found: Bool, there: String) {
         guard AXIsProcessTrusted() else { throw StudioError(Self.needsAccess) }
-        guard let place = try await settle(spot) else { return (false, "not in view") }
+        guard let place = try await settle(spot, enabled: false) else { return (false, "not in view") }
         if reach(name, place) != nil { return (true, "") }
         let frames = frames()
         let there = FlowGeometry.points(place, areas: frames).map { p in chain(at: p).prefix(3).map { "\($0.role) \($0.names.first?.prefix(40) ?? "")" }.joined(separator: " < ") }
@@ -299,11 +299,12 @@ actor SystemFlowMouse: FlowMouse {
     }
 
     /// Two looks in a row at the same place.
-    private func settle(_ spot: @Sendable () async throws -> FlowSpot?) async throws -> FlowSpot? {
+    /// `enabled: false`: only looking where it is; Flow greys its create button while the box is empty.
+    private func settle(_ spot: @Sendable () async throws -> FlowSpot?, enabled: Bool = true) async throws -> FlowSpot? {
         var last: FlowSpot?
         for _ in 0..<12 {
             let now = try await spot()
-            if let now, now.hit, now.on, now.visible, let last, FlowGeometry.still(last, now) { return now }
+            if let now, now.hit, now.on || !enabled, now.visible, let last, FlowGeometry.still(last, now) { return now }
             last = now
             try await Task.sleep(for: .milliseconds(250))
         }

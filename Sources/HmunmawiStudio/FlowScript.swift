@@ -13,11 +13,13 @@ public enum FlowScript {
     var all=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
     var L=function(e){return one(e.getAttribute('aria-label')||e.innerText).slice(0,200)};
     var R=function(e){return e.getAttribute('role')||(e.tagName==='BUTTON'?'button':'link')};
-    var els=all('button,a[href],[role=button],[role=menuitem],[role=option],[role=switch]').filter(vis);
+    // Flow keeps a picture's or clip's own menu hidden until the pointer is over it.
+    var tile='flow-image-tile,flow-video-tile';
+    var els=all('button,a[href],[role=button],[role=menuitem],[role=option],[role=switch]').filter(function(e){return vis(e)||(!!e.closest(tile)&&e.getBoundingClientRect().width>0)});
     window.__hmFlow=els;
     var items=els.map(function(e,i){var c=e.getAttribute('aria-checked');return {i:i,role:R(e),label:L(e),aria:!!e.getAttribute('aria-label'),on:!(e.disabled||e.getAttribute('aria-disabled')==='true'),checked:c===null?null:c==='true'}});
     var from=-1;items.forEach(function(x){if(from<0&&x.label.indexOf('left_panel_close')===0)from=x.i});
-    var tiles=items.filter(function(x){return x.i>from&&x.role==='button'&&x.label.replace(/^[a-z0-9_]+ /,'')==='More options'}).map(function(x){
+    var tiles=items.filter(function(x){return x.i>from&&x.role==='button'&&x.label.replace(/^[a-z0-9_]+ /,'')==='More options'&&!els[x.i].closest('header')}).map(function(x){
       var b=els[x.i],media=[];
       for(var k=0;k<12&&b&&!media.length;k++){b=b.parentElement;if(!b||b.querySelector('.ProseMirror')){b=null;break}media=all('img,video',b)}
       var out=[];
