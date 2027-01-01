@@ -721,6 +721,7 @@ private struct StudioProblem: View {
     var body: some View {
         StudioSplit {
             StudioTitle(text: "This Short needs you", sub: short.problem?.text)
+            if short.problem?.way == .payAgain, StudioPrefs.withKey { StudioPaidWords(studio: studio) }
             HStack {
                 switch short.problem?.way {
                 case .redoClip: Button("Make clip \((short.problem?.clip ?? 0) + 1) again") { go { _ = try await $0.byOwner(short.id) { try $0.redoClip(short.id, short.problem?.clip ?? 0) } } }.buttonStyle(.pillProminent)
@@ -740,7 +741,6 @@ private struct StudioProblem: View {
                 StudioKeepOld(studio: studio, short: short)
                 StudioStop(studio: studio, id: short.id)
             }
-            if short.problem?.way == .payAgain, StudioPrefs.withKey { StudioPaidWords(studio: studio) }
             if short.problem?.way == .payAgain, let p = studio.offers.problem { Text(p).font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true); StudioSettingsButton(title: "Open Studio settings") }
         } right: { StudioPicture(url: short.picture.flatMap { studio.folder?.appending(path: $0) }, label: "The picture you chose") }
     }

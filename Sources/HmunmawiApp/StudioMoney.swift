@@ -135,9 +135,11 @@ extension StudioModel {
     func readMoney() async {
         guard StudioPrefs.withKey || UserDefaults.standard.bool(forKey: "HMStudioRecord") else { return }
         let now = await StudioMoney.ledger.state()
+        guard StudioPrefs.isOn else { return }   // switched off meanwhile: nothing is kept
         if !now.needsConfirming, !UserDefaults.standard.bool(forKey: "HMStudioRecord") { UserDefaults.standard.set(true, forKey: "HMStudioRecord") }
         if now != money { money = now }
         let has = await Task.detached { Set(StudioServiceID.allCases.filter { StudioMoney.savedKey($0) != nil }) }.value
+        guard StudioPrefs.isOn else { return }
         if has != keys { keys = has }
         checkSetup()
     }

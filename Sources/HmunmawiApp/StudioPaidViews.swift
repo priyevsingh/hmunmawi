@@ -12,7 +12,6 @@ struct StudioPaidStep: View {
 
     var body: some View {
         if short.isMaking { making } else if isPicture, short.picture != nil { look } else { start }
-        if !short.isMaking { StudioPaidWords(studio: studio) }
         if let p = studio.offers.problem {
             Label(p, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
             StudioSettingsButton(title: "Open Studio settings")
@@ -30,6 +29,7 @@ struct StudioPaidStep: View {
 
     @ViewBuilder private var look: some View {
         StudioTitle(text: "Does your presenter look right?", sub: "Check the face, hands, outfit and place. After your yes the clips are made and the Short is finished by itself.")
+        StudioPaidWords(studio: studio)
         HStack {
             StudioPayButton(studio: studio, title: "Yes, make the video", offer: offer, main: true)
             if let o = studio.offers.another { StudioPayButton(studio: studio, title: "Try another", offer: o) }
@@ -42,6 +42,7 @@ struct StudioPaidStep: View {
         let n = short.clipsMissing.count
         StudioTitle(text: isPicture ? "Make the picture" : short.redo.map { "Make clip \($0 + 1) again" } ?? (n == short.clips.count ? "Now the video" : "\(n) clip\(n == 1 ? " is" : "s are") missing"),
                     sub: isPicture ? "Your presenter in the place and outfit of this Short. You see it before the video is made." : "Made from the picture you chose, then finished by itself.")
+        StudioPaidWords(studio: studio)
         HStack {
             StudioPayButton(studio: studio, title: isPicture ? "Make the picture" : "Make \(n == 1 ? "it" : "them")", offer: offer, main: true)
             if isPicture { Button("Change the words", action: words) }
@@ -51,7 +52,7 @@ struct StudioPaidStep: View {
     }
 }
 
-/// Beside every paid button: the words it pays for, and a stop when something changed since the owner last looked.
+/// Above every paid button: the words it pays for, and a stop when something changed since the owner last looked.
 struct StudioPaidWords: View {
     let studio: StudioModel
     var body: some View {

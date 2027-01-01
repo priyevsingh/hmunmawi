@@ -160,7 +160,7 @@ final class StudioModel {
     }
 
     /// Unit tests only: an engine with stand-ins for the website's files and YouTube.
-    func attach(testEngine e: StudioEngine) async { resting = nil; engine = e; listen(e); load(); await refresh() }
+    func attach(testEngine e: StudioEngine) async { resting = nil; paying = false; engine = e; listen(e); load(); await refresh() }
 
     /// Called once after launch, only when Studio is on: finishes what was cut off.
     func startIfOn() {

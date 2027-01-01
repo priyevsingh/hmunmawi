@@ -229,6 +229,8 @@ private struct YouTube: StudioTransport {
             await studio.pay(try #require(studio.offers.main))
             await studio.settleCards(id, model)
             #expect(!model.waiting.contains { $0.job.id == job.id })
+            for _ in 0..<1_000 where studio.outside || studio.short?.state != .ready { try await Task.sleep(for: .milliseconds(3)); await studio.refresh() }
+            #expect(!studio.outside && studio.short?.state == .ready)
             let cost = try result(await hm("studio-cost"))
             #expect(cost["paid_with_key_usd"] as? Double == 2.48 && cost["monthly_limit_usd"] as? Double == 10 && cost["make_shorts_by_itself"] as? Bool == false)
             // No setting, key or record can be reached by a command or an add-on.
