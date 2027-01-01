@@ -377,12 +377,19 @@ final class StudioFlow {
         r["prompt_boxes"] = v.boxes
         r["pictures_and_clips"] = ["shown": media.count, "told_apart": Set(names).count]
         // Looked at only: this finds out whether the mouse would reach it.
-        if let start = try await robot.look().found(.startGeneration).first {
+        // A greyed button can't be hit by a mouse, so an empty box gets a test line, which is cleared again. Never over a draft.
+        let first = try await robot.look(), hand = robot.with(.prepare)
+        let type = first.found(.startGeneration).first?.on == false && FlowName.plain(first.written).isEmpty && first.attached == 0
+        if !first.found(.startGeneration).isEmpty {
             do {
-                let aim = try await robot.mouse.aim(FlowTarget.startGeneration.name) { try await robot.spot(start) }
-                r["create_button_reachable"] = aim.found
-                if !aim.found { r["create_button_problem"] = aim.there }
+                if type { try await hand.write("Studio check, not sent") }
+                if let start = try await robot.look().found(.startGeneration).first {
+                    let aim = try await robot.mouse.aim(FlowTarget.startGeneration.name) { try await robot.spot(start) }
+                    r["create_button_reachable"] = aim.found
+                    if !aim.found { r["create_button_problem"] = aim.there }
+                }
             } catch { r["create_button_problem"] = StudioModel.plain(error) }
+            if type { do { try await hand.clearBox() } catch { r["clear_problem"] = StudioModel.plain(error) } }
         }
         return Report(value: r, media: names)
     }
