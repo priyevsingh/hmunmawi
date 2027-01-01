@@ -21,17 +21,46 @@ enum StudioPrefs {
     static var kids: Bool? { UserDefaults.standard.object(forKey: "HMStudioKids") as? Bool }
     static var days: Set<Int> { Set((UserDefaults.standard.array(forKey: "HMStudioDays") as? [Int] ?? []).filter { (1...7).contains($0) }) }
     static var minute: Int { UserDefaults.standard.object(forKey: "HMStudioMinute") as? Int ?? 19 * 60 }
-    /// What the owner typed: the credits left at the website, and the day.
-    static var credits: (left: Int, day: String)? {
+    static let accountsKey = "HMStudioAccounts", accountKey = "HMStudioAccount"
+
+    /// The owner's accounts at the video website: a name and what they typed. Never a password.
+    /// The single credits entry kept before there were accounts becomes the first one.
+    static var accounts: [StudioAccount] {
         let d = UserDefaults.standard
-        guard let n = d.object(forKey: "HMStudioCredits") as? Int, let day = d.string(forKey: "HMStudioCreditsDay") else { return nil }
-        return (n, day)
+        if let data = d.data(forKey: accountsKey), let all = try? JSONDecoder().decode([StudioAccount].self, from: data), !all.isEmpty { return all }
+        return [StudioAccount(id: "1", name: "Account 1", left: d.object(forKey: "HMStudioCredits") as? Int,
+                              day: d.string(forKey: "HMStudioCreditsDay") ?? "", resets: d.double(forKey: "HMStudioCreditsResets"))]
     }
-    /// When the website's credits reset, as the owner copied it from there. Nil when not given.
-    static var creditsReset: Date? {
-        let t = UserDefaults.standard.double(forKey: "HMStudioCreditsResets")
-        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    static var account: StudioAccount {
+        let all = accounts, id = UserDefaults.standard.string(forKey: accountKey)
+        return all.first { $0.id == id } ?? all[0]
     }
+    static func saveAccounts(_ all: [StudioAccount]) {
+        let d = UserDefaults.standard
+        guard !all.isEmpty, let data = try? JSONEncoder().encode(all) else { return }
+        d.set(data, forKey: accountsKey)
+        for old in ["HMStudioCredits", "HMStudioCreditsDay", "HMStudioCreditsResets"] { d.removeObject(forKey: old) }
+    }
+    static func save(_ account: StudioAccount) { saveAccounts(accounts.map { $0.id == account.id ? account : $0 }) }
+    static func use(_ id: String) { UserDefaults.standard.set(id, forKey: accountKey) }
+
+    nonisolated static func newAccountName(_ all: [StudioAccount]) -> String {
+        var n = 1
+        while all.contains(where: { $0.name.caseInsensitiveCompare("Account \(n)") == .orderedSame }) { n += 1 }
+        return "Account \(n)"
+    }
+
+    /// Another account that has enough for a Short, the fullest first. One whose reset day has passed is unknown, so it is not offered.
+    nonisolated static func otherAccount(_ all: [StudioAccount], than id: String, needing n: Int, now: Date = .now) -> StudioAccount? {
+        guard let current = all.first(where: { $0.id == id }), let left = current.left, left < n,
+              current.resets == 0 || current.resets > now.timeIntervalSince1970 else { return nil }
+        return all.filter { $0.id != id && ($0.left ?? 0) >= n && ($0.resets == 0 || $0.resets > now.timeIntervalSince1970) }
+            .max { ($0.left ?? 0) < ($1.left ?? 0) }
+    }
+
+    static var credits: (left: Int, day: String)? { account.left.map { ($0, account.day) } }
+    /// When the chosen account's credits reset, as the owner copied it from there. Nil when not given.
+    static var creditsReset: Date? { account.resets > 0 ? Date(timeIntervalSince1970: account.resets) : nil }
 
     /// "Resets 28 January at 2:22 PM, in 27 days."
     nonisolated static func resetText(_ reset: Date, now: Date = .now, calendar: Calendar = .current) -> String {
@@ -87,6 +116,17 @@ struct StudioKeychain: StudioVault {
 struct StudioNetwork: StudioTransport {
     /// Redirects are refused and answers are capped there.
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { try await URLSessionTransport().send(request) }
+}
+
+/// One account at the video website.
+struct StudioAccount: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    var left: Int?
+    /// The day the number was typed.
+    var day = ""
+    /// When it resets, in seconds since 1970; 0 when not given.
+    var resets = 0.0
 }
 
 /// A topic the user or an agent wrote down.

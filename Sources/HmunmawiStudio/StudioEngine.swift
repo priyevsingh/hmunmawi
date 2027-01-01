@@ -292,7 +292,9 @@ public actor StudioEngine {
     public func setOwnPrompt(_ id: String, _ text: String?) throws -> Short {
         try change(id) { s in
             try mustBe(s, .idea, .picture); try notMaking(s)
-            s.ownPrompt = text.flatMap(StudioScript.cleanPrompt)
+            let own = text.flatMap(StudioScript.cleanPrompt)
+            guard (own?.count ?? 0) <= StudioScript.promptMax else { throw StudioError("The prompt can be \(StudioScript.promptMax) characters at most.") }
+            s.ownPrompt = own
         }
     }
 

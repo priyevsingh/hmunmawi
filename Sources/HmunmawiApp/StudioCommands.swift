@@ -28,10 +28,18 @@ enum StudioCommands {
             case "studio-topic-add":
                 try studio.addTopic(app: args["app"] ?? "", text: args["topic"] ?? "")
                 return ["ok": true, "result": "Topic saved. Next: studio-new."]
+            case "studio-account":
+                let all = StudioPrefs.accounts, wanted = StudioScript.clean(args["name"] ?? "", 60)
+                guard let found = all.first(where: { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }) else {
+                    return bad("Give name=<one of: \(all.map(\.name).joined(separator: ", "))>.")
+                }
+                StudioPrefs.use(found.id); studio.settingsChanged()
+                return ["ok": true, "result": "Now using \(found.name). The owner signs in to it on the website."]
             case "studio-new":
                 let app = args["app"] ?? "", topic = args["topic"] ?? "", look = args["look"] ?? ""
                 guard !InputRule.name.clean(app).isEmpty, !topic.isEmpty else { return bad("Give app=<name> and topic=<what the Short is about>.") }
                 if args["prompt"] != nil, args["lines"] == nil { return bad("With prompt=<your video prompt> also give lines=<the words said in each clip>.") }
+                if (args["prompt"]?.count ?? 0) > StudioScript.promptMax { return bad("The prompt can be \(StudioScript.promptMax) characters at most.") }
                 let script = try await words(args, app: app, topic: topic, look: look, agent: agent)
                 var s = try await e.new(app: app, topic: topic, look: look, script: script)
                 if let prompt = args["prompt"] { s = try await e.setOwnPrompt(s.id, prompt) }
@@ -40,6 +48,11 @@ enum StudioCommands {
                 return try await answer(try await start(s, e), e)
             case "studio-look":
                 let s = try await pick(args, e)
+                // An own prompt keeps its own words: an AI never writes them for it.
+                if let prompt = args["prompt"], !prompt.isEmpty, args["lines"] == nil, s.lines.isEmpty || (args["topic"].map { $0 != s.topic } ?? false) || (args["app"].map { $0 != s.app } ?? false) {
+                    return bad("With prompt=<your video prompt> also give lines=<the words said in each clip>.")
+                }
+                if (args["prompt"]?.count ?? 0) > StudioScript.promptMax { return bad("The prompt can be \(StudioScript.promptMax) characters at most.") }
                 if args["app"] != nil || args["topic"] != nil || args["look"] != nil || s.state == .ready || s.state == .clips {
                     if s.state == .ready || s.state == .clips { _ = try await e.backToIdea(s.id) }
                     _ = try await e.setIdea(s.id, app: args["app"], topic: args["topic"], look: args["look"])
@@ -150,6 +163,11 @@ enum StudioCommands {
                 if let c = studio.sites?.credits(site: site) { r["credits_per_short"] = c; r["credits_per_clip"] = studio.site?.creditsPerClip ?? 0; r["prices_from"] = studio.site?.pricesFrom ?? "" }
                 if let left = StudioPrefs.credits { r["credits_left_typed"] = left.left; r["credits_typed_on"] = left.day }
                 if let reset = StudioPrefs.creditsReset { r["credits_reset_at"] = reset.ISO8601Format(); r["credits_reset_passed"] = reset <= .now }
+                let accounts = StudioPrefs.accounts
+                if accounts.count > 1 {
+                    r["account"] = StudioPrefs.account.name
+                    r["accounts"] = accounts.map { ["name": $0.name, "credits_left_typed": $0.left as Any? ?? NSNull(), "resets_at": $0.resets > 0 ? Date(timeIntervalSince1970: $0.resets).ISO8601Format() as Any : NSNull()] }
+                }
                 return ["ok": true, "result": r]
             case "studio-generate": return bad("Only the owner's click on the Studio page can start a paid step.")
             case "studio-publish": return bad("Only the owner's click on the Studio page can start an upload.")

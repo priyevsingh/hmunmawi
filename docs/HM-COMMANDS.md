@@ -42,6 +42,7 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-
 | `release-notify-draft` | app=<name> [version=<ver>] [notes=<text>] | Queue a plain-text release notification batch (`release.notify`) in Log → Needs your OK for the owner's Approve click; never sends directly | messages (and always the owner) |
 | `studio-status` | [id=<Short id>] | Studio: the open Shorts, or one Short with its state, its files and whose turn it is (read only). All studio-* commands answer "Studio is off" until the owner switches it on | nothing |
 | `studio-topics` |  | Ideas for Shorts: saved topics and new versions of the owner's apps (read only) | nothing |
+| `studio-account` | name=<account name> | Switch which video website account is in use (studio-cost lists them) | nothing |
 | `studio-topic-add` | app=<name> topic=<text> | Save a topic for later | nothing |
 | `studio-new` | app=<name> topic=<text> [look=<place and outfit>] [lines=<line 1\|line 2\|line 3\|line 4>] [title=<title>] [about=<description>] | Start a Short. Without lines an AI writes them: the owner's paid AI key only with 'paidVideos' allowed, else Apple's AI on this Mac | nothing |
 | `studio-look` | id=<Short id> [look=<place and outfit>] [app=<name>] [topic=<text>] [lines=<line 1\|line 2\|line 3\|line 4>] | Change the idea of a Short; the picture is made next | nothing |

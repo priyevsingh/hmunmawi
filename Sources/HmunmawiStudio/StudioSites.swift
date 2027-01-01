@@ -75,9 +75,10 @@ public struct StudioScript: Sendable, Equatable {
 
     /// A prompt keeps its line breaks; other control characters go.
     public static func cleanPrompt(_ s: String) -> String? {
-        let plain = String(String.UnicodeScalarView(s.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t" }))
-        let cut = String(plain.trimmingCharacters(in: .whitespacesAndNewlines).prefix(promptMax))
-        return cut.isEmpty ? nil : cut
+        let plain = String(String.UnicodeScalarView(s.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.filter { $0.properties.generalCategory != .control || $0 == "\n" || $0 == "\t" }))
+        // Only real control characters go (an emoji's joiner stays). Length is refused by the engine, never cut.
+        let trimmed = plain.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
     public static let promptMax = 8_000
 

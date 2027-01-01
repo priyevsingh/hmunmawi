@@ -13,9 +13,6 @@ struct StudioForm: View {
     @AppStorage("HMStudioLanguage") private var language = "en-US"
     @AppStorage("HMStudioFolder") private var folder = ""
     @AppStorage("HMStudioYouTube") private var youTube = false
-    @AppStorage("HMStudioCreditsDay") private var creditsDay = ""
-    @AppStorage("HMStudioCreditsResets") private var creditsResets = 0.0
-    @State private var credits = StudioPrefs.credits.map { "\($0.left)" } ?? ""
     @State private var asking = false
 
     var body: some View {
@@ -60,34 +57,7 @@ struct StudioForm: View {
                 LabeledContent("Its address") { TextField("", text: $address, prompt: Text("https://")).multilineTextAlignment(.trailing).frame(width: 320).accessibilityLabel("Address of the video website") }
                 if !address.isEmpty, InputCheck.httpsURL(address) == nil { Text("The address must start with https://").font(.callout).foregroundStyle(Brand.caution) }
             }
-            LabeledContent {
-                HStack {
-                    TextField("", text: $credits, prompt: Text("none")).multilineTextAlignment(.trailing).frame(width: 90).accessibilityLabel("Credits left")
-                    Button("Save") {
-                        let d = UserDefaults.standard
-                        if let n = Int(credits), (0...10_000_000).contains(n) { d.set(n, forKey: "HMStudioCredits"); creditsDay = Date.now.localDay } else { d.removeObject(forKey: "HMStudioCredits"); creditsDay = ""; credits = "" }
-                        // A reset day that has passed belongs to the old number.
-                        if creditsResets > 0, creditsResets <= Date.now.timeIntervalSince1970 { creditsResets = 0 }
-                        studio.settingsChanged()
-                    }.controlSize(.small)
-                }
-            } label: {
-                Text("Credits left")
-                Text(creditsDay.isEmpty ? "The number your video website shows. Only for the estimate on the page." : "You typed this on \(creditsDay).")
-            }
-            LabeledContent {
-                if creditsResets > 0 {
-                    HStack {
-                        DatePicker("Credits reset on", selection: Binding(get: { Date(timeIntervalSince1970: creditsResets) }, set: { creditsResets = $0.timeIntervalSince1970; studio.settingsChanged() }), displayedComponents: [.date, .hourAndMinute]).labelsHidden()
-                        Button("Remove") { creditsResets = 0; studio.settingsChanged() }.controlSize(.small)
-                    }
-                } else {
-                    Button("Add date") { creditsResets = (Calendar.current.date(byAdding: .month, value: 1, to: .now) ?? .now).timeIntervalSince1970; studio.settingsChanged() }.controlSize(.small)
-                }
-            } label: {
-                Text("Credits reset on")
-                Text(creditsResets > 0 ? StudioPrefs.resetText(Date(timeIntervalSince1970: creditsResets)) : "The date and time your video website shows.")
-            }
+            StudioAccountRows(studio: studio)
             }
             Picker("Spoken language", selection: $language) {
                 ForEach(Self.languages, id: \.self) { Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0) }
@@ -130,4 +100,129 @@ struct StudioForm: View {
     }
 
     static let languages = ["en-US", "en-GB", "de-DE", "es-ES", "es-MX", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "zh-CN"]
+}
+
+/// Settings → Studio: the accounts at the video website, and the chosen one's credits.
+private struct StudioAccountRows: View {
+    let studio: StudioModel
+    @AppStorage(StudioPrefs.accountsKey) private var stored = Data()
+    @AppStorage(StudioPrefs.accountKey) private var chosen = ""
+    @State private var name = ""
+    @State private var credits = ""
+
+    var body: some View {
+        // Read `stored` and `chosen`, so the rows follow a change.
+        let _ = (stored, chosen)
+        let all = StudioPrefs.accounts, account = StudioPrefs.account
+        Group {
+            LabeledContent {
+                HStack {
+                    if all.count > 1 { StudioAccountPicker(studio: studio) }
+                    Button("Add account") { add(all) }.controlSize(.small)
+                    if all.count > 1 { Button("Remove") { StudioPrefs.saveAccounts(all.filter { $0.id != account.id }); switched() }.controlSize(.small) }
+                }
+            } label: {
+                Text("Video accounts")
+                Text("Keep each account's credits here. You still sign in to it on the website.")
+            }
+            if all.count > 1 {
+                LabeledContent("Name") {
+                    TextField("", text: $name).multilineTextAlignment(.trailing).frame(width: 220).input(.name, $name).accessibilityLabel("Account name")
+                        .onChange(of: name) { rename() }
+                }
+            }
+            LabeledContent {
+                HStack {
+                    TextField("", text: $credits, prompt: Text("none")).multilineTextAlignment(.trailing).frame(width: 90).accessibilityLabel("Credits left")
+                    Button("Save") { saveCredits() }.controlSize(.small)
+                }
+            } label: {
+                Text("Credits left")
+                Text(account.day.isEmpty ? "The number your video website shows. Only for the estimate on the page." : "You typed this on \(account.day).")
+            }
+            LabeledContent {
+                if account.resets > 0 {
+                    HStack {
+                        DatePicker("Credits reset on", selection: Binding(get: { Date(timeIntervalSince1970: account.resets) }, set: { reset($0.timeIntervalSince1970) }), displayedComponents: [.date, .hourAndMinute]).labelsHidden()
+                        Button("Remove") { reset(0) }.controlSize(.small)
+                    }
+                } else {
+                    Button("Add date") { reset((Calendar.current.date(byAdding: .month, value: 1, to: .now) ?? .now).timeIntervalSince1970) }.controlSize(.small)
+                }
+            } label: {
+                Text("Credits reset on")
+                Text(account.resets > 0 ? StudioPrefs.resetText(Date(timeIntervalSince1970: account.resets)) : "The date and time your video website shows.")
+            }
+        }
+        .onAppear { fill() }
+        .onChange(of: chosen) { fill() }
+    }
+
+    private func fill() {
+        let a = StudioPrefs.account
+        name = a.name; credits = a.left.map { "\($0)" } ?? ""
+    }
+
+    private func add(_ all: [StudioAccount]) {
+        let new = StudioAccount(id: UUID().uuidString, name: StudioPrefs.newAccountName(all))
+        StudioPrefs.saveAccounts(all + [new]); StudioPrefs.use(new.id); switched()
+    }
+
+    private func switched() { fill(); studio.settingsChanged() }
+
+    private func rename() {
+        var a = StudioPrefs.account
+        let clean = StudioScript.clean(name, 60)
+        // Two accounts never share a name: the command picks them by it.
+        guard !clean.isEmpty, clean != a.name, !StudioPrefs.accounts.contains(where: { $0.id != a.id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) else { return }
+        a.name = clean; StudioPrefs.save(a)
+    }
+
+    private func saveCredits() {
+        var a = StudioPrefs.account
+        if let n = Int(credits), (0...10_000_000).contains(n) { a.left = n; a.day = Date.now.localDay } else { a.left = nil; a.day = ""; credits = "" }
+        // A reset day that has passed belongs to the old number.
+        if a.resets > 0, a.resets <= Date.now.timeIntervalSince1970 { a.resets = 0 }
+        StudioPrefs.save(a); studio.settingsChanged()
+    }
+
+    private func reset(_ at: Double) {
+        var a = StudioPrefs.account
+        a.resets = at; StudioPrefs.save(a); studio.settingsChanged()
+    }
+}
+
+/// Which account is in use: one click to switch.
+struct StudioAccountPicker: View {
+    let studio: StudioModel
+    @AppStorage(StudioPrefs.accountsKey) private var stored = Data()
+    @AppStorage(StudioPrefs.accountKey) private var chosen = ""
+    var body: some View {
+        // Read both, so a switch made anywhere else shows here too.
+        let _ = (stored, chosen)
+        Picker("Account", selection: Binding(get: { StudioPrefs.account.id }, set: { StudioPrefs.use($0); studio.settingsChanged() })) {
+            ForEach(StudioPrefs.accounts) { Text($0.name).tag($0.id) }
+        }.labelsHidden().fixedSize().accessibilityLabel("Video account").accessibilityIdentifier("studio.account")
+    }
+}
+
+/// On the Studio page, once there are two accounts: which one to use, and a way to one that still has enough.
+struct StudioAccountBar: View {
+    let studio: StudioModel
+    @AppStorage(StudioPrefs.accountsKey) private var stored = Data()
+    @AppStorage(StudioPrefs.accountKey) private var chosen = ""
+
+    var body: some View {
+        let _ = (stored, chosen)
+        let all = StudioPrefs.accounts
+        if !StudioPrefs.withKey, all.count > 1 {
+            HStack {
+                Text("On the website use").foregroundStyle(.secondary)
+                StudioAccountPicker(studio: studio)
+                if let n = studio.sites?.credits(site: StudioPrefs.site), let other = StudioPrefs.otherAccount(all, than: StudioPrefs.account.id, needing: n) {
+                    Button("Not enough here. Switch to \(other.name) (\(other.left ?? 0))") { StudioPrefs.use(other.id); studio.settingsChanged() }.buttonStyle(.pill)
+                }
+            }
+        }
+    }
 }

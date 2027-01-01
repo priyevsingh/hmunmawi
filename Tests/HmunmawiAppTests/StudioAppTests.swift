@@ -54,7 +54,7 @@ private struct YouTube: StudioTransport {
 
 @MainActor
 @Suite(.serialized) struct StudioAppTests {
-    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage", "HMStudioWay", "HMStudioService", "HMStudioRecord", "HMStudioOpenRuns", "HMStudioGoogle"]
+    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage", "HMStudioWay", "HMStudioService", "HMStudioRecord", "HMStudioOpenRuns", "HMStudioGoogle", "HMStudioAccounts", "HMStudioAccount", "HMStudioCredits", "HMStudioCreditsDay", "HMStudioCreditsResets"]
 
     /// A door of its own, so other suites' models are never swapped.
     private let bridge = AgentBridge()
@@ -125,6 +125,21 @@ private struct YouTube: StudioTransport {
             let first = try #require((r["clips"] as? [[String: Any]])?.first?["text"] as? String)
             #expect(first.hasPrefix(mine) && first.contains("Make only clip 1") && first.contains("One two"))
             if let all = r["all_clips_in_one_message"] as? String { #expect(all == mine) }
+        }
+    }
+
+    @Test func accountsStartFromTheOldEntryAndSwitch() async throws {
+        try await with { _, _ in
+            UserDefaults.standard.set(1050, forKey: "HMStudioCredits"); UserDefaults.standard.set("2027-01-01", forKey: "HMStudioCreditsDay")
+            let first = StudioPrefs.account
+            #expect(StudioPrefs.accounts.count == 1 && first.left == 1050)
+            StudioPrefs.saveAccounts([first, .init(id: "2", name: "Second", left: 400)])
+            #expect(UserDefaults.standard.object(forKey: "HMStudioCredits") == nil && StudioPrefs.credits?.left == 1050)
+            #expect(await hm("studio-account", ["name": "second"])["ok"] as? Bool == true)
+            #expect(StudioPrefs.credits?.left == 400)
+            #expect(await hm("studio-account", ["name": "nobody"])["ok"] as? Bool == false)
+            let cost = try result(await hm("studio-cost"))
+            #expect(cost["account"] as? String == "Second" && (cost["accounts"] as? [Any])?.count == 2)
         }
     }
 
@@ -388,6 +403,20 @@ struct StudioOwnPromptTests {
         #expect(sites.websiteAllClips(short) == "Line one\nLine two")
         #expect(sites.clip(short, 0) == "C hello" && sites.allClips(short).hasPrefix("A "))   // what a paid run sends
         #expect(StudioScript.cleanPrompt(" \n ") == nil)
+        #expect(StudioScript.cleanPrompt("👩\u{200D}💻") == "👩\u{200D}💻")
         #expect(try JSONDecoder().decode(Short.self, from: JSONEncoder().encode(short)).ownPrompt == short.ownPrompt)
+    }
+}
+
+struct StudioAccountTests {
+    @Test func anotherAccountIsOfferedOnlyWhenThisOneCannotAndThatOneCan() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), past = now.timeIntervalSince1970 - 60
+        let all = [StudioAccount(id: "a", name: "A", left: 20), StudioAccount(id: "b", name: "B", left: 300),
+                   StudioAccount(id: "c", name: "C", left: 900), StudioAccount(id: "d", name: "D", left: 5_000, resets: past)]
+        #expect(StudioPrefs.newAccountName([.init(id: "x", name: "Account 2")]) == "Account 1")
+        #expect(StudioPrefs.newAccountName([.init(id: "x", name: "account 1"), .init(id: "y", name: "Account 3")]) == "Account 2")
+        #expect(StudioPrefs.otherAccount(all, than: "a", needing: 100, now: now)?.id == "c")
+        #expect(StudioPrefs.otherAccount(all, than: "b", needing: 100, now: now) == nil)
+        #expect(StudioPrefs.otherAccount(all, than: "a", needing: 10_000, now: now) == nil)
     }
 }

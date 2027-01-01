@@ -228,6 +228,9 @@ private struct StudioIdea: View {
     @State private var own = false
     @State private var ownPrompt = ""
     @State private var turn = 0
+    // The credits line follows the chosen account and its numbers.
+    @AppStorage(StudioPrefs.accountsKey) private var storedAccounts = Data()
+    @AppStorage(StudioPrefs.accountKey) private var chosenAccount = ""
 
     var body: some View {
         StudioSplit {
@@ -247,6 +250,7 @@ private struct StudioIdea: View {
                 Text("Your video prompt. It is sent to the video website exactly as written; add your presenter's picture there.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 TextEditor(text: $ownPrompt).font(.body).frame(minHeight: 120, maxHeight: 220).scrollContentBackground(.hidden).padding(6)
                     .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary.opacity(0.35))).accessibilityLabel("Your video prompt").accessibilityIdentifier("studio.ownPrompt")
+                if ownPrompt.count > StudioScript.promptMax { Text("The prompt can be \(StudioScript.promptMax) characters at most. This one has \(ownPrompt.count).").font(.callout).foregroundStyle(Brand.caution) }
             }
             if typing {
                 Text(own ? "The words said in each clip, as in your prompt. Captions and the check use them." : "What the presenter says, one sentence for each clip of 8 seconds").foregroundStyle(.secondary)
@@ -257,7 +261,7 @@ private struct StudioIdea: View {
             HStack {
                 Button("Make this Short") { Task { await make() } }.buttonStyle(.pillProminent)
                     .disabled(studio.busy != nil || topic.isEmpty || app.isEmpty || (typing && (look.isEmpty || lines.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }))
-                              || (own && StudioScript.cleanPrompt(ownPrompt) == nil))
+                              || (own && (StudioScript.cleanPrompt(ownPrompt) == nil || ownPrompt.count > StudioScript.promptMax)))
                     .accessibilityIdentifier("studio.make")
                 Button("Another idea") { turn += 1; suggest() }.disabled(studio.busy != nil)
                 if !own { Button(typing ? "Let it write the words" : "Write the words myself") { typing.toggle(); openLines() } }
@@ -266,6 +270,7 @@ private struct StudioIdea: View {
                 if let short { StudioStop(studio: studio, id: short.id) }
             }
             if let b = studio.busy { HStack { ProgressView().controlSize(.small); Text(b).foregroundStyle(.secondary) } } else if let c = credits { Text(c).foregroundStyle(.secondary) }
+            StudioAccountBar(studio: studio)
         } right: {
             StudioPicture(url: StudioPrefs.presenter, label: "Your presenter", turn: studio.presenterTurn)
         }
@@ -280,6 +285,7 @@ private struct StudioIdea: View {
     }
 
     private var credits: String? {
+        _ = (storedAccounts, chosenAccount)
         if StudioPrefs.withKey {
             return StudioPrefs.service.map { "Costs up to \(StudioMoney.whole($0).dollars) in two steps, each with its price. \(studio.money.left.dollars) of your limit is left this month." }
         }
@@ -370,6 +376,7 @@ private struct StudioMake: View {
                 }
             }
         }
+        StudioAccountBar(studio: studio)
         if short.clipsArrived > 0 { clips }
         HStack { if isPicture { Button("Show the words") { words = true } }; StudioKeepOld(studio: studio, short: short); StudioStop(studio: studio, id: short.id) }
     }
@@ -430,6 +437,7 @@ private struct StudioWords: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("What the presenter says").font(.title2.weight(.semibold))
+            if short.ownPrompt != nil { Text("You use your own prompt. Changing these words changes the captions, not your prompt: keep the two the same.").font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true) }
             ForEach(lines.indices, id: \.self) { i in
                 TextField("Clip \(i + 1)", text: $lines[i], axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...3).input(.text(400), $lines[i])
             }
