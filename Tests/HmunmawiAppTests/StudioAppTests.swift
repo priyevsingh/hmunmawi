@@ -29,6 +29,15 @@ private struct Helper: StudioHelping {
     }
     func stop() async {}
 }
+/// A video service that never answers with a result; it only counts the calls.
+private final class Service: StudioService, @unchecked Sendable {
+    let calls = Mutex(0)
+    func check(key: String) async -> String? { nil }
+    func make(_ order: StudioOrder, key: String) async -> StudioStarted { calls.withLock { $0 += 1 }; return .open("job") }
+    func collect(_ id: String, part: Int, key: String, to file: URL) async -> StudioCollected {
+        try? Data("x".utf8).write(to: file); return .done(nil)
+    }
+}
 private struct YouTube: StudioTransport {
     func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let json = switch r.url!.path() {
@@ -42,11 +51,12 @@ private struct YouTube: StudioTransport {
 
 @MainActor
 @Suite(.serialized) struct StudioAppTests {
-    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage"]
+    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage", "HMStudioWay", "HMStudioService", "HMStudioRecord", "HMStudioOpenRuns"]
 
     /// A door of its own, so other suites' models are never swapped.
     private let bridge = AgentBridge()
 
+    private nonisolated static let service = Service()
     private func with(_ run: (AppModel, URL) async throws -> Void) async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "hm-studio-\(UUID().uuidString)"), d = UserDefaults.standard
         try FileManager.default.createDirectory(at: dir.appending(path: "Shorts"), withIntermediateDirectories: true)
@@ -57,7 +67,10 @@ private struct YouTube: StudioTransport {
         let e = StudioEngine(.init(index: Rows(), vault: NoVault(), youTube: YouTubeClient(signIn: { #"{"client_id":"a","client_secret":"b","refresh_token":"c"}"# }, transport: YouTube()), helper: Helper(),
                                    privateFolder: dir.appending(path: "private"),
                                    settings: { StudioSettings(root: dir.appending(path: "Shorts"), plan: .init(days: [1, 2, 3, 4, 5, 6, 7], minute: 600), madeForKids: false) },
-                                   wordProblem: { _ in nil }, waitReason: { nil }))
+                                   wordProblem: { _ in nil }, waitReason: { nil },
+                                   paying: StudioPaying(ledger: StudioMoney.ledger, service: { _ in Self.service }, key: { _ in "key" }, chosen: { StudioPrefs.withKey ? StudioPrefs.service : nil },
+                                                        text: { s, n in "\(s.topic) \(n)" }, presenter: { dir.appending(path: "presenter.jpg") })))
+        try Data("me".utf8).write(to: dir.appending(path: "presenter.jpg"))
         try await e.open()
         await StudioModel.shared.attach(testEngine: e)
         defer {
@@ -168,12 +181,61 @@ private struct YouTube: StudioTransport {
         #expect(StudioForm.help("flow", sites).contains("Google recommends"))
     }
 
-    @Test func paidVideosAreNotStartedAndNothingWaits() async throws {
+    @Test func withAWebsiteNothingIsPaidAndNothingWaits() async throws {
         try await with { model, _ in
-            #expect(await hm("studio-generate")["error"] as? String == StudioCommands.noKeyYet)
+            #expect(await hm("studio-generate")["error"] as? String == StudioCommands.noKey)
             #expect(model.waiting.isEmpty)
             #expect(AgentBridge.isAlwaysAsk(command: "studio-generate", args: [:]) && AgentBridge.isAlwaysAsk(command: "studio-publish", args: [:]))
             #expect(AgentPolicy.smartAutoCommands.allSatisfy { !$0.hasPrefix("studio-") })
+            let cost = try result(await hm("studio-cost"))
+            #expect(cost["paid_with_key_usd"] as? Int == 0)
+        }
+    }
+
+    @Test func aPaidStepIsOnlyEverStartedOnThePage() async throws {
+        try await with { model, dir in
+            let d = UserDefaults.standard, studio = StudioModel.shared, calls = { Self.service.calls.withLock { $0 } }, before = calls()
+            d.set("key", forKey: "HMStudioWay"); d.set("gemini", forKey: "HMStudioService")
+            _ = TrustKeeper.start(KeychainSecretStore(), exposed: false)   // in memory: a unit test has no Keychain
+            #expect(StudioMoney.place != nil)
+            let s = try result(await hm("studio-new", ["app": "Example", "topic": "A topic", "look": "A park", "lines": "One two three four five|b|c|d"])), id = try #require(s["id"] as? String)
+            // Before the owner confirmed a limit nothing can even be asked for.
+            #expect(await hm("studio-generate", ["id": id])["ok"] as? Bool == false)
+            try await StudioMoney.ledger.confirm(limit: 10_000_000, spent: 0)
+            let card = await hm("studio-generate", ["id": id])
+            #expect(card["waiting_id"] as? Int64 != nil, "\(card)")
+            #expect(await hm("studio-generate", ["id": id])["waiting_id"] as? Int64 == card["waiting_id"] as? Int64)
+            let job = try #require(model.waiting.first { AppModel.studioShort($0.job) == id }).job
+            await model.approve(job); await model.approveAllNonCritical(); await model.approveBatch([job])
+            #expect(await bridge.handle("studio-generate", ["id": id], agent: "tester", reason: "", approved: true)["ok"] as? Bool == false)
+            #expect(calls() == before)
+            // The owner's click on the page.
+            await studio.open_(id)
+            let offer = try #require(studio.offers.main)
+            #expect(offer.price == 80_000)
+            await studio.pay(offer)
+            for _ in 0..<1_000 where studio.short?.picture == nil { try await Task.sleep(for: .milliseconds(3)); await studio.refresh() }
+            #expect(calls() == before + 1 && studio.offers.main?.count == 4)
+            await studio.settleCards(id, model)
+            #expect(model.waiting.contains { $0.job.id == job.id })                  // the clips still need the owner
+            await studio.pay(try #require(studio.offers.main))
+            await studio.settleCards(id, model)
+            #expect(!model.waiting.contains { $0.job.id == job.id })
+            let cost = try result(await hm("studio-cost"))
+            #expect(cost["paid_with_key_usd"] as? Double == 2.48 && cost["monthly_limit_usd"] as? Double == 10 && cost["make_shorts_by_itself"] as? Bool == false)
+            // No setting, key or record can be reached by a command or an add-on.
+            for area in ["studio-key", "studio-record", "studio-upload"] { #expect(PluginManifest.isReserved(area)) }
+            for key in ["limit", "studio-limit", "make_shorts_by_itself", "HMStudioWay"] { #expect(await hm("set", ["key": key, "value": "1"])["ok"] as? Bool == false) }
+            #expect(await bridge.handle("set-key", ["connection": "studio-key", "field": "gemini", "value": "x"], agent: "tester", reason: "", approved: true)["ok"] as? Bool == false)
+        }
+    }
+
+    @Test func offLooksAtNoRecordAndNoClock() async throws {
+        try await with { model, _ in
+            StudioModel.shared.setOn(false)
+            StudioModel.shared.minute(.now, model)
+            await StudioModel.shared.pickByItself(model)
+            #expect(StudioModel.shared.engine == nil && StudioModel.shared.money == StudioLedger.State() && !StudioModel.shared.outside)
         }
     }
 
@@ -192,11 +254,11 @@ private struct YouTube: StudioTransport {
     @Test func pageAndCommandsDoTheSame() throws {
         let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
         func read(_ p: String) throws -> String { try String(contentsOf: src.appending(path: p), encoding: .utf8) }
-        let engine = Set(try read("HmunmawiStudio/StudioEngine.swift").matches(of: /public func (\w+)\(/).map { String($0.output.1) })
-        let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
+        let engine = Set((try read("HmunmawiStudio/StudioEngine.swift") + read("HmunmawiStudio/StudioPaying.swift")).matches(of: /public func (\w+)\(/).map { String($0.output.1) })
+        let page = try ["StudioPage.swift", "StudioModel.swift", "StudioSettings.swift", "StudioMoney.swift", "StudioPaidViews.swift"].map { try read("HmunmawiApp/" + $0) }.joined()
         let commands = try read("HmunmawiApp/StudioCommands.swift")
         func used(_ text: String) -> Set<String> { Set(text.matches(of: /\b(?:e|engine|\$0)\??\.(\w+)\(/).map { String($0.output.1) }).intersection(engine) }
-        let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover", "shownFiles", "takenFiles"]
+        let housekeeping: Set<String> = ["open", "close", "wake", "rows", "oldOnes", "isSettingCover", "shownFiles", "takenFiles", "collectOnly"]
         #expect(used(page).count > 15)
         #expect(used(page).subtracting(used(commands)).subtracting(housekeeping).isSubset(of: StudioCommands.ownerOnly), "\(used(page).subtracting(used(commands)))")
         #expect(used(commands).isDisjoint(with: StudioCommands.ownerOnly))

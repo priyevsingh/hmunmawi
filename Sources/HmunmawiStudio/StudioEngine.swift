@@ -50,6 +50,8 @@ public struct ShownFiles: Sendable, Equatable {
 /// handled here, never on the main thread. Nothing runs until `open()` is called, and nothing repeats by itself.
 public actor StudioEngine {
     public struct Tools: Sendable {
+        /// Nil: nothing can be paid, only the website is used.
+        public var paying: StudioPaying?
         public var index: any ShortIndex
         public var vault: any StudioVault
         public var youTube: YouTubeClient
@@ -65,9 +67,9 @@ public actor StudioEngine {
         public var pause: @Sendable (Duration) async throws -> Void
         public init(index: any ShortIndex, vault: any StudioVault, youTube: YouTubeClient, helper: any StudioHelping, privateFolder: URL,
                     settings: @escaping @Sendable () -> StudioSettings, wordProblem: @escaping @Sendable (String) -> String? = { _ in nil },
-                    waitReason: @escaping @Sendable () -> String? = { nil }, now: @escaping @Sendable () -> Date = { .now },
+                    waitReason: @escaping @Sendable () -> String? = { nil }, paying: StudioPaying? = nil, now: @escaping @Sendable () -> Date = { .now },
                     pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
-            self.index = index; self.vault = vault; self.youTube = youTube; self.helper = helper; self.privateFolder = privateFolder
+            self.paying = paying; self.index = index; self.vault = vault; self.youTube = youTube; self.helper = helper; self.privateFolder = privateFolder
             self.settings = settings; self.wordProblem = wordProblem; self.waitReason = waitReason; self.now = now; self.pause = pause
         }
     }
@@ -78,6 +80,12 @@ public actor StudioEngine {
         /// Worth a notification when the page isn't open.
         case ready(String), stuck(String), scheduled(String)
         case uploading(Bool)
+        /// A paid call is on its way right now: the app shouldn't quit.
+        case paying(Bool)
+        /// Paid results are still to be fetched from the service, also after a restart.
+        case collecting(Bool)
+        /// The new picture is there and waits for the owner.
+        case look(String)
     }
 
     public static let onYouTubeText = "This video is already on YouTube."
@@ -86,9 +94,9 @@ public actor StudioEngine {
 
     let tools: Tools
     public nonisolated let events: AsyncStream<Event>
-    private let tell: AsyncStream<Event>.Continuation
-    private var table: [String: ShortRow] = [:]
-    private var opened = false
+    let tell: AsyncStream<Event>.Continuation
+    var table: [String: ShortRow] = [:]
+    var opened = false
     private var shown: [UUID: ShownShort] = [:]
     /// What the owner last saw at Watch, per Short.
     private var seen: [String: Approval] = [:]
@@ -101,6 +109,11 @@ public actor StudioEngine {
     private var upload: (id: String, task: Task<Void, Never>)?
     private var asking: Task<Void, Never>?
     private var covers: [String: Task<Void, Never>] = [:]
+    // Paid runs (StudioPaying.swift).
+    var offers: [UUID: PaidOffer] = [:]
+    var making: [String: Task<Void, Never>] = [:]
+    var gathering: [String: Task<Void, Never>] = [:]
+    var uncollected: Set<String> = []
 
     public init(_ tools: Tools) {
         self.tools = tools
@@ -126,11 +139,21 @@ public actor StudioEngine {
         for row in table.values.sorted(by: { $0.updated < $1.updated }) where row.state == .finishing { queue.append(row.id) }
         next()
         askAgain()
+        await recover()
     }
 
-    /// Studio was switched off: nothing new starts, sending ends at once.
+    /// Studio is off and paid results are still at the service: they are fetched, then nothing runs any more.
+    public func collectOnly() async throws {
+        guard !opened else { return }
+        for row in try await tools.index.rows() where table[row.id] == nil { table[row.id] = row }
+        await recover()
+        while let t = gathering.values.first { await t.value }
+    }
+
+    /// Studio was switched off: nothing new starts, sending ends at once. A paid call is left to
+    /// finish and paid results are still fetched, because their money is spent.
     public func close() async {
-        opened = false; queue = []; shown = [:]; asking?.cancel(); asking = nil
+        opened = false; offers = [:]; queue = []; shown = [:]; asking?.cancel(); asking = nil
         for task in covers.values { task.cancel() }
         if let u = upload { _ = try? await stop(u.id) }
         workTask?.cancel()
@@ -165,7 +188,7 @@ public actor StudioEngine {
 
     // MARK: The file of one Short
 
-    private func load(_ id: String) throws -> (short: Short, folder: URL) {
+    func load(_ id: String) throws -> (short: Short, folder: URL) {
         guard let row = table[id] else { throw StudioError("There is no Short with this id.") }
         let folder = URL(fileURLWithPath: row.folder, isDirectory: true)
         guard ShortFile.exists(folder) else {
@@ -182,7 +205,7 @@ public actor StudioEngine {
         return (short, folder)
     }
 
-    private func keep(_ row: ShortRow) {
+    func keep(_ row: ShortRow) {
         table[row.id] = row
         let index = tools.index
         Task { try? await index.put(row) }
@@ -190,7 +213,7 @@ public actor StudioEngine {
 
     /// Reads, changes and saves in one go; nothing else can come in between.
     @discardableResult
-    private func change(_ id: String, _ edit: (inout Short) throws -> Void) throws -> Short {
+    func change(_ id: String, _ edit: (inout Short) throws -> Void) throws -> Short {
         let (before, folder) = try load(id)
         var s = before
         try edit(&s)
@@ -206,18 +229,23 @@ public actor StudioEngine {
         var row = table[s.id] ?? ShortRow(id: s.id, folder: folder.path, state: s.state, title: s.title, app: s.app, updated: s.updated)
         row.folder = folder.path; row.state = s.state; row.title = s.title.isEmpty ? s.topic : s.title; row.app = s.app
         row.publicAt = s.upload?.approval.publicAt ?? s.publicAt; row.updated = s.updated; row.videoID = s.upload?.videoID; row.missing = false
+        row.runs = s.runs?.count
         keep(row)
         tell.yield(.changed(s.id))
     }
 
-    private func mustBe(_ s: Short, _ states: ShortState...) throws {
+    func mustBe(_ s: Short, _ states: ShortState...) throws {
         if s.state.isOnYouTube { throw StudioError(Self.onYouTubeText) }
         guard states.contains(s.state) else {
             throw StudioError(s.state == .stopped ? "This Short is stopped. Continue it first." : "That isn't possible at this step.")
         }
     }
 
-    private func enoughSpace(_ folder: URL) throws {
+    func notMaking(_ s: Short) throws {
+        if s.isMaking { throw StudioError("The service is still making this. Wait until it is here, or stop it.") }
+    }
+
+    func enoughSpace(_ folder: URL) throws {
         guard StudioFolder(folder).freeBytes() >= StudioRules.freeBytesNeeded else { throw StudioError("There isn't enough free space: 2 GB are needed for a Short.") }
     }
 
@@ -248,7 +276,7 @@ public actor StudioEngine {
 
     public func setScript(_ id: String, _ script: StudioScript) throws -> Short {
         try change(id) { s in
-            try mustBe(s, .idea, .picture)
+            try mustBe(s, .idea, .picture); try notMaking(s)
             if let p = tools.wordProblem(script.lines.joined(separator: "\n")) { throw StudioError("Words you never use: \(p)") }
             apply(script, to: &s)
             s.clips = []
@@ -257,7 +285,7 @@ public actor StudioEngine {
 
     public func setIdea(_ id: String, app: String? = nil, topic: String? = nil, look: String? = nil) throws -> Short {
         try change(id) { s in
-            try mustBe(s, .idea, .picture)
+            try mustBe(s, .idea, .picture); try notMaking(s)
             let oldTopic = s.topic, oldApp = s.app
             if let app { s.app = StudioScript.clean(app, 100) }
             if let topic, case let t = StudioScript.clean(topic, 200), !t.isEmpty { s.topic = t }
@@ -285,7 +313,7 @@ public actor StudioEngine {
         try change(id) { s in try mustBe(s, .picture, .clips); s.openedSite = tools.now(); s.refused = [] }
     }
 
-    private func checked(_ intake: StudioIntake, _ folder: URL) async throws -> [StudioIntake.Answer] {
+    func checked(_ intake: StudioIntake, _ folder: URL) async throws -> [StudioIntake.Answer] {
         try await myTurn { [tools] in try await tools.helper.check(intake, folder) }
     }
 
@@ -298,7 +326,7 @@ public actor StudioEngine {
     }
 
     /// Copies a file into the Short's folder without opening it. Links and anything but normal files are refused.
-    private func bring(_ file: URL, into folder: URL) throws -> String {
+    func bring(_ file: URL, into folder: URL) throws -> String {
         let end = file.pathExtension.lowercased(), name = StudioScript.clean(file.lastPathComponent, 80)
         guard StudioRules.pictureEndings.contains(end) || StudioRules.clipEndings.contains(end) else { throw StudioError("“\(name)” isn't a normal picture or video.") }
         let v = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
@@ -309,14 +337,14 @@ public actor StudioEngine {
         return raw
     }
 
-    private func drop(_ names: [String?], _ folder: URL) {
+    func drop(_ names: [String?], _ folder: URL) {
         for name in names.compactMap({ $0 }) where !name.contains("/") { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
     }
 
     /// Takes in files from the website: each is checked by the helper first and shown before it is used.
     public func add(_ files: [URL], to id: String, clip: Int? = nil) async throws -> Short {
         let (start, folder) = try load(id)
-        try mustBe(start, .picture, .clips)
+        try mustBe(start, .picture, .clips); try notMaking(start)
         try enoughSpace(folder)
         if let clip, !start.clips.indices.contains(clip) { throw StudioError("There is no clip \(clip + 1).") }
         let wantsPicture = start.state == .picture
@@ -336,7 +364,7 @@ public actor StudioEngine {
         defer { drop(leftover, folder) }
         let result = try change(id) { s in
             // Stopped or moved on while the files were being checked: they aren't used.
-            guard s.state == start.state, s.redo == start.redo else { throw StudioError("This Short moved on in the meantime, so the files weren't used.") }
+            guard s.state == start.state, s.redo == start.redo, !s.isMaking else { throw StudioError("This Short moved on in the meantime, so the files weren't used.") }
             for a in answers {
                 let name = names[a.file] ?? "A file"
                 if let p = a.problem { refused.append(p.replacingOccurrences(of: a.file, with: name)); continue }
@@ -369,7 +397,7 @@ public actor StudioEngine {
     /// "Yes, make the video". `picture` is the one that was on screen.
     public func usePicture(_ id: String, _ picture: String) throws -> Short {
         try change(id) { s in
-            try mustBe(s, .picture)
+            try mustBe(s, .picture); try notMaking(s)
             guard s.picture == picture else { throw StudioError(Self.changedText) }
             s.state = .clips; s.openedSite = nil; s.refused = []
         }
@@ -377,7 +405,7 @@ public actor StudioEngine {
 
     public func anotherPicture(_ id: String) throws -> Short {
         let (s, folder) = try load(id)
-        try mustBe(s, .picture, .clips)
+        try mustBe(s, .picture, .clips); try notMaking(s)
         let made = try change(id) { $0.state = .picture; $0.picture = nil; $0.openedSite = nil; $0.redo = nil }
         drop([s.picture], folder)
         return made
@@ -385,7 +413,7 @@ public actor StudioEngine {
 
     public func removeClip(_ id: String, _ n: Int) throws -> Short {
         let (s, folder) = try load(id)
-        try mustBe(s, .clips)
+        try mustBe(s, .clips); try notMaking(s)
         guard s.clips.indices.contains(n), let old = s.clips[n] else { throw StudioError("There is no clip \(n + 1).") }
         let made = try change(id) { $0.clips[n] = nil }
         drop([old.file, old.picture], folder)
@@ -395,7 +423,7 @@ public actor StudioEngine {
     /// Websites give files any name, so two clips can arrive the wrong way round.
     public func swapClips(_ id: String, _ a: Int, _ b: Int) throws -> Short {
         try change(id) { s in
-            try mustBe(s, .clips)
+            try mustBe(s, .clips); try notMaking(s)
             guard s.clips.indices.contains(a), s.clips.indices.contains(b) else { throw StudioError("There is no such clip.") }
             s.clips.swapAt(a, b)
         }
@@ -404,7 +432,7 @@ public actor StudioEngine {
     /// "Use these clips". `pictures` are the ones that were on screen.
     public func useClips(_ id: String, _ pictures: [String]) throws -> Short {
         let s = try change(id) { s in
-            try mustBe(s, .clips)
+            try mustBe(s, .clips); try notMaking(s)
             guard s.clipsMissing.isEmpty, !s.clips.isEmpty else { throw StudioError("Not all clips are there yet.") }
             guard s.clips.map({ $0?.picture }) == pictures else { throw StudioError(Self.changedText) }
             s.state = .finishing; s.redo = nil; s.refused = []; s.openedSite = nil
@@ -482,7 +510,7 @@ public actor StudioEngine {
         return StudioProject(clips: clips, end: end, language: s.language)
     }
 
-    private func finish(_ id: String) {
+    func finish(_ id: String) {
         // Also while it is still being worked on: that round may have ended for this Short already.
         if !queue.contains(id) { queue.append(id) }
         next()
@@ -540,7 +568,7 @@ public actor StudioEngine {
         }
     }
 
-    private func fail(_ id: String, _ text: String, _ way: Short.Problem.Way, back: ShortState, _ edit: (inout Short) -> Void = { _ in }) {
+    func fail(_ id: String, _ text: String, _ way: Short.Problem.Way, back: ShortState, _ edit: (inout Short) -> Void = { _ in }) {
         guard let s = try? change(id, { s in
             guard !s.state.isOver else { return }
             s.state = .problem; s.resume = back; s.problem = .init(text: text, way: way); edit(&s)
@@ -581,11 +609,13 @@ public actor StudioEngine {
         return s
     }
 
-    public func backToIdea(_ id: String) throws -> Short { try change(id) { s in try mustBe(s, .picture, .clips, .ready); s.state = .idea } }
+    public func backToIdea(_ id: String) throws -> Short { try change(id) { s in try mustBe(s, .picture, .clips, .ready); try notMaking(s); s.state = .idea } }
 
-    public func save(_ id: String) throws -> Short {
+    /// `byOwner`: the button on the page, which also ends the app's own work on this Short.
+    public func save(_ id: String, byOwner: Bool = false) async throws -> Short {
         let s = try change(id) { s in if s.state == .saved { return }; try mustBe(s, .ready); s.state = .saved }
         shown = shown.filter { $0.value.approval.shortID != id }
+        if byOwner { await tools.paying?.ledger.closeAuto(id) }
         return s
     }
 
@@ -677,6 +707,7 @@ public actor StudioEngine {
             now.state = .approved; now.problem = nil; now.resume = nil; now.note = nil
         }
         startUpload(s.approval)
+        await tools.paying?.ledger.closeAuto(id)
         return now
     }
 
@@ -873,7 +904,13 @@ public actor StudioEngine {
 
     // MARK: Stop and continue
 
-    public func stop(_ id: String) async throws -> Short? {
+    public func stop(_ id: String, byOwner: Bool = false) async throws -> Short? {
+        // Anyone's Stop ends the click-free runs for good; only the owner's makes room for the next automatic Short.
+        if let ledger = tools.paying?.ledger, table[id]?.state.isOnYouTube != true {
+            await ledger.endFree(id)
+            if byOwner { await ledger.closeAuto(id); if table[id] == nil { return nil } }
+        }
+        offers = offers.filter { $0.value.short != id }
         guard let row = table[id] else { throw StudioError("There is no Short with this id.") }
         shown = shown.filter { $0.value.approval.shortID != id }
         queue.removeAll { $0 == id }; hurry.remove(id)
@@ -914,8 +951,11 @@ public actor StudioEngine {
             s.state = s.state == .saved ? .ready : s.resume ?? .idea
             if [.approved, .uploading, .problem, .stopped].contains(s.state) { s.state = .ready }
             s.resume = nil; s.problem = nil; s.note = nil
+            if let lost = s.lost, !s.isMaking { s.refused = [lost]; s.lost = nil }
+            if s.state == .clips, s.paid == true, !s.isMaking, s.clipsMissing.isEmpty, !s.clips.isEmpty { s.state = .finishing; s.redo = nil }
         }
         if s.state == .finishing { finish(id) }
+        if s.isMaking { Task { await self.recover(only: id) } }
         return s
     }
 
@@ -960,6 +1000,7 @@ public actor StudioEngine {
             if [.approved, .uploading].contains(s.state) { s.state = .problem; s.resume = .ready; s.problem = .init(text: "The upload was cut off. Look at the Short once more to continue it.", way: .continueUpload) }
         }
         if now.state == .finishing { finish(now.id) }
+        if now.isMaking || uncollectedOrWaiting(now.id) { Task { await self.recover(only: now.id) } }
         tell.yield(.changed(now.id))
         return now
     }

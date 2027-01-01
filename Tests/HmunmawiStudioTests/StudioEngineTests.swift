@@ -112,26 +112,35 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
 struct Studio {
     let root: URL, index: FakeIndex, vault = FakeVault(), helper = FakeHelper(), youTube = FakeYouTube()
     let clock = Box(Date(timeIntervalSince1970: 1_800_000_000)), settings: Box<StudioSettings>, wait = Box<String?>(nil), signIn = Box(#"{"client_id":"a","client_secret":"b","refresh_token":"c"}"#)
-    let engine: StudioEngine
+    let engine: StudioEngine, service = FakeService(), purse: Purse, chosen = Box<StudioServiceID?>(.gemini), prompt = Box("Say")
 
     init(root: URL? = nil, index: FakeIndex = FakeIndex()) throws {
         let root = try root ?? SyntheticMedia.folder()
         self.root = root; self.index = index
         settings = Box(StudioSettings(root: root.appending(path: "Shorts"), plan: .init(days: [1, 2, 3, 4, 5, 6, 7], minute: 19 * 60), madeForKids: false))
-        engine = Self.make(root, index, vault, helper, youTube, clock, settings, wait, signIn)
+        purse = Purse(clock)
+        let d = root.appending(path: "in"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("me".utf8).write(to: d.appending(path: "presenter.jpg"))
+        engine = Self.make(root, index, vault, helper, youTube, clock, settings, wait, signIn, Self.paying(root, purse, service, chosen, prompt))
+    }
+    static func paying(_ root: URL, _ purse: Purse, _ service: FakeService, _ chosen: Box<StudioServiceID?>, _ prompt: Box<String>) -> StudioPaying {
+        StudioPaying(ledger: purse.open(), service: { _ in service }, key: { _ in service.key.now }, chosen: { chosen.now },
+                     text: { s, n in n == PaidRun.picture ? "\(prompt.now) \(s.look)" : "\(prompt.now) \(s.lines[n].text)" }, presenter: { root.appending(path: "in/presenter.jpg") })
     }
     static func make(_ root: URL, _ index: FakeIndex, _ vault: FakeVault, _ helper: FakeHelper, _ youTube: FakeYouTube, _ clock: Box<Date>, _ settings: Box<StudioSettings>,
-                     _ wait: Box<String?>, _ signIn: Box<String>) -> StudioEngine {
+                     _ wait: Box<String?>, _ signIn: Box<String>, _ paying: StudioPaying) -> StudioEngine {
         StudioEngine(.init(index: index, vault: vault, youTube: YouTubeClient(signIn: { signIn.now }, transport: youTube, now: { clock.now }), helper: helper,
                            privateFolder: root.appending(path: "private"), settings: { settings.now }, wordProblem: { $0.contains("neverword") ? "neverword" : nil },
-                           waitReason: { wait.now }, now: { clock.now }, pause: { _ in try Task.checkCancellation(); await Task.yield() }))
+                           waitReason: { wait.now }, paying: paying, now: { clock.now }, pause: { _ in try Task.checkCancellation(); await Task.yield() }))
     }
     /// The app quits and opens again: a new engine over the same disk, database and Keychain.
     func reopened() async throws -> StudioEngine {
         try await settle()
-        let e = Self.make(root, index, vault, helper, youTube, clock, settings, wait, signIn)
+        let e = fresh()
         try await e.open(); return e
     }
+    /// A new engine that isn't opened yet, as at a start with Studio off.
+    func fresh(_ other: FakeIndex? = nil) -> StudioEngine { Self.make(root, other ?? index, vault, helper, youTube, clock, settings, wait, signIn, Self.paying(root, purse, service, chosen, prompt)) }
     /// Lets the row writes reach the index.
     func settle() async throws { try await Task.sleep(for: .milliseconds(20)) }
     func file(_ name: String, _ text: String) throws -> URL {
@@ -581,7 +590,7 @@ struct Studio {
         let next = try await s.idea()
         #expect(await s.engine.folder(next)?.path.contains("Elsewhere") == true)
         // A restored database without the row: the folder brings it back.
-        let e = Studio.make(s.root, FakeIndex(), s.vault, s.helper, s.youTube, s.clock, s.settings, s.wait, s.signIn); try await e.open()
+        let e = s.fresh(FakeIndex()); try await e.open()
         #expect(try await e.found(folder).id == id)
     }
 

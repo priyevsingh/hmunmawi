@@ -686,6 +686,10 @@ final class AgentBridge {
         var studioCard: Short?
         if command == "studio-generate" || command == "studio-publish" {
             guard !approved else { return ["ok": false, "error": "This is decided on the Studio page, never from a card."] }
+            if command == "studio-generate", let done = await StudioCommands.carryOnByItself(args, agent: agent) {
+                await model.recordAgent(agent: agent, command: command)
+                return Self.labelled(command, done)
+            }
             let r = await StudioCommands.beforeWaiting(command, args, waiting: model.waiting)
             if let answer = r.answer { return Self.labelled(command, answer) }
             studioCard = r.short
@@ -716,7 +720,7 @@ final class AgentBridge {
             // A change to watch keeps the day it was asked about, not the day you approve it.
             if command == "change-add", parked["date"] == nil { parked["date"] = Date.now.localDay }
             if let s = studioCard {
-                let id = await model.parkAgentRequest(command: command, args: ["id": s.id], agent: agent, reason: reason, summary: "\(agent) asks you to watch “\(s.title)” and decide whether it goes to YouTube")
+                let id = await model.parkAgentRequest(command: command, args: ["id": s.id], agent: agent, reason: reason, summary: command == "studio-generate" ? "\(agent) asks you to look at “\(s.title)” and decide whether its next step is made and paid" : "\(agent) asks you to watch “\(s.title)” and decide whether it goes to YouTube")
                 return ["ok": true, "waiting": "Waiting for the owner on the Studio page. It can't be approved anywhere else.", "waiting_id": id ?? NSNull()]
             }
             let id = await model.parkAgentRequest(command: command, args: parked, agent: agent, reason: reason, summary: summary)
@@ -1487,8 +1491,8 @@ enum AgentGuide {
         ["name": "studio-save", "args": "[id=<Short id>]", "does": "Keep the finished video in its folder without uploading it", "needs": "nothing"],
         ["name": "studio-stop", "args": "[id=<Short id>]", "does": "Stop a Short. A video that is on YouTube already stays there", "needs": "nothing"],
         ["name": "studio-results", "does": "Public Shorts with their views (read only)", "needs": "nothing"],
-        ["name": "studio-cost", "does": "Expected website credits for a Short, and the credits left the owner typed (read only)", "needs": "nothing"],
-        ["name": "studio-generate", "args": "[id=<Short id>]", "does": "Make the videos with the owner's own key. Not in this version: it says so and starts nothing", "needs": "paidVideos; always waits for the owner"],
+        ["name": "studio-cost", "does": "What a Short costs: with the owner's key the counted cost, the monthly limit, the prices and whether the app makes Shorts by itself; on a website the expected credits (read only)", "needs": "nothing"],
+        ["name": "studio-generate", "args": "[id=<Short id>]", "does": "Ask the owner to start the next paid step (the picture or the clips) with their own key. The card only opens the Studio page with its price; the owner's click there counts. Only the app's own Short from \"Make Shorts by itself\" goes on without a click", "needs": "paidVideos; otherwise always waits for the owner"],
         ["name": "studio-publish", "args": "[id=<Short id>]", "does": "Ask the owner to watch the Short and schedule it on YouTube. The card only opens the Studio page; the owner's click there counts", "needs": "uploadVideos; always waits for the owner"],
         ["name": "deals-list|deals-links", "args": "[app=<name>]", "does": "List free deal directories and tracked submissions (`deals-list`), or copy-ready live listed URLs (`deals-links`) (read only)", "needs": "nothing"],
         ["name": "deals-prepare-pr", "args": "submission_id=<id>", "does": "Run pre-flight checks and queue a `deal.pr` item in Log → Needs your OK for the owner's Open PR click; never opens a PR directly", "needs": "releases (and always the owner)"],

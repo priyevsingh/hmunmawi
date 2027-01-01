@@ -19,7 +19,7 @@ struct StudioPage: View {
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("studio.message")
                 }
                 KitCard { hero.frame(minHeight: 430) }
-                if !studio.rows.isEmpty {
+                if !studio.rows.isEmpty || studio.money.auto != nil {
                     HStack(alignment: .top, spacing: 16) { StudioComing(studio: studio); StudioResults(studio: studio) }
                 }
             }
@@ -95,7 +95,7 @@ private struct StudioSplit<Left: View, Right: View>: View {
     }
 }
 
-private struct StudioTitle: View {
+struct StudioTitle: View {
     let text: String
     var sub: String?
     var body: some View {
@@ -128,10 +128,10 @@ private struct StudioRow<V: View>: View {
     }
 }
 
-private struct StudioStop: View {
+struct StudioStop: View {
     let studio: StudioModel, id: String
     var body: some View {
-        Button("Stop") { Task { await studio.act { _ = try await $0.stop(id) } } }.accessibilityIdentifier("studio.stop")
+        Button("Stop") { Task { await studio.act { _ = try await $0.stop(id, byOwner: true) } } }.accessibilityIdentifier("studio.stop")
     }
 }
 
@@ -147,8 +147,10 @@ private struct StudioSetup: View {
             StudioRow(title: "Your presenter", sub: "One picture you have the rights to use") {
                 if studio.hasPresenter { done } else { Button("Choose picture") { asking = true }.disabled(studio.busy != nil) }
             }
-            StudioRow(title: "How videos are made", sub: "On a video website you already use, with your own account there") {
-                if StudioPrefs.siteChosen { done } else { StudioSitePicker(studio: studio) }
+            StudioRow(title: "How videos are made", sub: StudioPrefs.withKey ? "With your own key. Add it and confirm your monthly limit in Studio settings" : "On a video website you already use, with your own account there, or with your own key") {
+                if StudioPrefs.withKey ? studio.keyReady : StudioPrefs.siteChosen { done } else {
+                    HStack { if !StudioPrefs.withKey { StudioSitePicker(studio: studio) }; StudioSettingsButton(title: StudioPrefs.withKey ? "Open settings" : "Use my key") }
+                }
             }
             StudioRow(title: "Your YouTube channel", sub: "You can skip this and just save the videos") {
                 if StudioPrefs.youTubeAnswered { done } else {
@@ -177,7 +179,7 @@ struct StudioSitePicker: View {
             ForEach(studio.sites?.sites ?? []) { Text($0.name).tag($0.id) }
         }
         .labelsHidden().fixedSize()
-        .onChange(of: site) { _, v in if !v.isEmpty { UserDefaults.standard.set(v, forKey: "HMStudioSite"); studio.settingsChanged() } }
+        .onChange(of: site) { _, v in if !v.isEmpty { UserDefaults.standard.set(v, forKey: "HMStudioSite"); UserDefaults.standard.set("site", forKey: "HMStudioWay"); studio.settingsChanged() } }
     }
 }
 
@@ -296,6 +298,9 @@ private struct StudioIdea: View {
     }
 
     private var credits: String? {
+        if StudioPrefs.withKey {
+            return StudioPrefs.service.map { "Costs up to \(StudioMoney.whole($0).dollars) in two steps, each with its price. \(studio.money.left.dollars) of your limit is left this month." }
+        }
         guard let n = studio.sites?.credits(site: StudioPrefs.site) else { return nil }
         return StudioPrefs.credits.map { "Uses about \(n) of your \($0.left) credits." } ?? "Uses about \(n) credits at the video website."
     }
@@ -330,19 +335,21 @@ private struct StudioMake: View {
     @State private var texts = false
     @State private var over = false
 
+    /// With the owner's key; clips that are all there already are used the same way as from a website.
+    private var paid: Bool { short.isMaking || (StudioPrefs.withKey && !(short.state == .clips && short.clipsMissing.isEmpty)) }
     private var picture: URL? { short.picture.flatMap { studio.folder?.appending(path: $0) } }
     private var add: URL? { StudioCommands.addPicture(short, studio.folder) }
 
     var body: some View {
         StudioSplit {
-            if short.state == .picture, let p = short.picture { look(p) } else if short.state == .clips, short.clipsMissing.isEmpty { got } else { press }
+            if paid { StudioPaidStep(studio: studio, short: short) { words = true } } else if short.state == .picture, let p = short.picture { look(p) } else if short.state == .clips, short.clipsMissing.isEmpty { got } else { press }
             if !short.warnings.isEmpty { Label(short.warnings.joined(separator: " "), systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true) }
             if !short.refused.isEmpty { Text(short.refused.joined(separator: "\n")).font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true) }
             if let b = studio.busy { HStack { ProgressView().controlSize(.small); Text(b).foregroundStyle(.secondary) } }
         } right: {
             if let picture, short.state == .clips && (short.clipsArrived > 0 || over == false) || short.picture != nil && short.state == .picture {
                 StudioPicture(url: picture, label: short.state == .picture ? "The new picture" : "The picture you chose")
-            } else { StudioEmpty(text: "Drop the \(short.state == .picture ? "picture" : "clips") here\nif it doesn't appear by itself") }
+            } else { StudioEmpty(text: paid ? "Your \(short.state == .picture ? "picture" : "video") will appear here" : "Drop the \(short.state == .picture ? "picture" : "clips") here\nif it doesn't appear by itself") }
         }
         .contentShape(.rect)
         .dropDestination(for: URL.self) { files, _ in
@@ -509,12 +516,17 @@ private struct StudioWatch: View {
     /// With a fixed version on screen, exactly its values are shown, and its button sends exactly those.
     private var shown: ShownShort? { studio.shown }
 
+    private var newClip: String {
+        if StudioPrefs.withKey, let s = StudioPrefs.service { return "A new clip costs up to \(StudioPrices.of(s).clip.dollars); you see the price again before it is made." }
+        return studio.site?.creditsPerClip.map { "A new clip costs about \($0) credits." } ?? "A new clip is made on the video website."
+    }
+
     var body: some View {
         StudioSplit {
             switch change {
             case .none: watch
             case .pick:
-                StudioTitle(text: "What should change?", sub: "Title, text, time and app screen are free. \(studio.site?.creditsPerClip.map { "A new clip costs about \($0) credits." } ?? "A new clip is made on the video website.")")
+                StudioTitle(text: "What should change?", sub: "Title, text, time and app screen are free. \(newClip)")
                 HStack { Button("Title, text or time") { texts = true }; Button("App screen") { change = .screen }; Button("One clip") { change = .clip }
                     Button("The idea") { Task { await studio.act { _ = try await $0.backToIdea(short.id) } } } }
                 Button("Keep it as it is") { change = .none }.buttonStyle(.pillProminent)
@@ -587,7 +599,7 @@ private struct StudioWatch: View {
     }
 
     private func value(_ t: String) -> some View { Text(t).foregroundStyle(.secondary).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
-    private func save() { Task { await studio.act { _ = try await $0.save(short.id) } } }
+    private func save() { Task { await studio.act { _ = try await $0.save(short.id, byOwner: true) } } }
     static func day(_ d: Date) -> String { d.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) }
 }
 
@@ -719,10 +731,14 @@ private struct StudioProblem: View {
                     Button("It isn't there") { go { _ = try await $0.settle(short.id, isThere: false) } }
                 case .continueUpload: Button("Continue") { go { _ = try await $0.carryOn(short.id) } }.buttonStyle(.pillProminent)
                 case .newTime: Button("Pick a new time") { go { _ = try await $0.carryOn(short.id) } }.buttonStyle(.pillProminent)
+                case .payAgain:
+                    if StudioPrefs.withKey { StudioPayButton(studio: studio, title: "Try again", offer: studio.offers.main, main: true) }
+                    else { Button("Carry on") { go { _ = try await $0.carryOn(short.id) } }.buttonStyle(.pillProminent) }
                 case .finishAgain, nil: Button("Try again") { go { _ = try await $0.carryOn(short.id) } }.buttonStyle(.pillProminent)
                 }
                 StudioStop(studio: studio, id: short.id)
             }
+            if short.problem?.way == .payAgain, let p = studio.offers.problem { Text(p).font(.callout).foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true); StudioSettingsButton(title: "Open Studio settings") }
         } right: { StudioPicture(url: short.picture.flatMap { studio.folder?.appending(path: $0) }, label: "The picture you chose") }
     }
     private func go(_ step: @escaping (StudioEngine) async throws -> Void) { Task { await studio.act(nil, step) } }
@@ -737,10 +753,11 @@ private struct StudioComing: View {
         KitCard {
             CardHeader(symbol: "calendar", title: "Coming up", tint: Brand.Category.video,
                        info: "Every Short that isn't public yet: unfinished, ready, scheduled, saved or stopped.\nSource: your Shorts folder on this Mac\nAs of: now")
+            StudioLostAuto(studio: studio)
             if rows.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
             ForEach(rows.prefix(8)) { r in
                 Button { Task { await studio.open_(r.id) } } label: {
-                    HStack { Text(r.title.isEmpty ? "New Short" : r.title).lineLimit(1); Spacer(); Text(Self.state(r)).foregroundStyle(r.missing || r.state == .problem ? Brand.caution : Brand.secondaryText) }.contentShape(.rect)
+                    HStack { Text(r.title.isEmpty ? "New Short" : r.title).lineLimit(1); if studio.money.auto?.id == r.id { Text("by itself").font(.callout).foregroundStyle(.secondary) }; Spacer(); Text(Self.state(r)).foregroundStyle(r.missing || r.state == .problem ? Brand.caution : Brand.secondaryText) }.contentShape(.rect)
                 }.buttonStyle(.plain).disabled(r.missing)
                 if r.missing {
                     HStack { Button("Find folder") { Task { await studio.findFolder() } }; if !r.state.isOver { StudioStop(studio: studio, id: r.id) } }.controlSize(.small)

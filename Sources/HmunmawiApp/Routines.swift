@@ -360,6 +360,7 @@ final class Routines {
         guard let model, !model.isDemo, model.liveStore != nil else { return }
         await noteMissed(now: now)
         await model.retryTrustKey()
+        StudioModel.shared.minute(now, model)
         // The Wall of Apps list, about twice a day, only when wanted (switched on, waiting for your app, maintainer).
         if Int(now.timeIntervalSince1970 / 60) % 60 == 7 { await WallCommunity.shared.refreshIfDue() }
         // About every 10 minutes: remember the newest log entry, so a cut-off tail shows at the next launch.

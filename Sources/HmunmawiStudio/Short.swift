@@ -40,7 +40,7 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     }
     public struct Problem: Codable, Sendable, Equatable {
         /// What the one main button does.
-        public enum Way: String, Codable, Sendable { case finishAgain, redoClip, continueUpload, newTime, lookOnYouTube, openSettings }
+        public enum Way: String, Codable, Sendable { case finishAgain, redoClip, continueUpload, newTime, lookOnYouTube, openSettings, payAgain }
         public var text: String
         public var way: Way
         public var clip: Int?
@@ -103,6 +103,13 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     /// Files that were refused, in plain words, until the next ones arrive.
     public var refused: [String] = []
 
+    /// Open paid runs. The protected record counts their cost; here they are kept so a result finds its place.
+    public var runs: [PaidRun]?
+    /// Its clips were made with the owner's own key.
+    public var paid: Bool?
+    /// Why a paid run brought nothing, said once the others are in.
+    public var lost: String?
+
     public var title: String
     public var about: String
     public var publicAt: Date?
@@ -124,6 +131,8 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
         if let redo { return clips.indices.contains(redo) && clips[redo] == nil ? [redo] : [] }
         return clips.indices.filter { clips[$0] == nil }
     }
+    /// Something paid is on its way.
+    public var isMaking: Bool { !(runs ?? []).isEmpty }
     public var clipsArrived: Int { clips.count { $0 != nil } }
 
     /// A file from disk is data from outside: sizes and names are checked before anything uses it.
@@ -134,6 +143,7 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
             && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
             && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200
             && name(picture) && name(icon) && name(screen?.picture) && clips.allSatisfy { name($0?.file) && name($0?.picture) }
+            && (runs?.count ?? 0) <= 21 && (runs ?? []).allSatisfy { $0.isSane && $0.short == id } && (lost?.count ?? 0) <= 1_000
             && (redo.map { clips.indices.contains($0) } ?? true) && (screen.map { (0..<20).contains($0.clip) } ?? true)
     }
 }

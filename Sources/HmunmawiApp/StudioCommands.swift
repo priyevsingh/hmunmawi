@@ -7,9 +7,9 @@ import HmunmawiStudio
 @MainActor
 enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
-    static let noKeyYet = "Making videos with the owner's own key isn't part of this version, and nothing was started or paid. Use studio-prompt and the video website instead."
+    static let noKey = "The owner makes videos on a website, so nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "clean", "importPicture", "pay", "mayStartByItself", "pickByItself"]
 
     /// Runs one command. `agent` may be told to write the words itself, or use the owner's paid AI key only when allowed.
     static func run(_ command: String, _ args: [String: String], agent: String) async -> [String: Any] {
@@ -121,12 +121,24 @@ enum StudioCommands {
                 if StudioPrefs.youTube { await e.refreshViews() }
                 return ["ok": true, "result": await e.rows().filter { $0.state == .public }.prefix(50).map(row)]
             case "studio-cost":
+                if StudioPrefs.withKey || studio.money.auto != nil {
+                    await studio.readMoney()
+                    let m = studio.money
+                    func usd(_ v: MicroUSD) -> Double { Double(v) / 1_000_000 }
+                    var r: [String: Any] = ["paid_with_key_usd": usd(m.spent), "monthly_limit_usd": usd(m.limit), "left_usd": usd(m.left), "make_shorts_by_itself": m.byItself,
+                                            "note": "Counted at the highest price of each step. Only the owner can change the limit or the switch."]
+                    if let s = StudioPrefs.service { let p = StudioPrices.of(s); r["service"] = s.name; r["price_picture_usd"] = usd(p.picture); r["price_clip_usd"] = usd(p.clip); r["price_short_usd"] = usd(StudioMoney.whole(s)); r["prices_from"] = StudioPrices.date }
+                    if let why = m.stopped { r["nothing_can_be_paid_because"] = why }
+                    if let a = m.auto { r["automatic_short"] = ["id": a.id, "title": a.title, "goes_on_without_a_click": !a.ended] as [String: Any] }
+                    if let c = studio.creditLeft { r["free_credit_left_estimate_usd"] = usd(c) }
+                    return ["ok": true, "result": r]
+                }
                 let site = StudioPrefs.site
-                var r: [String: Any] = ["paid_with_key_usd": 0, "note": "This version uses the video website with the owner's own account there; it never pays for anything itself."]
+                var r: [String: Any] = ["paid_with_key_usd": 0, "note": "Videos are made on a website with the owner's own account there; the app pays for nothing."]
                 if let c = studio.sites?.credits(site: site) { r["credits_per_short"] = c; r["credits_per_clip"] = studio.site?.creditsPerClip ?? 0; r["prices_from"] = studio.site?.pricesFrom ?? "" }
                 if let left = StudioPrefs.credits { r["credits_left_typed"] = left.left; r["credits_typed_on"] = left.day }
                 return ["ok": true, "result": r]
-            case "studio-generate": return bad(noKeyYet)
+            case "studio-generate": return bad("Only the owner's click on the Studio page can start a paid step.")
             case "studio-publish": return bad("Only the owner's click on the Studio page can start an upload.")
             default: return bad("Unknown command. See `hm guide`.")
             }
@@ -136,17 +148,30 @@ enum StudioCommands {
 
     /// Before a card waits for the owner: the Short must really be ready, and there is only ever one card for it.
     static func beforeWaiting(_ command: String, _ args: [String: String], waiting: [WaitingAction]) async -> (short: Short?, answer: [String: Any]?) {
-        if command == "studio-generate" { return (nil, bad(noKeyYet)) }
+        if command == "studio-generate", !StudioPrefs.withKey { return (nil, bad(noKey)) }
         do {
             let e = try await StudioModel.shared.ready(), s = try await pick(args, e)
             if let there = waiting.first(where: { AppModel.studioShort($0.job) == s.id }) {
                 return (s, ["ok": true, "waiting": "Already waiting for the owner on the Studio page.", "waiting_id": there.id])
+            }
+            if command == "studio-generate" {
+                if s.isMaking { return (s, bad("The service is making it already. studio-status shows when it is here.")) }
+                let o = await e.paidOffers(s.id)
+                guard o.main != nil else { return (s, bad(o.problem ?? "Nothing has to be made at this step. \(next(s).text)")) }
+                return (s, o.problem.map(bad))
             }
             guard s.state == .ready else { return (s, bad("This Short isn't ready to publish. \(next(s).text)")) }
             guard StudioPrefs.youTube else { return (s, bad("YouTube isn't connected in Settings → Studio. studio-save keeps the video.")) }
             if let p = await e.publishProblem(s.id) { return (s, bad(p)) }
             return (s, nil)
         } catch { return (nil, bad(StudioModel.plain(error))) }
+    }
+
+    /// The one case without a card: the app's own Short, where its next picture or clips may still be made without a click,
+    /// and an agent the owner allowed to "Make paid videos". The protected record decides, not the command.
+    static func carryOnByItself(_ args: [String: String], agent: String) async -> [String: Any]? {
+        guard StudioPrefs.withKey, AgentPolicy.shared.allows(.paidVideos, agent: agent), let e = try? await StudioModel.shared.ready(), let s = try? await pick(args, e), await e.goOn(s.id) else { return nil }
+        return ["ok": true, "result": "The app goes on with its own Short, inside the owner's monthly limit. studio-status shows how far it is."]
     }
 
     private static func bad(_ text: String) -> [String: Any] { ["ok": false, "error": text] }
@@ -206,6 +231,7 @@ enum StudioCommands {
                 c.map { ["clip": n + 1, "name": $0.picture, "picture": folder?.appending(path: $0.picture).path ?? "", "seconds": $0.seconds] as [String: Any] }
             }
         }
+        if s.isMaking { r["being_made"] = (s.runs ?? []).map { $0.part < 0 ? "picture" : "clip \($0.part + 1)" } }
         if s.state == .clips { r["clips_missing"] = s.clipsMissing.map { $0 + 1 } }
         if !s.warnings.isEmpty { r["warnings"] = s.warnings }
         if !s.refused.isEmpty { r["refused_files"] = s.refused }
@@ -227,7 +253,11 @@ enum StudioCommands {
 
     /// Whose turn it is, and what comes next.
     static func next(_ s: Short) -> (who: String, text: String) {
-        switch s.state {
+        if s.isMaking, s.state != .stopped { return ("app", "The service is making it; studio-status shows when it is here.") }
+        if StudioPrefs.withKey, s.state == .picture || (s.state == .clips && !s.clipsMissing.isEmpty) || s.problem?.way == .payAgain {
+            return ("owner", "studio-generate asks the owner to look and to start the next paid step on the Studio page.")
+        }
+        return switch s.state {
         case .idea: s.lines.isEmpty ? ("agent", "studio-look with lines=<line 1|line 2|line 3|line 4> and look=<place and outfit>.") : ("agent", "studio-look with look=<place and outfit>; then the picture is next.")
         case .picture: s.picture == nil ? ("agent or owner", "studio-prompt for the picture text, make it on the website, then studio-clips-add.")
             : ("agent or owner", "Look at the picture. Right: studio-check ok=<its name>. Wrong: studio-check again=yes.")

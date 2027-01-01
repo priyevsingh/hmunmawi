@@ -8,6 +8,7 @@ struct StudioForm: View {
     @State private var studio = StudioModel.shared
     @AppStorage(StudioPrefs.onKey) private var on = false
     @AppStorage("HMStudioSite") private var site = ""
+    @AppStorage("HMStudioWay") private var way = "site"
     @AppStorage("HMStudioSiteAddress") private var address = ""
     @AppStorage("HMStudioLanguage") private var language = "en-US"
     @AppStorage("HMStudioFolder") private var folder = ""
@@ -26,7 +27,7 @@ struct StudioForm: View {
                 }
                 .accessibilityIdentifier("settings.studio")
             } footer: {
-                Text("This version uses a video website with your own account there. Hmunmawi never pays for anything and never presses its create button. A video goes to YouTube only after you click \u{201C}Yes, schedule it\u{201D} for it.")
+                Text("Use a video website with your own account there, or your own key. With a website Hmunmawi never pays for anything and never presses its create button. With your key it pays only after your click or inside \u{201C}Make Shorts by itself\u{201D}, up to your monthly limit. A video goes to YouTube only after you click \u{201C}Yes, schedule it\u{201D} for it.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if on { choices }
@@ -47,7 +48,9 @@ struct StudioForm: View {
 
     @ViewBuilder private var choices: some View {
         Section("How videos are made") {
-            LabeledContent("Make videos") { Text("On a website").foregroundStyle(.secondary) }
+            Picker("Make videos", selection: $way) { Text("On a website").tag("site"); Text("With my key").tag("key") }
+                .onChange(of: way) { Task { await studio.readMoney(); studio.settingsChanged(); await studio.refresh() } }
+            if way == "key" { StudioKeyRows(studio: studio) } else {
             LabeledContent {
                 StudioSitePicker(studio: studio)
             } label: {
@@ -70,10 +73,12 @@ struct StudioForm: View {
                 Text("Credits left")
                 Text(creditsDay.isEmpty ? "The number your video website shows. Only for the estimate on the page." : "You typed this on \(creditsDay).")
             }
+            }
             Picker("Spoken language", selection: $language) {
                 ForEach(Self.languages, id: \.self) { Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0) }
             }
         }
+        if way == "key" { StudioSpending(studio: studio) }
         Section {
             LabeledContent {
                 HStack(spacing: 12) {

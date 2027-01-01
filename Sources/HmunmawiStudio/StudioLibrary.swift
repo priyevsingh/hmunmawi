@@ -13,6 +13,8 @@ public struct ShortRow: Codable, Sendable, Equatable, Identifiable {
     public var views: Int?
     public var viewsAt: Date?
     public var cleaned = false
+    /// How many paid runs are open, so a start knows which folders to read. Missing in rows of earlier versions.
+    public var runs: Int?
     /// The folder can't be reached right now. Found out when used, never saved.
     public var missing = false
 

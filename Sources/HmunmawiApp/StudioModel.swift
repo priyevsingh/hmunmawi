@@ -79,7 +79,7 @@ final class StudioModel {
     private(set) var engine: StudioEngine?
     private(set) var rows: [ShortRow] = []
     /// The Short on the page.
-    private(set) var short: Short?
+    var short: Short?
     private(set) var folder: URL?
     private(set) var progress: [String: Double] = [:]
     private(set) var waiting: String?
@@ -97,6 +97,17 @@ final class StudioModel {
     private(set) var topics: [StudioTopic] = []
     private(set) var old: [ShortRow] = []
     private(set) var uploading = false
+    /// A paid call is on its way right now.
+    private(set) var paying = false
+    /// Quitting now would cut something off.
+    var outside: Bool { uploading || paying }
+    /// Limit, cost and switch from the protected record.
+    var money = StudioLedger.State()
+    /// Services with a saved Studio key.
+    var keys: Set<StudioServiceID> = []
+    /// The paid buttons on the page.
+    var offers = PaidOffers()
+    var picking = false
     private(set) var settingCover = false
     private(set) var hasPresenter = false
     /// Counts up with every new presenter picture, so the old one isn't shown from memory.
@@ -108,6 +119,9 @@ final class StudioModel {
     var pageShown = false { didSet { if pageShown, !oldValue { Task { await looked() } } } }
 
     private var opening: Task<StudioEngine, any Error>?
+    /// Studio was switched off; this one only fetches what is already paid and then rests. Switched on again, it goes on.
+    private var resting: StudioEngine?
+    private var closing: Task<Void, Never>?
     private var listening: Task<Void, Never>?
     private var pickup: StudioDownloads?
     private var awake: (any NSObjectProtocol)?
@@ -122,41 +136,58 @@ final class StudioModel {
         if let engine { return engine }
         if let opening { return try await opening.value }
         guard let store = AppDelegate.model?.liveStore else { throw StudioError("The app is still starting. Try again in a moment.") }
+        let rested = resting, closed = closing
         let t = Task { () throws -> StudioEngine in
-            let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/hmunmawi-studio-helper")
-            let e = StudioEngine(.init(index: StudioStoreIndex(store: store), vault: StudioKeychain(),
-                                       youTube: YouTubeClient(signIn: { StudioPrefs.youTube ? Self.savedSignIn() : nil }, transport: StudioNetwork()),
-                                       helper: StudioHelper(program: helper), privateFolder: StudioPrefs.folder.appending(path: "Approved", directoryHint: .isDirectory),
-                                       settings: { StudioPrefs.settings() }, wordProblem: { Wording.rules.problem($0) }, waitReason: { Self.waitReason() }))
+            await closed?.value
+            let e = rested ?? Self.make(store)
             try await e.open()
             return e
         }
         opening = t
         defer { opening = nil }
         let e = try await t.value
-        guard StudioPrefs.isOn else { await e.close(); throw StudioError("Studio is off.") }
-        if engine == nil { engine = e; listen(e); watchPower(e); load() }
+        guard StudioPrefs.isOn else { closing = Task { await e.close() }; resting = e; throw StudioError("Studio is off.") }
+        if engine == nil { engine = e; resting = nil; listen(e); watchPower(e); load() }
         return e
     }
+
+    private static func make(_ store: Store) -> StudioEngine {
+        let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/hmunmawi-studio-helper")
+        return StudioEngine(.init(index: StudioStoreIndex(store: store), vault: StudioKeychain(),
+                                  youTube: YouTubeClient(signIn: { StudioPrefs.youTube ? Self.savedSignIn() : nil }, transport: StudioNetwork()),
+                                  helper: StudioHelper(program: helper), privateFolder: StudioPrefs.folder.appending(path: "Approved", directoryHint: .isDirectory),
+                                  settings: { StudioPrefs.settings() }, wordProblem: { Wording.rules.problem($0) }, waitReason: { Self.waitReason() }, paying: StudioMoney.paying()))
+    }
+
     /// Unit tests only: an engine with stand-ins for the website's files and YouTube.
-    func attach(testEngine e: StudioEngine) async { engine = e; listen(e); load(); await refresh() }
+    func attach(testEngine e: StudioEngine) async { resting = nil; engine = e; listen(e); load(); await refresh() }
 
     /// Called once after launch, only when Studio is on: finishes what was cut off.
     func startIfOn() {
-        guard StudioPrefs.isOn else { return }
+        guard StudioPrefs.isOn else {
+            // Off, but something paid is still at the service: it is fetched, then nothing runs any more.
+            guard StudioPrefs.openRuns, let store = AppDelegate.model?.liveStore else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(6))
+                guard !StudioPrefs.isOn, engine == nil, resting == nil else { return }
+                let e = Self.make(store)
+                resting = e; listen(e); try? await e.collectOnly()
+            }
+            return
+        }
         Task { try? await Task.sleep(for: .seconds(6)); _ = try? await ready() }
     }
 
     func setOn(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: StudioPrefs.onKey)
         if on { Task { await act { _ = $0 } } } else {
-            pickup = nil; listening?.cancel(); listening = nil
+            pickup = nil
             for w in powerWatch { NotificationCenter.default.removeObserver(w) }
             powerWatch = []
-            if let e = engine { Task { await e.close() } }
-            sleepAllowed(); uploading = false
-            let after = afterUpload; afterUpload = []; for f in after { f() }
-            engine = nil; short = nil; shown = nil; files = nil; rows = []; progress = [:]; publishProblem = nil; sites = nil; topics = []
+            // Kept: a paid call is left to finish, and it says so here.
+            if let e = engine { resting = e; closing = Task { await e.close() } }
+            uploading = false; settled()
+            engine = nil; offers = PaidOffers(); money = .init(); short = nil; shown = nil; files = nil; rows = []; progress = [:]; publishProblem = nil; sites = nil; topics = []
         }
     }
 
@@ -182,9 +213,14 @@ final class StudioModel {
 
     func settingsChanged() {
         hasPresenter = FileManager.default.fileExists(atPath: StudioPrefs.presenter.path)
-        setupOpen = !(hasPresenter && StudioPrefs.siteChosen && StudioPrefs.youTubeAnswered)
+        checkSetup()
         if !StudioPrefs.youTube { channelName = nil }
         if short?.state == .ready { Task { await refresh() } }
+    }
+
+    func checkSetup() {
+        let open = !(hasPresenter && (StudioPrefs.withKey ? keyReady : StudioPrefs.siteChosen) && StudioPrefs.youTubeAnswered)
+        if open != setupOpen { setupOpen = open }
     }
 
     /// Only after the owner said they have the rights to the picture.
@@ -234,7 +270,11 @@ final class StudioModel {
         await act { self.short = try await $0.found(folder) }
     }
 
+    private var heard: ObjectIdentifier?
     private func listen(_ e: StudioEngine) {
+        // The same engine is heard once, also when Studio was off in between.
+        guard heard != ObjectIdentifier(e) else { Task { await refresh() }; return }
+        heard = ObjectIdentifier(e); listening?.cancel()
         listening = Task { [weak self] in
             await self?.refresh()
             for await event in e.events {
@@ -244,8 +284,24 @@ final class StudioModel {
         }
     }
 
+    /// Nothing is on its way any more: the Mac may sleep, and an app update that waited goes on.
+    private func settled() {
+        guard !outside else { return }
+        sleepAllowed()
+        let after = afterUpload; afterUpload = []; for f in after { f() }
+    }
+
     private func take(_ event: StudioEngine.Event) async {
         switch event {
+        case .paying(let on): paying = on; if on { stayAwake() } else { settled() }; await refresh(); return
+        case .collecting(let on):
+            if StudioPrefs.openRuns != on { UserDefaults.standard.set(on, forKey: "HMStudioOpenRuns") }
+            return
+        default: guard engine != nil else { return }   // switched off: nothing is shown or told
+        }
+        switch event {
+        case .paying, .collecting: break
+        case .look(let id): await refresh(); tell(id, "Your picture is ready", "Does your presenter look right?")
         case .progress(let id, let done): progress[id] = done
         case .changed(let id):
             if [.ready, .scheduled, .stopped, .saved].contains(rows.first { $0.id == id }?.state) { progress[id] = nil }
@@ -258,12 +314,12 @@ final class StudioModel {
         case .scheduled(let id): progress[id] = nil; await refresh(); tell(id, "Your Short is scheduled", "It stays private until its time.")
         case .uploading(let on):
             uploading = on
-            if on { stayAwake() } else { sleepAllowed(); let after = afterUpload; afterUpload = []; for f in after { f() } }
+            if on { stayAwake() } else { settled() }
             await refresh()
         }
     }
 
-    private func tell(_ id: String, _ title: String, _ text: String) {
+    func tell(_ id: String, _ title: String, _ text: String) {
         if pageShown, NSApp?.isActive == true, short?.id == id { return }
         MacNotifier.shared.studio(title: title, text: (rows.first { $0.id == id }.map { "“\($0.title.prefix(80))”. " } ?? "") + text)
     }
@@ -274,6 +330,7 @@ final class StudioModel {
         let now = await engine.rows()
         if now != rows { rows = now }
         old = await engine.oldOnes()
+        await readMoney()
         guard let id = short?.id else { return }
         await show(id)
     }
@@ -288,6 +345,8 @@ final class StudioModel {
         if s?.state != .ready { files = nil }
         if let s, let p = shown, p.approval.shortID != s.id || s.state != .ready { shown = nil }
         await watchDownloads()
+        let paid = StudioPrefs.withKey ? await engine.paidOffers(id) : PaidOffers()
+        if short?.id == id, paid != offers { offers = paid }
         if s?.state == .ready { await fix() } else { publishProblem = nil }
     }
 
@@ -317,7 +376,7 @@ final class StudioModel {
     }
 
     func open_(_ id: String?) async {
-        message = nil; shown = nil; files = nil; publishProblem = nil
+        message = nil; shown = nil; files = nil; offers = PaidOffers(); publishProblem = nil
         guard let id else { short = nil; folder = nil; pickup = nil; return }
         await act { self.short = try await $0.short(id) }
     }
@@ -397,6 +456,7 @@ final class StudioModel {
             await self.addIcon(id, e)
             self.short = try await e.make(id)
             self.dropTopic(app: app, text: topic)
+            await e.goOn(id)   // only the app's own Short goes on without a click
         }
     }
 
@@ -472,18 +532,24 @@ final class StudioModel {
 
     private func stayAwake() {
         guard awake == nil else { return }
-        awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .automaticTerminationDisabled], reason: "Uploading a video")
+        awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .automaticTerminationDisabled], reason: "Uploading or making a video")
         Task { try? await Task.sleep(for: .seconds(1_800)); self.sleepAllowed() }
     }
     private func sleepAllowed() { if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil } }
 
     /// An app update waits for a running upload.
-    func whenUploaded(_ then: @escaping () -> Void) { if uploading { afterUpload.append(then) } else { then() } }
+    func whenUploaded(_ then: @escaping () -> Void) { if outside { afterUpload.append(then) } else { then() } }
 
     /// Waiting agent cards for a Short that moved on are finished: the page is where it was decided.
-    private func settleCards(_ id: String) async {
-        guard let model = AppDelegate.model else { return }
-        for w in model.waiting where AppModel.studioShort(w.job) == id { await model.expire(w.job) }
+    func settleCards(_ id: String, _ model: AppModel? = AppDelegate.model) async {
+        guard let model else { return }
+        let row = rows.first { $0.id == id }
+        for w in model.waiting where AppModel.studioShort(w.job) == id {
+            // A card about making it stays until it is being made or no longer needs making.
+            let making = w.job.payload[path: "command"]?.string == "studio-generate"
+            if making, (row?.runs ?? 0) == 0, [.picture, .clips, .problem].contains(row?.state) { continue }
+            await model.expire(w.job)
+        }
     }
 
     /// From a card, notification or agent: shows this Short on the page.

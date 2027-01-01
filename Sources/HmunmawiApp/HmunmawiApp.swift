@@ -327,11 +327,12 @@ struct OpenSettingsButton<Label: View>: View {
         if Updates.shared.installing || Backups.restarting { return .terminateNow }
         if let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)),
            reason.typeCodeValue != 0 { return .terminateNow }   // logout / restart / shutdown
-        if StudioModel.shared.uploading {
-            let ask = NSAlert()
-            ask.messageText = "A video is being uploaded. Quit anyway?"
-            ask.informativeText = "The upload stops. Next time Hmunmawi shows you the Short again and asks before it carries on."
-            ask.addButton(withTitle: "Keep uploading")
+        if StudioModel.shared.outside {
+            let ask = NSAlert(), up = StudioModel.shared.uploading
+            ask.messageText = up ? "A video is being uploaded. Quit anyway?" : "A paid video is being ordered. Quit anyway?"
+            ask.informativeText = up ? "The upload stops. Next time Hmunmawi shows you the Short again and asks before it carries on."
+                : "It may be paid without Hmunmawi hearing of it. It takes a moment; then you can quit, and the result is fetched next time."
+            ask.addButton(withTitle: up ? "Keep uploading" : "Wait")
             ask.addButton(withTitle: "Quit")
             return ask.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
         }

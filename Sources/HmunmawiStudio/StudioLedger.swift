@@ -33,6 +33,10 @@ public struct PaidRun: Codable, Sendable, Equatable {
     public init(key: String = UUID().uuidString.lowercased(), short: String, part: Int, service: StudioServiceID, price: MicroUSD, month: String = "") {
         self.key = key; self.short = short; self.part = part; self.service = service; self.price = price; self.month = month
     }
+    /// Its key names a file, its id becomes part of an address.
+    var isSane: Bool {
+        UUID(uuidString: key) != nil && (-1..<20).contains(part) && price >= 0 && price <= 1_000_000_000 && month.count <= 7 && short.count <= 64 && (id.map(StudioWork.isID) ?? true)
+    }
 }
 
 /// The protected record: the switch, the limit, what was spent, the open paid runs and the one automatic Short.
