@@ -40,8 +40,13 @@ let package = Package(
             resources: [.copy("Resources/ai_policy.py"), .copy("Resources/zoho_mcp.py"), .copy("Resources/portal.css"), .copy("Resources/portal-nav.css"), .copy("Resources/portal-nav.js")]
         ),
         .executableTarget(name: "hmunmawi-cli"),
+        // Finishing of short videos (join, captions, sound level, encoding). The app doesn't use it yet; it runs in its
+        // own sandboxed helper program, never inside the app.
+        .target(name: "HmunmawiStudio"),
+        .executableTarget(name: "hmunmawi-studio-helper", dependencies: ["HmunmawiStudio"]),
         .executableTarget(name: "hm-test-plugin", dependencies: ["HmunmawiPluginKit"], path: "Tests/TestPlugin"),
         .testTarget(name: "HmunmawiCoreTests", dependencies: ["HmunmawiCore", "HmunmawiPluginKit", "HmunmawiProtocol", "hm-test-plugin"]),
+        .testTarget(name: "HmunmawiStudioTests", dependencies: ["HmunmawiStudio", "hmunmawi-studio-helper"]),
         .testTarget(name: "HmunmawiAppTests", dependencies: ["HmunmawiApp", "HmunmawiCore"]),
     ] + addOns.map {
         .executableTarget(name: $0.0, dependencies: ["HmunmawiPluginKit"], path: $0.1, exclude: ["manifest.json"])
