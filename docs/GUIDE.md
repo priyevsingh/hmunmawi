@@ -239,7 +239,7 @@ Keep per-app customer subscriber lists (imported from CSV with or without header
 
 <details><summary>How it works</summary>
 
-Crash-free sessions (production builds, a weighted rate over the last 7 complete days; red only when an app is below 98% on at least 40 sessions with at least 2 people crashing; TestFlight sessions are opt-in), and freezes from Sentry cleanly split into freezes on older releases versus the live version (and whether your own code was on the screen thread). Strictly read-only inside Hmunmawi; when an open non-hang Sentry issue or live-version code freeze needs investigation, a **Copy brief for Claude** button copies the formatted triage brief and links for your session.
+Crash-free sessions (production builds, a weighted rate over the last 7 complete days; red only when an app is below 98% on at least 40 sessions with at least 2 people crashing; TestFlight sessions are opt-in, and a version that was not on the App Store yet that day is left out), and freezes from Sentry cleanly split into freezes on older releases versus the live version (and whether your own code was on the screen thread). Strictly read-only inside Hmunmawi; when an open non-hang Sentry issue or live-version code freeze needs investigation, a **Copy brief for Claude** button copies the formatted triage brief and links for your session.
 
 </details>
 

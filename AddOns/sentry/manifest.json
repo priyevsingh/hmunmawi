@@ -1,11 +1,11 @@
 {
   "id": "sentry",
   "name": "Sentry",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "protocol": 1,
   "executable": "sentry-addon",
   "emits": ["crash.daily", "issues.snapshot"],
-  "summary": "Reads how many app sessions ran each day and how many of them crashed, and (with the event:read scope) your open Sentry issues, from your Sentry account every 30 minutes.",
+  "summary": "Reads how many app sessions ran each day and how many of them crashed, and (with the event:read scope) the open Sentry issues of your released apps and websites that are down, from your Sentry account every 30 minutes.",
   "poll": { "everySeconds": 1800 },
   "permissions": {
     "hosts": ["sentry.io", "us.sentry.io", "de.sentry.io"],

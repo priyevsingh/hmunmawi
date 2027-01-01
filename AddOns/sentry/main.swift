@@ -32,7 +32,7 @@ struct Sentry: HmunmawiPlugin {
         // Production sessions only: a tester's TestFlight relaunch loop or a debug run is not a crash your users have
         // (it once made one app read 60% crash-free). The toggle adds TestFlight for people who want it.
         let withTestFlight = settings[path: "includeTestFlight"].map { $0 == .bool(true) || $0 == .string("true") } ?? false
-        let environments = withTestFlight ? "&environment=production&environment=testflight" : "&environment=production"
+        let environments = SentryScope.environments(testFlight: withTestFlight)
         let query = ("field=sum(session)&field=crash_free_rate(session)&field=count_unique(user)&field=crash_free_rate(user)"
                      + "&groupBy=project&interval=1d&statsPeriod=8d&project=-1" + environments)
             .replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
@@ -82,21 +82,23 @@ struct Sentry: HmunmawiPlugin {
                     payload: .object(payload),
                     occurredAt: endOfDay,
                     // Recent days are stored again on later checks (sessions arrive late); the app keeps the newest.
-                    dedupeKey: "crash-\(project.slug)-\(day)-\(withTestFlight ? "pt" : "p")\(versions.isEmpty ? "" : "-r")" + (endOfDay > nowMs - 2 * 86_400_000 ? "-v\(Self.dayFormat.string(from: .now))" : "")))
+                    dedupeKey: "crash-\(project.slug)-\(day)-\(withTestFlight ? "pt" : "p")\(versions.isEmpty ? "" : "-r2")" + (endOfDay > nowMs - 2 * 86_400_000 ? "-v\(Self.dayFormat.string(from: .now))" : "")))
             }
         }
         // Open problems (crashes, Sentry Uptime and Crons issues), for "Watch my services". Needs the token's
         // event:read scope; without it this part is skipped and the crash numbers above still arrive.
         let includeCron = settings[path: "includeCronIssues"].map { $0 == .bool(true) || $0 == .string("true") } ?? false
-        if let issues = await Self.openIssues(core: core, base: base, headers: headers, projects: projects, mapping: mapping, includeCron: includeCron) {
+        if let issues = await Self.openIssues(core: core, base: base, headers: headers, mapping: mapping,
+                                              withTestFlight: withTestFlight, includeCron: includeCron) {
             events.append(issues)
         }
         return events
     }
 
-    /// Sessions per app version and day: "project id|day index" -> [{release, sessions, crashed}]. Empty when it can't be read.
+    /// Sessions per app version and day: "project id|day index" -> [{release, sessions, crashed, users, crashed_users}]. Empty when it can't be read.
     static func releases(core: Core, base: String, headers: [String: String], environments: String) async -> [String: [JSONValue]] {
-        let query = ("field=sum(session)&field=crash_free_rate(session)&groupBy=project&groupBy=release&interval=1d&statsPeriod=8d&project=-1"
+        let query = ("field=sum(session)&field=crash_free_rate(session)&field=count_unique(user)&field=crash_free_rate(user)"
+                     + "&groupBy=project&groupBy=release&interval=1d&statsPeriod=8d&project=-1"
                      + environments).replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
         guard let r = try? await core.http(HTTPRequestSpec(url: "\(base)/sessions/?\(query)", headers: headers)), r.status == 200,
               let groups = (try? JSONValue.parse(r.body ?? ""))?[path: "groups"]?.array else {
@@ -110,30 +112,46 @@ struct Sentry: HmunmawiPlugin {
             let id = by?[path: "project"]?.number.map { String(Int64($0)) } ?? by?[path: "project"]?.string ?? ""
             let counts = g[path: "series"].flatMap { $0[path: "sum(session)"]?.array } ?? []
             let rates = g[path: "series"].flatMap { $0[path: "crash_free_rate(session)"]?.array } ?? []
+            let people = g[path: "series"].flatMap { $0[path: "count_unique(user)"]?.array } ?? []
+            let peopleRates = g[path: "series"].flatMap { $0[path: "crash_free_rate(user)"]?.array } ?? []
             for (i, c) in counts.enumerated() where i < rates.count {
                 guard let total = c.number, total > 0, let rate = rates[i].number else { continue }
-                out["\(id)|\(i)", default: []].append(.object(["release": .string(String(release.prefix(120))), "sessions": .number(total),
-                                                              "crashed": .number((total * (1 - rate)).rounded())]))
+                var row: [String: JSONValue] = ["release": .string(String(release.prefix(120))), "sessions": .number(total),
+                                                "crashed": .number((total * (1 - rate)).rounded())]
+                if i < people.count, i < peopleRates.count, let users = people[i].number, let userRate = peopleRates[i].number {
+                    row["users"] = .number(users)
+                    row["crashed_users"] = .number((users * (1 - userRate)).rounded())
+                }
+                out["\(id)|\(i)", default: []].append(.object(row))
             }
         }
         return out
     }
 
-    /// Unresolved issues seen in the last 14 days, newest first (at most 50). nil when the token can't read them.
-    static func openIssues(core: Core, base: String, headers: [String: String], projects: [String: (slug: String, name: String)],
-                           mapping: [String: String], includeCron: Bool) async -> PluginEvent? {
-        let url = "\(base)/issues/?query=is%3Aunresolved&statsPeriod=14d&sort=date&limit=50&project=-1"
-        guard let r = try? await core.http(HTTPRequestSpec(url: url, headers: headers)) else { return nil }
-        guard r.status == 200, let list = (try? JSONValue.parse(r.body ?? ""))?.array else {
-            core.log(r.status == 403 ? "open issues skipped: the token needs the event:read scope" : "open issues skipped: status \(r.status)")
-            return nil
+    /// Unresolved problems of the last 14 days, newest first (at most 50): errors people had in production builds of
+    /// projects with app sessions, and websites that are down. nil when any part can't be read, so a half answer never
+    /// looks like problems that went away.
+    static func openIssues(core: Core, base: String, headers: [String: String], mapping: [String: String],
+                           withTestFlight: Bool, includeCron: Bool) async -> PluginEvent? {
+        func read(_ path: String) async -> JSONValue? {
+            guard let r = try? await core.http(HTTPRequestSpec(url: "\(base)/\(path)", headers: headers)) else { return nil }
+            guard r.status == 200, let body = try? JSONValue.parse(r.body ?? "") else {
+                core.log(r.status == 403 ? "open issues skipped: the token needs the event:read scope" : "open issues skipped: status \(r.status)")
+                return nil
+            }
+            return body
         }
-        let issues: [JSONValue] = list.compactMap { i in
+        guard let app = await read("issues/?" + SentryScope.issuesQuery(testFlight: withTestFlight))?.array,
+              let monitors = await read("issues/?" + SentryScope.monitorsQuery)?.array,
+              let sessions = await read("sessions/?" + SentryScope.sessionsQuery), sessions[path: "groups"]?.array != nil else { return nil }
+        let list = SentryScope.pick(app: app, monitors: monitors, withSessions: SentryScope.projectsWithSessions(sessions), includeCron: includeCron)
+        // Which versions had each problem, so Hmunmawi can leave out builds that weren't on the App Store yet. Without it all count.
+        var versions: [String: [JSONValue]] = [:]
+        if !app.isEmpty, let table = await read("events/?" + SentryScope.releasesQuery(testFlight: withTestFlight)) {
+            versions = SentryScope.releases(table) ?? [:]
+        }
+        let issues: [JSONValue] = list.prefix(50).compactMap { i in
             guard let id = i[path: "id"]?.string, let title = i[path: "title"]?.string else { return nil }
-            // Cron / monitor check-in issues (a job that stopped reporting) are shown only when asked for, so a Mac
-            // job never looks like an app problem; website uptime and crashes always show.
-            let category = (i[path: "issueCategory"]?.string ?? "").lowercased(), type = (i[path: "issueType"]?.string ?? "").lowercased()
-            if !includeCron, category == "cron" || category == "crons" || type.hasPrefix("monitor_check_in") { return nil }
             let slug = i[path: "project.slug"]?.string ?? ""
             let name = mapping[slug] ?? i[path: "project.name"]?.string ?? slug
             var o: [String: JSONValue] = ["id": .string(id), "title": .string(String(title.prefix(200))), "project": .string(name),
@@ -145,13 +163,15 @@ struct Sentry: HmunmawiPlugin {
             if let f = i[path: "firstSeen"]?.string { o["first_seen"] = .string(f) }
             if let l = i[path: "lastSeen"]?.string { o["last_seen"] = .string(l) }
             if let u = Double(i[path: "userCount"]?.string ?? "") ?? i[path: "userCount"]?.number { o["users"] = .number(u) }
+            if !SentryScope.isUptime(i), !SentryScope.isCron(i), let v = versions[id] { o["releases"] = .array(v) }
             return .object(o)
         }
-        _ = projects
         let ids = issues.compactMap { $0[path: "id"]?.string }.sorted().joined(separator: ",")
         let hash = String(ids.utf8.reduce(UInt64(5381)) { ($0 &* 33) &+ UInt64($1) }, radix: 36)
         let now = Date()
-        return PluginEvent(kind: "issues.snapshot", app: "Sentry", payload: .object(["issues": .array(issues), "read_at": .number(now.timeIntervalSince1970 * 1000)]),
+        return PluginEvent(kind: "issues.snapshot", app: "Sentry", payload: .object(["issues": .array(issues), "read_at": .number(now.timeIntervalSince1970 * 1000),
+                                                                                  "environments": .string(withTestFlight ? "production+testflight" : "production"),
+                                                                                  "scope": .string("apps-\(withTestFlight ? "pt" : "p")\(includeCron ? "-cron" : "")")]),
                            occurredAt: Int64(now.timeIntervalSince1970 * 1000), dedupeKey: "sentry-issues-\(hash)-\(Int(now.timeIntervalSince1970 / 3600))")
     }
 

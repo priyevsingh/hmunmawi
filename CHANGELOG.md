@@ -20,6 +20,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 
 **Changed**
 
+- Crash figures and open Sentry problems now cover only what your users had. A version that wasn't on the App Store yet that day (a test run on your own device reports as "production" too) is left out once App Store Connect shows it was unreleased; anything unclear still counts. Open problems come only from production builds (TestFlight with its switch) of projects that have app sessions, so scripts and background jobs never show. Websites that are down always show. Sentry connection 0.3.0.
 - Connections: an add-on you added yourself asks for your OK again after any change to its files, and the screen also says which sites each of its keys may go to. Connections that come with Hmunmawi carry on after an update as before, and add-ons that didn't change stay allowed. An add-on that changed since you last allowed it may ask once after this update.
 
 ## 1.9.26 (build 242), 27 Dec 2026

@@ -227,7 +227,7 @@ struct ReleaseReportPart: View {
         let newest = d.compactMap { $0.payload[path: "day"]?.string }.max()
         func mine(_ l: [StoredEvent]) -> [StoredEvent] { l.filter { ComingSoon.shortName($0.app ?? "") == short } }
         report = ReleaseReport.make(app: short, version: live.version, liveDay: live.day, newestDay: newest,
-                                    crash: mine((try? await crash) ?? []), daily: d,
+                                    crash: model.withoutUnreleased(mine((try? await crash) ?? [])), daily: d,
                                     subs: mine((try? await subs) ?? []), snapshots: mine((try? await snaps) ?? []))
     }
 
