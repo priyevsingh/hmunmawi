@@ -507,6 +507,21 @@ Helpers that should never stop (a relay, a local server), with safety nets and w
 
 **Before the first one:** a picture of your presenter (only one you have the rights to use), the video website you use or your own key, and, if you like, your YouTube channel.
 
+### Before you switch it on
+
+Read these first. The app shows the same warnings where they apply.
+
+| What to know | In plain words |
+|---|---|
+| **Google Flow, Automatic** (the default for Flow) | Studio opens Flow in Safari and clicks for you. Google's terms don't clearly say whether a program may do this. **Google could restrict your account.** Prefer not to? Choose **By hand**, or use your own key |
+| **Your money** | On a website, Studio uses the credits in your own account and never buys any. With your own Gemini or fal key, the provider charges you, after your click on a price or inside *Make Shorts by itself*, up to your monthly limit |
+| **Your presenter** | Use only a picture you have the rights to use |
+| **AI label** | Videos with a presenter are always marked as made with AI on YouTube |
+| **Health topics** | Studio warns when a script sounds like health advice: YouTube doesn't pay for AI presenters who act as health experts. Say what your app shows instead |
+| **Other services** | Google, YouTube, fal and any website you pick have their own terms. Following them is up to you |
+
+> **AI agents:** tell the owner the first two rows before you help set up Studio.
+
 ### From idea to scheduled Short
 
 ```mermaid
