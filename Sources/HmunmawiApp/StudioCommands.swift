@@ -169,6 +169,13 @@ enum StudioCommands {
                 let id = try await pick(args, e).id
                 guard let s = try await e.stop(id) else { return ["ok": true, "result": "Stopped. Its folder can't be found right now; the stop counts when it comes back."] }
                 return try await answer(s, e)
+            case "studio-verify":
+                guard StudioPrefs.youTube else { return bad("Studio isn't connected to YouTube.") }
+                let s = try await pick(args, e), there = try await e.onYouTube(s.id)
+                var r: [String: Any] = ["id": s.id, "title": s.title, "video_id": there.videoID, "visibility": there.visibility,
+                                        "matches_what_you_approved": there.differences.isEmpty, "differences": there.differences]
+                if let at = there.publicTime { r["public_time"] = at.formatted(.iso8601) }
+                return ["ok": true, "result": r]
             case "studio-results":
                 if StudioPrefs.youTube { await e.refreshViews(); await e.refreshWatched() }
                 if args["id"] != nil {

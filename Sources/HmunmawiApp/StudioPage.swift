@@ -49,7 +49,7 @@ struct StudioPage: View {
                                         text: "Checking the words, then adding captions and your app screen. You can close this page. Your Mac tells you when it's ready.")
             case .ready: StudioWatch(studio: studio, short: s, isActive: isActiveTab).id(s.id)
             case .approved, .uploading: StudioWork(studio: studio, short: s, title: "Uploading to YouTube", text: "It stays private until its time. Keep Hmunmawi open until this is done.")
-            case .scheduled, .public, .saved, .stopped: StudioDone(studio: studio, short: s)
+            case .scheduled, .public, .saved, .stopped: StudioDone(studio: studio, short: s, isActive: isActiveTab).id(s.id)
             case .problem: StudioProblem(studio: studio, short: s)
             }
         } else if studio.setupOpen {
@@ -684,7 +684,7 @@ private struct StudioScreen: View {
 }
 
 private struct StudioDone: View {
-    let studio: StudioModel, short: Short
+    let studio: StudioModel, short: Short, isActive: Bool
     var body: some View {
         StudioSplit {
             switch short.state {
@@ -710,7 +710,12 @@ private struct StudioDone: View {
                 if short.state.isOnYouTube, short.upload?.coverDone == nil, !studio.settingCover { Button("Set the cover") { Task { await studio.act { _ = try await $0.setCover(short.id) } } } }
             }
         } right: {
-            StudioPicture(url: short.checks == nil ? short.picture.flatMap { studio.folder?.appending(path: $0) } ?? StudioPrefs.presenter : studio.folder?.appending(path: StudioFolder.coverName), label: "The Short", turn: short.revision, version: studio.files?.cover ?? "")
+            if short.checks != nil, isActive, let folder = studio.folder, let files = studio.files, !files.video.isEmpty {
+                StudioPlayer(url: folder.appending(path: StudioFolder.videoName))
+                    .id(files.video).frame(width: 236, height: 236 * 16 / 9).clipShape(.rect(cornerRadius: 18)).accessibilityLabel("The finished Short")
+            } else {
+                StudioPicture(url: short.checks == nil ? short.picture.flatMap { studio.folder?.appending(path: $0) } ?? StudioPrefs.presenter : studio.folder?.appending(path: StudioFolder.coverName), label: "The Short", turn: short.revision, version: studio.files?.cover ?? "")
+            }
         }
     }
     private func next() { Task { await studio.open_(nil) } }
@@ -760,6 +765,7 @@ private struct StudioProblem: View {
 
 private struct StudioComing: View {
     let studio: StudioModel
+    @State private var all = false
     var body: some View {
         let rows = studio.rows.filter { $0.state != .public }.sorted { ($0.publicAt ?? .distantFuture, $1.updated) < ($1.publicAt ?? .distantFuture, $0.updated) }
         KitCard {
@@ -767,7 +773,7 @@ private struct StudioComing: View {
                        info: "Every Short that isn't public yet: unfinished, ready, scheduled, saved or stopped.\nSource: your Shorts folder on this Mac\nAs of: now")
             StudioLostAuto(studio: studio)
             if rows.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
-            ForEach(rows.prefix(8)) { r in
+            ForEach(all ? rows : Array(rows.prefix(8))) { r in
                 HStack { Button { Task { await studio.open_(r.id) } } label: {
                     HStack { Text(r.title.isEmpty ? "New Short" : r.title).lineLimit(1); if studio.money.auto?.id == r.id { Text("by itself").font(.callout).foregroundStyle(.secondary) }; Spacer(); Text(Self.state(r)).foregroundStyle(r.missing || r.state == .problem ? Brand.caution : Brand.secondaryText) }.contentShape(.rect)
                 }.buttonStyle(.plain).disabled(r.missing)
@@ -776,6 +782,7 @@ private struct StudioComing: View {
                     HStack { Button("Find folder") { Task { await studio.findFolder() } }; if !r.state.isOver { StudioStop(studio: studio, id: r.id) }; if r.state != .scheduled { StudioRemove(studio: studio, id: r.id) } }.controlSize(.small)
                 }
             }
+            if rows.count > 8 { Button(all ? "Show fewer" : "Show all \(rows.count)") { all.toggle() }.controlSize(.small) }
             if !studio.old.isEmpty {
                 HStack {
                     Text("\(studio.old.count) finished Short\(studio.old.count == 1 ? "" : "s") older than 30 days").font(.callout).foregroundStyle(.secondary)
@@ -808,17 +815,19 @@ private struct StudioComing: View {
 
 struct StudioResults: View {
     let studio: StudioModel
+    @State private var all = false
     var body: some View {
         let rows = studio.rows.filter { $0.state == .public }.sorted { ($0.publicAt ?? .distantPast) > ($1.publicAt ?? .distantPast) }
         KitCard {
             CardHeader(symbol: "chart.bar.fill", title: "How they did", tint: Brand.Category.video, caption: rows.compactMap(\.viewsAt).max().map { "as of \($0.formatted(.dateTime.day().month(.abbreviated).hour().minute()))" },
                        info: "Views of each public Short made here, all of them since it went public, and how much of it was watched on average. More than 100% is possible: Shorts play again by themselves. Open a Short to see where viewers stopped.\nSource: YouTube. Views are asked at most once an hour while this page is open; percent watched every six hours, and it runs two to three days behind")
             if rows.isEmpty { Text("Views and percent watched appear here once a Short is public").foregroundStyle(.secondary) }
-            ForEach(rows.prefix(8)) { r in
+            ForEach(all ? rows : Array(rows.prefix(8))) { r in
                 Button { Task { await studio.open_(r.id) } } label: {
                     HStack { Text(r.title).lineLimit(1); Spacer(); Text(Self.numbers(r)).foregroundStyle(.secondary) }.contentShape(.rect)
                 }.buttonStyle(.plain)
             }
+            if rows.count > 8 { Button(all ? "Show fewer" : "Show all \(rows.count)") { all.toggle() }.controlSize(.small) }
             if StudioPrefs.youTube, !rows.isEmpty { StudioWatchedNote(studio: studio) }
         }
     }

@@ -217,13 +217,14 @@ public actor YouTubeClient {
         return try await put(session, "bytes \(from)-\(from + Int64(piece.count) - 1)/\(total)", piece)
     }
 
-    struct Seen: Sendable, Equatable { var isPrivate: Bool; var publishAt: Date?; var kids: Bool?; var processing: String? }
+    struct Seen: Sendable, Equatable { var isPrivate: Bool; var publishAt: Date?; var kids: Bool?; var processing: String?; var privacy: String? }
     /// Reads back what YouTube kept. Nil: the video isn't there.
     func look(_ id: String) async throws -> Seen? {
         guard let item = try await read("videos", ["part": "status,processingDetails", "id": id]).first else { return nil }
         let s = item["status"] as? [String: Any]
         return Seen(isPrivate: s?["privacyStatus"] as? String == "private", publishAt: (s?["publishAt"] as? String).flatMap(Self.date),
-                    kids: s?["selfDeclaredMadeForKids"] as? Bool, processing: (item["processingDetails"] as? [String: Any])?["processingStatus"] as? String)
+                    kids: s?["selfDeclaredMadeForKids"] as? Bool, processing: (item["processingDetails"] as? [String: Any])?["processingStatus"] as? String,
+                    privacy: s?["privacyStatus"] as? String)
     }
 
     func setCover(_ id: String, jpeg: Data) async throws {

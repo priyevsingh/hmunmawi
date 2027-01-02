@@ -190,6 +190,21 @@ struct Studio {
 // MARK: Tests
 
 @Suite struct StudioEngineTests {
+    @Test func askingYouTubeAgainReadsTheScheduleAndChangesNothing() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        await #expect(throws: (any Error).self) { try await s.engine.onYouTube(id) }
+        _ = try await s.engine.yes(try await s.engine.show(id).id)
+        try await s.reach(id, .scheduled)
+        let before = try await s.engine.short(id), asked = s.youTube.s.now.requests.count
+        let there = try await s.engine.onYouTube(id)
+        #expect(there.visibility == "scheduled" && there.videoID == "video12345" && there.differences.isEmpty)
+        #expect(s.youTube.s.now.requests.dropFirst(asked).allSatisfy { $0.httpMethod == "GET" || $0.url?.host() == "oauth2.googleapis.com" })
+        #expect(try await s.engine.short(id) == before)
+        s.youTube.s.change { $0.publishAt = "2099-01-02T00:00:00Z" }
+        #expect(try await s.engine.onYouTube(id).differences == ["YouTube shows another public time."])
+    }
+
     @Test func aShortFromIdeaToYouTube() async throws {
         let s = try Studio(); defer { s.clean() }; try await s.engine.open()
         let id = try await s.ready()

@@ -183,6 +183,31 @@ public actor StudioEngine {
 
     public func short(_ id: String) throws -> Short { try load(id).short }
 
+    /// What YouTube says about an uploaded Short right now. It only reads: nothing here or there changes.
+    public struct OnYouTube: Sendable, Equatable {
+        public var videoID: String
+        /// "scheduled", "private", "unlisted", "public" or "missing".
+        public var visibility: String
+        public var publicTime: Date?
+        /// Where YouTube and what the owner approved disagree. Empty: they agree.
+        public var differences: [String]
+    }
+
+    public func onYouTube(_ id: String) async throws -> OnYouTube {
+        guard let u = try load(id).short.upload, let video = u.videoID else { throw StudioError("This Short hasn't been uploaded to YouTube.") }
+        guard let seen = try await tools.youTube.look(video) else { return OnYouTube(videoID: video, visibility: "missing", differences: ["YouTube doesn't have this video."]) }
+        let waiting = seen.isPrivate && seen.publishAt != nil
+        var differences: [String] = []
+        let due = u.approval.publicAt
+        if let at = seen.publishAt, abs(at.timeIntervalSince(due)) > 60 { differences.append("YouTube shows another public time.") }
+        if due > tools.now() {
+            if !seen.isPrivate { differences.append("It isn't private, and its time hasn't come yet.") }
+            else if seen.publishAt == nil { differences.append("It is private with no public time set.") }
+        } else if seen.privacy != "public" { differences.append("Its time has passed and it isn't public.") }
+        if let kids = seen.kids, kids != u.approval.madeForKids { differences.append("YouTube shows another made-for-kids answer.") }
+        return OnYouTube(videoID: video, visibility: waiting ? "scheduled" : seen.privacy ?? "private", publicTime: seen.publishAt, differences: differences)
+    }
+
     public func folder(_ id: String) -> URL? { table[id].map { URL(fileURLWithPath: $0.folder, isDirectory: true) } }
 
     /// A file of a Short that is safe to show: only what the helper made.
