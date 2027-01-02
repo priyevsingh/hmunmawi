@@ -318,6 +318,8 @@ private struct StudioIdea: View {
             StudioPicture(url: StudioPrefs.presenter, label: "Your presenter", turn: studio.presenterTurn)
         }
         .onAppear { if topic.isEmpty { fill() } }
+        // Just written: they are shown to be read first. This view may have been made before the words came.
+        .onChange(of: short?.lines.map(\.text)) { _, now in if !typing, now?.isEmpty == false { fill() } }
         .onChange(of: app, initial: true) { old, now in
             facts = StudioModel.facts(now)
             guard old != now else { return }
@@ -371,7 +373,6 @@ private struct StudioIdea: View {
 
     private func make() async {
         _ = await studio.make(app: app, topic: topic, look: look, lines: typing ? lines : nil, ownPrompt: own ? ownPrompt : nil, kind: typing ? nil : kind)
-        if let s = studio.short, s.state == .idea, !s.lines.isEmpty { fill() }   // just written: read them first
         // No AI to write them: the fields for your own words open.
         if let s = studio.short, s.state == .idea, s.lines.isEmpty, !typing { typing = true; lines = Array(repeating: "", count: Short.clipCount) }
     }
