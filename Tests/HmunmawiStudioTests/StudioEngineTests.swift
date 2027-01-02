@@ -26,7 +26,7 @@ struct FakeVault: StudioVault {
 }
 
 struct FakeHelper: StudioHelping {
-    let problem = Box<String?>(nil), holds = Box(false), runs = Box(0), video = Box("video one")
+    let heard = Box("hi"), problem = Box<String?>(nil), holds = Box(false), runs = Box(0), video = Box("video one")
     func finish(_ folder: URL, onStep: @escaping @Sendable (FinishingHelper.Step) -> Void) async throws -> StudioResult {
         runs.change { $0 += 1 }
         while holds.now { try await Task.sleep(for: .milliseconds(2)) }
@@ -34,7 +34,7 @@ struct FakeHelper: StudioHelping {
         if let p = problem.now { throw StudioError(p) }
         _ = try StudioFolder(folder).project()
         try Data(video.now.utf8).write(to: folder.appending(path: StudioFolder.videoName)); try Data("cover".utf8).write(to: folder.appending(path: StudioFolder.coverName))
-        return StudioResult(video: StudioFolder.videoName, seconds: 30, cuts: [0], captions: [], wordChecks: [.init(state: .matches, heard: "hi", likeness: 1)],
+        return StudioResult(video: StudioFolder.videoName, seconds: 30, cuts: [0], captions: [], wordChecks: [.init(state: .matches, heard: heard.now, likeness: 1)],
                             loudness: -14.5, truePeak: -2, hardwareEncoder: true, workSeconds: 1, peakMemoryMB: 1)
     }
     /// Files whose bytes start with "bad" are refused, "pic" are pictures, "long" one joined video.
@@ -59,7 +59,7 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         var channel = "UCone", offline = false, got: Int64 = 0, sessions = 0, videos = 0, total: Int64 = 0
         var location = "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=x1", gone = false, aiMark = true
         /// What happens to the next pieces: "lost" (arrives, answer lost), "drop" (never arrives), "500".
-        var next: [String] = [], covers = 0, requests: [URLRequest] = [], body: [String: String] = [:], processing = "succeeded", found = false
+        var next: [String] = [], covers = 0, requests: [URLRequest] = [], body: [String: String] = [:], processing = "succeeded", found = false, coverFails = false, mark: Bool?
         var title = "", about = "", publishAt = "", openFails = false
         var lasting = true, revoke = 200, revokeError = "", reports = 0, reportStatus = 200, curve = "{\"columnHeaders\":[]}"
         /// The rest of the channel, as answers of `videos`; and changes to video12345: how they arrive ("lost", "deaf", "no").
@@ -105,8 +105,10 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         case ("GET", "/youtube/v3/playlistItems"):
             return answer(r, 200, now.found ? "{\"items\":[{\"snippet\":{\"title\":\"\(now.title)\",\"publishedAt\":\"2099-01-01T00:00:00Z\"},\"contentDetails\":{\"videoId\":\"video12345\"}}]}" : "{\"items\":[]}")
         case ("GET", "/youtube/v3/videos"):
-            return answer(r, 200, "{\"items\":[{\"id\":\"video12345\",\"statistics\":{\"viewCount\":\"41\"},\"snippet\":{\"title\":\"\(now.title)\",\"description\":\"\(now.about)\",\"categoryId\":\"28\",\"tags\":[\"kept\"]},\"status\":{\"privacyStatus\":\"\(now.privacy)\",\"publishAt\":\"\(now.publishAt)\",\"embeddable\":false,\"license\":\"youtube\",\"publicStatsViewable\":true,\"selfDeclaredMadeForKids\":false},\"processingDetails\":{\"processingStatus\":\"\(now.processing)\"}}]}")
-        case ("POST", "/upload/youtube/v3/thumbnails/set"): s.change { $0.covers += 1 }; return answer(r, 200)
+            return answer(r, 200, "{\"items\":[{\"id\":\"video12345\",\"statistics\":{\"viewCount\":\"41\"},\"snippet\":{\"title\":\"\(now.title)\",\"description\":\"\(now.about)\",\"categoryId\":\"28\",\"tags\":[\"kept\"]},\"status\":{\"privacyStatus\":\"\(now.privacy)\",\"publishAt\":\"\(now.publishAt)\",\"embeddable\":false,\"license\":\"youtube\",\(now.mark.map { "\"containsSyntheticMedia\":\($0)," } ?? "")\"publicStatsViewable\":true,\"selfDeclaredMadeForKids\":false},\"processingDetails\":{\"processingStatus\":\"\(now.processing)\"}}]}")
+        case ("POST", "/upload/youtube/v3/thumbnails/set"):
+            if now.coverFails { return answer(r, 403, "{\"error\":{\"message\":\"Not now\"}}") }
+            s.change { $0.covers += 1 }; return answer(r, 200)
         case ("POST", "/upload/youtube/v3/videos"):
             if now.openFails { throw URLError(.timedOut) }
             let j = try JSONSerialization.jsonObject(with: r.httpBody!) as! [String: [String: Any]]
@@ -339,6 +341,85 @@ struct Studio {
         _ = try await s.engine.yes(s.engine.show(id).id)
         try await s.reach(id, .scheduled)
         #expect(s.youTube.s.now.videos == 1 && s.youTube.s.now.sessions == 1)
+    }
+
+    /// The first Yes arrived although its answer was lost: a second Yes with other values shows what YouTube has, and says so.
+    @Test func aSecondYesShowsWhatYouTubeReallyHas() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), first = try await s.engine.short(id), at = try #require(first.publicAt)
+        s.youTube.s.change { $0.next = ["lostoff"] }
+        _ = try await s.engine.yes(s.look(id).id)
+        try await s.reach(id, .problem)
+        _ = try await s.engine.carryOn(id)
+        _ = try await s.engine.edit(id, title: "Another title", publicAt: at.addingTimeInterval(86_400))
+        s.youTube.s.change { $0.offline = false }
+        _ = try await s.engine.yes(s.look(id).id)
+        try await s.reach(id, .scheduled)
+        let now = try await s.engine.short(id)
+        #expect(s.youTube.s.now.sessions == 1 && now.title == first.title && now.publicAt == at && now.upload?.approval.title == first.title)
+        #expect(now.note?.contains("earlier Yes") == true && now.note?.contains("title, public time") == true)
+    }
+
+    /// The same when the owner has to say that it is there.
+    @Test func whatTheOwnerFoundIsTheFirstVersion() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), first = try await s.engine.short(id)
+        s.youTube.s.change { $0.next = ["lostoff"] }
+        _ = try await s.engine.yes(s.look(id).id)
+        try await s.reach(id, .problem)
+        s.vault.values.change { $0 = [:] }; s.youTube.s.change { $0.offline = false }
+        _ = try await s.engine.carryOn(id)
+        _ = try await s.engine.edit(id, title: "Another title")
+        _ = try await s.engine.yes(s.look(id).id)
+        try await s.reach(id, .problem)
+        let now = try await s.engine.settle(id, isThere: true)
+        #expect(now.state == .scheduled && now.title == first.title && now.note?.contains("weren't used: title.") == true)
+    }
+
+    @Test func aCoverYouTubeRefusedCanBeTriedAgain() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready()
+        s.youTube.s.change { $0.coverFails = true }
+        _ = try await s.engine.yes(s.look(id).id)
+        try await s.reach(id, .scheduled)
+        for _ in 0..<500 { if try await s.engine.short(id).upload?.coverDone != nil { break }; try await Task.sleep(for: .milliseconds(2)) }
+        #expect(try await s.engine.short(id).upload?.coverDone == false)
+        let again = try await s.engine.setCover(id)
+        #expect(again.note?.components(separatedBy: "its own cover").count == 2)   // said once
+        s.youTube.s.change { $0.coverFails = false }
+        let now = try await s.engine.setCover(id)
+        #expect(now.upload?.coverDone == true && now.note == nil && s.youTube.s.now.covers == 1)
+    }
+
+    @Test func aClipThatCantBeSavedLeavesTheOldOne() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.atClips(), fm = FileManager.default, folder = try #require(await s.engine.folder(id))
+        let old = try #require(try await s.engine.add([s.file("1.mp4", "clip 1")], to: id, clip: 0).clips[0])
+        let before = Set(try fm.contentsOfDirectory(atPath: folder.path)), file = folder.appending(path: Short.fileName).path
+        try fm.setAttributes([.immutable: true], ofItemAtPath: file)   // it can be read and not replaced
+        defer { try? fm.setAttributes([.immutable: false], ofItemAtPath: file) }
+        await #expect(throws: StudioError.self) { _ = try await s.engine.add([s.file("2.mp4", "clip 2")], to: id, clip: 0) }
+        #expect(try await s.engine.short(id).clips[0] == old)
+        #expect(Set(try fm.contentsOfDirectory(atPath: folder.path)).filter { !$0.hasPrefix(".partial") } == before)
+        try fm.setAttributes([.immutable: false], ofItemAtPath: file)
+        let new = try await s.engine.add([s.file("3.mp4", "clip 3")], to: id, clip: 0)
+        #expect(new.clips[0] != old && !fm.fileExists(atPath: folder.appending(path: old.file).path))
+    }
+
+    @Test func theEndCardSpeaksTheLanguageOfTheShort() throws {
+        func end(_ language: String) throws -> StudioProject.EndCard {
+            var s = Short(app: "Example", topic: "T", look: "", language: language); s.icon = "icon.jpg"
+            return try #require(StudioEngine.project(s).end)
+        }
+        #expect(try end("en-GB").line == "On the App Store" && end("nl-NL").note == "Link on my channel")
+        #expect(try end("de-DE").line == "Im App Store" && end("es-MX").note == "Enlace en mi canal")
+        for l in ["de-DE", "es-ES", "es-MX", "fr-FR", "it-IT", "ja-JP", "ko-KR", "pt-BR", "zh-CN"] {
+            #expect(try end(l).line != end("en-US").line && end(l).note != end("en-US").note && end(l).line.contains("App Store"))
+        }
+    }
+
+    @Test func joinedEmojiStayWhole() {
+        #expect(StudioScript.clean("A 👩‍💻\u{7}\nday", 100) == "A 👩‍💻 day")
     }
 
     @Test func aRestartDuringAnUploadAsksAgainAndNeverRepeats() async throws {

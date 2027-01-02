@@ -8,6 +8,11 @@
           "title": "Studio (Beta): Shorts for your apps",
           "detail": "A new page that makes short videos about your apps with an AI presenter. It is off until you switch it on, and nothing goes to YouTube without your yes.",
           "action": "settings:studio"
+        },
+        {
+          "title": "Crash counts show what your users had",
+          "detail": "Test runs of unreleased versions and background scripts are left out, so a problem listed is one a user could meet.",
+          "action": "page:apps"
         }
       ]
     },

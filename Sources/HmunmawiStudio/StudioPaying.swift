@@ -263,12 +263,12 @@ extension StudioEngine {
     /// Asks with growing pauses until the result is here. It is saved in the app's own folder first, whatever happened to
     /// the Short's folder, then handed over.
     private func fetch(_ r: PaidRun) async {
-        guard let p = tools.paying, let number = r.id else { return }
+        guard let p = tools.paying else { return }
         let file = paidFile(r), partial = file.appendingPathExtension("partial"), service = p.service(r.service), fm = FileManager.default
         var wait = 5, turns = 0
         while !fm.fileExists(atPath: file.path) {
             turns += 1
-            guard turns <= 400 else { return }   // asked again at the next start, or after Stop and Carry on
+            guard let number = r.id, turns <= 400 else { return }   // asked again at the next start, or after Stop and Carry on
             var answer = StudioCollected.later("There is no key for \(r.service.name) any more. Add it in Studio settings; the result is collected then.")
             if (try? makePaidFolder()) == nil { answer = .later("There isn't enough free space to save the result. It is collected once there is.") }
             else if let key = await p.key(r.service), !key.isEmpty { answer = await service.collect(number, part: r.part, key: key, to: partial) }
@@ -380,8 +380,9 @@ extension StudioEngine {
             if !started.isEmpty, !([PaidRun.picture] + Array(0..<lines)).allSatisfy(started.contains) { await p.ledger.endFree(auto.id) }
         }
         for r in all.values where (only == nil || r.short == only) && making[r.short] == nil && gathering[r.key] == nil && r.isSane {
-            if r.id != nil {
-                if !FileManager.default.fileExists(atPath: paidFile(r).path) { uncollected.insert(r.key) }
+            let here = FileManager.default.fileExists(atPath: paidFile(r).path)
+            if r.id != nil || here {   // a saved result is handed over, also when the service's number was never written down
+                if !here { uncollected.insert(r.key) }
                 _ = try? change(r.short) { s in
                     if let i = s.runs?.firstIndex(where: { $0.key == r.key }) { s.runs?[i].id = r.id } else if !s.state.isOver || s.state == .stopped { s.runs = (s.runs ?? []) + [r] }
                 }

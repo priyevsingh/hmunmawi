@@ -71,7 +71,7 @@ public struct StudioScript: Sendable, Equatable {
     public var openings: [String] = []
 
     public static func clean(_ s: String, _ most: Int) -> String {
-        let plain = String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" }))
+        let plain = String(String.UnicodeScalarView(s.unicodeScalars.filter { $0.properties.generalCategory != .control || $0 == "\n" }))   // an emoji's joiner stays
         return String(plain.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(most))
     }
 

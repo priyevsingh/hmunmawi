@@ -336,6 +336,25 @@ private extension Studio {
         }
     }
 
+    /// Saved in the app's own folder, but the service's number was never written down: it is handed over, not paid again.
+    @Test func aSavedResultIsHandedOverWithoutItsNumber() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.setUp()
+        let id = try await s.atPicture()
+        s.service.s.change { $0.holdMake = true }
+        _ = try await s.engine.pay(#require(await s.engine.paidOffers(id).main).id)
+        try await s.until("call") { s.service.count == 1 }
+        let run = try #require(try await s.engine.short(id).runs?.first), paid = await s.engine.paidFolder
+        try await s.settle()
+        #expect(run.started != nil && run.id == nil)
+        try Data("pic".utf8).write(to: paid.appending(path: run.key + ".jpg"))
+        let e = s.fresh(); try await e.open()
+        try await s.until("handed over") { try await e.short(id).picture != nil }
+        let now = try await e.short(id)
+        #expect(now.state == .picture && now.problem == nil && !now.isMaking && s.service.count == 1 && s.service.s.now.asked.isEmpty)
+        try await s.until("tidied") { await e.rests }
+        #expect(!FileManager.default.fileExists(atPath: paid.appending(path: run.key + ".jpg").path))
+    }
+
     @Test func aMissingFolderKeepsThePaidResult() async throws {
         let s = try Studio(); defer { s.clean() }; try await s.setUp()
         let id = try await s.atPicture(), f = try #require(await s.engine.folder(id)), away = s.root.appending(path: "away")

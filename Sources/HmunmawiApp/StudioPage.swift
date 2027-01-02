@@ -807,7 +807,7 @@ private struct StudioDone: View {
                 }
                 if short.state == .stopped || short.state == .saved || short.held == true { StudioRemove(studio: studio, id: short.id) }
                 if short.state.isOnYouTube || short.upload?.unknown == true { StudioTube(short: short) }
-                if short.state.isOnYouTube, short.upload?.coverDone == nil, !studio.settingCover { Button("Set the cover") { Task { await studio.act { _ = try await $0.setCover(short.id) } } } }
+                if short.state.isOnYouTube, short.upload?.coverDone != true, !studio.settingCover { Button("Set the cover") { Task { await studio.act { _ = try await $0.setCover(short.id) } } } }
             }
         } right: {
             if short.checks != nil, isActive, let folder = studio.folder, let files = studio.files, !files.video.isEmpty {

@@ -62,7 +62,7 @@ tools `hm_status`, `hm_guide`, `hm_read`, `hm_act` and `hm_change`, except `set-
 | `studio-verify` | id=<Short id> | Ask YouTube whether an uploaded Short is still private, scheduled or public, and whether that matches what the owner approved (read only) | nothing |
 | `studio-cost` |  | What a Short costs: with the owner's key the counted cost, the monthly limit, the prices and whether the app makes Shorts by itself; on a website the expected credits (read only) | nothing |
 | `studio-generate` | [id=<Short id>] | Ask the owner to start the next paid step (the picture or the clips) with their own key. The card only opens the Studio page with its price; the owner's click there counts. Only the app's own Short from "Make Shorts by itself" goes on without a click | paidVideos; otherwise always waits for the owner |
-| `studio-publish` | [id=<Short id>] | Ask the owner to watch the Short and schedule it on YouTube. The card only opens the Studio page; the owner's click there counts | uploadVideos; always waits for the owner |
+| `studio-publish` | [id=<Short id>] | Ask the owner to watch the Short and schedule it on YouTube. The card only opens the Studio page; the owner's click there counts | always waits for the owner |
 | `deals-list` | [app=<name>] | List built-in/custom free deal directories and tracked submissions (read only) | nothing |
 | `deals-links` | [app=<name>] | List copy-ready live listed URLs for approved/merged deals (read only) | nothing |
 | `deals-prepare-pr` | submission_id=<id> | Run pre-flight checks and queue a `deal.pr` item in Log → Needs your OK for the owner's Open PR click; never opens a PR directly | releases (and always the owner) |

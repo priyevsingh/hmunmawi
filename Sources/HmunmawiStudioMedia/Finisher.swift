@@ -62,7 +62,7 @@ public struct Finisher: Sendable {
             let own = item.own == true
             let from = own ? 0 : heard?.first.map { max(0, $0.start - 0.25) } ?? 0
             let to = own ? clip.seconds : max(from + 0.2, min(clip.seconds, heard?.last.map { $0.end + 0.35 } ?? clip.seconds))
-            let line = own && item.line.isEmpty && item.silent != true ? (heard ?? []).map(\.text).joined(separator: " ") : item.line
+            let line = own && item.line.isEmpty && item.silent != true ? Captions.joined((heard ?? []).map(\.text)) : item.line
             let frames = max(1, at(to - from))
             guard frame + frames <= 180 * Self.rate else { throw StudioError("The Short would be longer than 3 minutes.") }
             let offset = Double(frame) / Double(Self.rate) - from
@@ -73,7 +73,7 @@ public struct Finisher: Sendable {
                 .init(start: $0.start + offset, end: min(end, $0.end + offset), text: $0.text.uppercased(with: Locale(identifier: language)))
             }
             if let heard {
-                let said = heard.map(\.text).joined(separator: " ")
+                let said = Captions.joined(heard.map(\.text))
                 let likeness = Captions.likeness(line, said, language: language)
                 checks.append(.init(state: likeness >= 0.9 ? .matches : .differs, heard: said, likeness: likeness))
             } else {

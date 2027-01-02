@@ -429,9 +429,11 @@ public actor StudioEngine {
         let missing = start.clipsMissing, good = answers.filter { $0.kind == .clip && $0.problem == nil && ($0.seconds ?? 0) <= 20 }
         let order = byWords ? FlowOrder.places(good.map { a in a.likeness?.count == start.lines.count ? missing.map { a.likeness?[$0] ?? 0 } : [] }) : nil
         let places = order.map { o in Dictionary(zip(good.map(\.file), o.places.map { missing[$0] })) { $1 } } ?? [:]
-        var leftover: [String?] = items.map(\.file) + answers.map(\.picture)
-        defer { drop(leftover, folder) }
-        return try change(id) { s in
+        let new: [String?] = items.map(\.file) + answers.map(\.picture)
+        var leftover = new, saved = false
+        // Not saved: what was there before is still in use, only the new files go.
+        defer { drop(saved ? leftover : new, folder) }
+        let made = try change(id) { s in
             // Stopped or moved on while the files were being checked: they aren't used.
             guard s.state == start.state, s.redo == start.redo, !s.isMaking else { throw StudioError("This Short moved on in the meantime, so the files weren't used.") }
             if let flow {
@@ -467,6 +469,8 @@ public actor StudioEngine {
             }
             s.taken = Array(((s.taken ?? []) + files.prefix(20).compactMap(StudioPickup.mark)).suffix(200))
         }
+        saved = true
+        return made
     }
 
     /// Downloads handed in already, for any Short that changed since then.
@@ -688,6 +692,21 @@ public actor StudioEngine {
 
     // MARK: Finishing
 
+    /// The two lines of the end card, in the language that is spoken. Anything unknown: English.
+    static func endWords(_ language: String) -> (line: String, note: String) {
+        switch Locale(identifier: language).language.languageCode?.identifier {
+        case "de": ("Im App Store", "Link auf meinem Kanal")
+        case "es": ("En el App Store", "Enlace en mi canal")
+        case "fr": ("Sur l’App Store", "Lien sur ma chaîne")
+        case "it": ("Su App Store", "Link sul mio canale")
+        case "ja": ("App Storeで配信中", "リンクはチャンネルに")
+        case "ko": ("App Store에서 다운로드", "링크는 제 채널에")
+        case "pt": ("Na App Store", "Link no meu canal")
+        case "zh": ("已在 App Store 上架", "链接在我的频道")
+        default: ("On the App Store", "Link on my channel")
+        }
+    }
+
     static func project(_ s: Short) throws -> StudioProject {
         let clips = try s.lines.enumerated().map { n, line -> StudioProject.Clip in
             guard s.clips.indices.contains(n), let c = s.clips[n] else { throw StudioError("Clip \(n + 1) is missing.") }
@@ -697,7 +716,7 @@ public actor StudioEngine {
             }
             return .init(file: c.file, line: line.text, label: line.label, screen: screen, own: s.own, silent: s.noCaptions)
         }
-        let end = s.icon.map { StudioProject.EndCard(icon: $0, name: s.app, line: "On the App Store", note: "Link on my channel") }
+        let words = endWords(s.language), end = s.icon.map { StudioProject.EndCard(icon: $0, name: s.app, line: words.line, note: words.note) }
         return StudioProject(clips: clips, end: end, language: s.language)
     }
 
@@ -950,7 +969,7 @@ public actor StudioEngine {
             if let open = session {
                 // Cut off before: YouTube is asked first, nothing is sent blindly a second time.
                 switch try await client.ask(open, total: old?.approval.fileBytes ?? a.fileBytes) {
-                case .made(let made): return await done(id, made)
+                case .made(let made): return await done(id, made, a)
                 case .gone: return await lost(a, old)
                 case .refused(let why): tools.vault.remove(id); return fail(id, "YouTube ended the upload: \(why)", .lookOnYouTube, back: .ready)
                 case .later: return unsure(id)
@@ -1037,7 +1056,7 @@ public actor StudioEngine {
         tools.vault.remove(id)
         let title = old?.approval.title ?? a.title, since = old?.started ?? tools.now()
         if let channel = try? await tools.youTube.channel(), let found = try? await tools.youTube.find(title: title, since: since, on: channel) {
-            return await done(id, .init(id: found, aiMark: false))
+            return await done(id, .init(id: found, aiMark: false), a)
         }
         fail(id, "The upload was cut off and YouTube doesn't know it any more. Please look in YouTube Studio whether the video is there.", .lookOnYouTube, back: .ready)
     }
@@ -1046,18 +1065,38 @@ public actor StudioEngine {
         fail(id, why + " Your Short is safe. Continue when the connection is back.", .continueUpload, back: .ready) { $0.upload?.unknown = true }
     }
 
-    private func done(_ id: String, _ made: YouTubeClient.Made) async {
+    /// YouTube had the video from an earlier Yes: the Short shows that version again. Says which later changes weren't used.
+    private static func back(_ s: inout Short, to first: Approval, from latest: Approval?) -> String? {
+        var other: [String] = []
+        if s.title != first.title { other.append("title") }
+        if !same(first.about, s.about) { other.append("description") }
+        if let at = s.publicAt, abs(at.timeIntervalSince(first.publicAt)) > 1 { other.append("public time") }
+        if let latest {
+            if latest.file != first.file { other.append("video") }
+            if latest.madeForKids != first.madeForKids { other.append("made-for-kids answer") }
+            if latest.aiMark != first.aiMark { other.append("AI mark") }
+        }
+        s.title = first.title; s.about = first.about; s.publicAt = first.publicAt
+        return other.isEmpty ? nil : "YouTube already had this video from your earlier Yes, so these later changes weren't used: \(other.joined(separator: ", ")). Shown here is the version that was uploaded."
+    }
+
+    /// `latest`: the Yes that was just given, when YouTube may have the video from an earlier one.
+    private func done(_ id: String, _ made: YouTubeClient.Made, _ latest: Approval? = nil) async {
         tools.vault.remove(id)
         let seen = try? await tools.youTube.look(made.id)
         guard let s = try? change(id, { s in
             guard var u = s.upload else { return }
-            var notes: [String] = []
+            var notes = [Self.back(&s, to: u.approval, from: latest)].compactMap { $0 }
             u.videoID = made.id; u.aiMarkConfirmed = made.aiMark; u.unknown = nil; u.sent = u.approval.fileBytes
             if u.approval.aiMark, !made.aiMark { notes.append("YouTube didn't confirm the AI mark. Please check it in YouTube Studio.") }
             if let seen {
                 if !seen.isPrivate { notes.append("YouTube doesn't show it as private.") }
                 if let at = seen.publishAt { if abs(at.timeIntervalSince(u.approval.publicAt)) > 60 { notes.append("YouTube shows another public time.") } } else { notes.append("YouTube didn't confirm the public time. Please check it in YouTube Studio.") }
                 if seen.kids != nil, seen.kids != u.approval.madeForKids { notes.append("YouTube shows another made-for-kids answer.") }
+                // What is shown from here on is what YouTube really has.
+                if let t = seen.title, !t.isEmpty { s.title = t; u.approval.title = t }
+                if let t = seen.about, !t.isEmpty, !Self.same(t, s.about) { s.about = t; u.approval.about = t }
+                if let at = seen.publishAt { u.approval.publicAt = at }
             } else { notes.append("The settings couldn't be read back from YouTube. Please check them in YouTube Studio.") }
             s.upload = u; s.publicAt = u.approval.publicAt; s.state = .scheduled; s.problem = nil; s.resume = nil
             s.note = notes.isEmpty ? nil : notes.joined(separator: " ")
@@ -1071,9 +1110,11 @@ public actor StudioEngine {
         covers[id] = Task { await self.cover(id); self.covers[id] = nil }
     }
 
+    private static let ownCover = "YouTube keeps its own cover:"
+
     /// Set once YouTube has finished processing, only from the approved copy. After quitting it waits for a click.
     private func cover(_ id: String) async {
-        guard let u = (try? load(id).short.upload) ?? nil, let video = u.videoID, u.coverDone == nil else { return }
+        guard let u = (try? load(id).short.upload) ?? nil, let video = u.videoID, u.coverDone != true else { return }
         var wait = 10
         while !Task.isCancelled {
             let state = (try? await tools.youTube.look(video))??.processing
@@ -1090,11 +1131,14 @@ public actor StudioEngine {
         } else { why = "The approved cover changed." }
         _ = try? change(id) { s in
             s.upload?.coverDone = why == nil
-            if let why { s.note = [s.note, "YouTube keeps its own cover: \(why)"].compactMap { $0 }.joined(separator: " ") }
+            // What an earlier try said (always the last part) is over.
+            let old = s.note ?? "", before = old.range(of: Self.ownCover).map { String(old[..<$0.lowerBound]) } ?? old
+            s.note = [before.trimmingCharacters(in: .whitespaces), why.map { "\(Self.ownCover) \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+            if s.note?.isEmpty == true { s.note = nil }
         }
     }
 
-    /// The owner's click on "Set the cover" after the app was closed in between.
+    /// The owner's click on "Set the cover" after the app was closed in between, or after YouTube didn't take it.
     public func setCover(_ id: String) async throws -> Short {
         guard try load(id).short.upload?.videoID != nil else { throw StudioError("That isn't possible at this step.") }
         startCover(id)
@@ -1107,7 +1151,7 @@ public actor StudioEngine {
         try change(id) { s in
             guard s.problem?.way == .lookOnYouTube else { throw StudioError("That isn't possible at this step.") }
             s.problem = nil; s.resume = nil
-            if isThere { s.state = .scheduled; s.publicAt = s.upload?.approval.publicAt ?? s.publicAt } else { s.state = .ready; s.upload = nil }
+            if isThere { s.state = .scheduled; if let first = s.upload?.approval { s.note = Self.back(&s, to: first, from: nil) ?? s.note } } else { s.state = .ready; s.upload = nil }
         }
     }
 

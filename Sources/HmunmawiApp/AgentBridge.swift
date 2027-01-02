@@ -1503,7 +1503,7 @@ enum AgentGuide {
         ["name": "studio-verify", "args": "id=<Short id>", "does": "Ask YouTube whether an uploaded Short is still private, scheduled or public, and whether that matches what the owner approved (read only)", "needs": "nothing"],
         ["name": "studio-cost", "does": "What a Short costs: with the owner's key the counted cost, the monthly limit, the prices and whether the app makes Shorts by itself; on a website the expected credits (read only)", "needs": "nothing"],
         ["name": "studio-generate", "args": "[id=<Short id>]", "does": "Ask the owner to start the next paid step (the picture or the clips) with their own key. The card only opens the Studio page with its price; the owner's click there counts. Only the app's own Short from \"Make Shorts by itself\" goes on without a click", "needs": "paidVideos; otherwise always waits for the owner"],
-        ["name": "studio-publish", "args": "[id=<Short id>]", "does": "Ask the owner to watch the Short and schedule it on YouTube. The card only opens the Studio page; the owner's click there counts", "needs": "uploadVideos; always waits for the owner"],
+        ["name": "studio-publish", "args": "[id=<Short id>]", "does": "Ask the owner to watch the Short and schedule it on YouTube. The card only opens the Studio page; the owner's click there counts", "needs": "always waits for the owner"],
         ["name": "deals-list|deals-links", "args": "[app=<name>]", "does": "List free deal directories and tracked submissions (`deals-list`), or copy-ready live listed URLs (`deals-links`) (read only)", "needs": "nothing"],
         ["name": "deals-prepare-pr", "args": "submission_id=<id>", "does": "Run pre-flight checks and queue a `deal.pr` item in Log → Needs your OK for the owner's Open PR click; never opens a PR directly", "needs": "releases (and always the owner)"],
         ["name": "routine-add|routine-set (a bot's job)", "args": "[id=<id>] title=<name> who=<bot|cloud|you|mac> [at=HH:MM] [days=Mon,Thu] [detail=<what to do>] [proof=<file it writes; {date} = YYYY-MM-DD>] [late=<minutes, 15-720; 0 = off>]", "does": "List a job another runner does (no does=); with proof and late, the owner is told when its file hasn't arrived", "needs": "routines"],
@@ -1541,7 +1541,7 @@ enum AgentGuide {
         # Hmunmawi for agents
 
         Hmunmawi is a Mac app that watches an indie developer's apps, websites and Mac jobs: money, downloads,
-        reviews, crashes, search, X, live purchases and automations. It shows them on four pages (Today, Apps,
+        reviews, crashes, search, X, live purchases and automations. It shows them on four pages, and Studio when it is switched on (Today, Apps,
         Log, Automations), alerts by rules, and asks the owner before risky actions.
 
         ## How to use it
@@ -1637,8 +1637,12 @@ struct AgentsSection: View {
             }
             .disabled(policy.fullTrust)
             ForEach(AgentAction.allCases) { a in
-                Toggle(a.title, isOn: Binding(get: { policy.allowed.contains(a.rawValue) }, set: { policy.set(a, $0) }))
-                    .disabled(policy.fullTrust)
+                if a == .uploadVideos {
+                    LabeledContent(a.title, value: "Always asks you")
+                } else {
+                    Toggle(a.title, isOn: Binding(get: { policy.allowed.contains(a.rawValue) }, set: { policy.set(a, $0) }))
+                        .disabled(policy.fullTrust)
+                }
             }
             AgentBadgesRows()
             if policy.fullTrust {
@@ -1736,7 +1740,7 @@ private struct AgentBadgesRows: View {
                     // Rules for this agent alone. "Follow the general rules" (the switches above) is the default; "Always ask me"
                     // wins even in Full Autopilot.
                     DisclosureGroup("What \(n) may do on its own") {
-                        ForEach(AgentAction.allCases) { a in
+                        ForEach(AgentAction.allCases.filter { $0 != .uploadVideos }) { a in
                             Picker(a.title, selection: Binding(get: { policy.rule(agent: n, a) ?? "follow" },
                                                               set: { policy.setRule(agent: n, a, $0 == "follow" ? nil : $0) })) {
                                 Text("Follow the general rules").tag("follow")

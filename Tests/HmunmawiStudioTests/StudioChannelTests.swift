@@ -90,8 +90,20 @@ private let isPublic = "{\"privacyStatus\":\"public\"}"
         #expect(new.publicAt == at && new.upload?.approval.publicAt == at && new.state == .scheduled)
         let sent = try body(s.youTube.s.now.changed.last), status = try #require(sent["status"] as? [String: Any])
         #expect(sent["snippet"] == nil && status["embeddable"] as? Bool == false && status["license"] as? String == "youtube")
-        #expect(status["publicStatsViewable"] as? Bool == true && status["privacyStatus"] as? String == "private" && status["containsSyntheticMedia"] == nil)
+        #expect(status["publicStatsViewable"] as? Bool == true && status["privacyStatus"] as? String == "private" && status["containsSyntheticMedia"] as? Bool == true)
         #expect(try await s.engine.onYouTube(id).differences.isEmpty)
+    }
+
+    /// The mark goes along as the owner chose it at the Yes; one that was added on YouTube stays.
+    @Test(arguments: [nil, false, true]) func anOwnVideoKeepsItsMark(_ there: Bool?) async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        s.youTube.s.change { $0.scope += " " + YouTubeClient.changing; $0.mark = there }
+        let id = try await s.engine.own(app: "Example", title: "My walk", file: s.file("me.mov", "clip own"), aiMade: false).id
+        _ = try await s.engine.useClips(id, s.engine.short(id).clips.compactMap { $0?.picture }); try await s.reach(id, .ready)
+        _ = try await s.engine.yes(s.look(id).id); try await s.reach(id, .scheduled)
+        _ = try await s.engine.unschedule(id)
+        let status = try #require(body(s.youTube.s.now.changed.last)["status"] as? [String: Any])
+        #expect(status["containsSyntheticMedia"] as? Bool == (there == true))
     }
 
     @Test func anotherTitleKeepsTagsAndCategory() async throws {
@@ -213,6 +225,21 @@ private let isPublic = "{\"privacyStatus\":\"public\"}"
         // What belongs to a presenter isn't possible here.
         await #expect(throws: StudioError.self) { _ = try await s.engine.backToIdea(made.id) }
         await #expect(throws: StudioError.self) { _ = try await s.engine.redoClip(made.id, 0) }
+    }
+
+    /// Three minutes of speech are more than a presenter's line may have: it can still be finished a second time.
+    @Test func aLongSpeechCanBeFinishedAgain() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        s.helper.heard.change { $0 = String(repeating: "word ", count: 500) }
+        let made = try await s.engine.own(app: "Example", title: "My walk", file: s.file("me.mp4", "clip own"), aiMade: false)
+        _ = try await s.engine.useClips(made.id, made.clips.compactMap { $0?.picture }); try await s.reach(made.id, .ready)
+        let words = try await s.engine.short(made.id).lines[0].text
+        #expect(words.count > 2_000)
+        _ = try await s.engine.setWords(made.id, words + " more"); try await s.reach(made.id, .ready)
+        // A presenter's line keeps its limit.
+        let folder = StudioFolder(try #require(await s.engine.folder(made.id)))
+        try JSONEncoder().encode(StudioProject(clips: [.init(file: "a.mp4", line: words)], end: nil, language: "en-US")).write(to: folder.url.appending(path: StudioFolder.projectName))
+        #expect(throws: StudioError.self) { _ = try folder.project() }
     }
 
     @Test func noCaptionsAndTheOtherAnswerAboutAI() async throws {

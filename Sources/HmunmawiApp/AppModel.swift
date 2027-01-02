@@ -187,6 +187,8 @@ final class AppModel {
     func retryTrustKey() async {
         guard let store = liveStore, await store.pendingAuditCount > 0, let key = Self.trustKey(secrets) else { return }
         await store.setTrustKey(key)
+        // The launch could not read the key, so earlier approvals were not tied to their files yet.
+        if !TrustFlags.isSet("approvals-bound"), (try? await store.bindApprovalsToFiles()) != nil { TrustFlags.set("approvals-bound") }
     }
 
     /// Remembers the newest log entry (Keychain), so the next launch can tell if the tail was cut off.
@@ -1917,7 +1919,10 @@ final class AppModel {
         // claimed before any await, so the main actor can't interleave two runs.
         guard !approving.contains(initialJob.id), !skipping.contains(initialJob.id) else { return }
         // A Short is decided on the Studio page, next to exactly what is uploaded; a card only opens it.
-        if let short = Self.studioShort(initialJob) { StudioModel.shared.reveal(short); return }
+        if let short = Self.studioShort(initialJob) {
+            guard StudioPrefs.isOn else { setJobError("Studio is off. Switch it on in Settings → Studio, or press Skip.", for: initialJob.id); return }
+            StudioModel.shared.reveal(short); return
+        }
         jobErrors.removeValue(forKey: initialJob.id)
         approving.insert(initialJob.id); defer { approving.remove(initialJob.id) }
         // Always read the latest waiting payload from the store (or refreshed waiting list) by ID so a SwiftUI closure

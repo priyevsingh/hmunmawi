@@ -72,6 +72,18 @@ import Testing
         #expect(Captions.times(line: " – ", heard: [], from: 0, to: 1, language: "en-US").isEmpty)
     }
 
+    @Test(arguments: [("ja-JP", "このアプリを使うと、毎日の睡眠をかんたんに記録できます。今日から始めましょう。"), ("zh-CN", "这个应用可以帮助你轻松记录每天的睡眠。今天就开始吧！")])
+    func writingWithoutSpacesIsCutIntoReadableRows(_ language: String, _ line: String) throws {
+        // Heard as other pieces than the script's words.
+        let signs = Array(line.filter(\.isLetter)), words = stride(from: 0, to: signs.count, by: 3).map { i in HeardWord(start: Double(i) * 0.2, end: Double(min(i + 3, signs.count)) * 0.2, text: String(signs[i..<min(i + 3, signs.count)])) }
+        let c = Captions.groups(Captions.times(line: line, heard: words, from: 0, to: 10, language: language))
+        #expect(c.count >= 3 && c.map(\.text).joined() == line)
+        for (a, b) in zip(c, c.dropFirst()) { #expect(a.end <= b.start && a.start < b.start) }
+        // None is so long that it would be drawn smaller.
+        for row in c { let drawn = try #require(try Overlay.text(row.text, .caption, centreY: 1_500)); #expect(drawn.extent.width < 990) }
+        #expect(Captions.joined(words.map(\.text)) == String(signs) && Captions.joined(["Open", "the", "app"]) == "Open the app")
+    }
+
     @Test func twoCaptionsNeverOverlap() {
         let words = heard((0..<12).map { (Double($0) * 0.1, Double($0) * 0.1 + 0.1, "word\($0),") })
         let c = Captions.groups(Captions.times(line: words.map(\.text).joined(separator: " "), heard: words, from: 0, to: 2, language: "en-US"))

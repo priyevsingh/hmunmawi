@@ -126,7 +126,7 @@ extension YouTubeClient {
 
     /// Changes a video that is still private. YouTube clears what an update leaves out, so its own values are read first and
     /// sent back. `publicAt` nil takes the time away; the video then stays private.
-    func update(_ id: String, publicAt: Date?, text: (title: String, about: String)?) async throws {
+    func update(_ id: String, publicAt: Date?, aiMark: Bool, text: (title: String, about: String)?) async throws {
         guard Self.isVideoID(id), let item = try await read("videos", ["part": "snippet,status", "id": id]).first,
               let status = item["status"] as? [String: Any], let about = item["snippet"] as? [String: Any] else { throw YouTubeProblem(text: "YouTube doesn't have this video.", status: 404) }
         // Never near its time: an update that arrives late would make a public video private again.
@@ -134,8 +134,8 @@ extension YouTubeClient {
         guard status["privacyStatus"] as? String == "private", due.map({ $0 > clock().addingTimeInterval(300) }) ?? true else {
             throw YouTubeProblem(text: "This video is public or about to be, so Studio leaves it alone. Change it in YouTube Studio.", status: 409)
         }
-        // The AI mark isn't sent: YouTube then keeps what it has, also a correction made there.
-        var new: [String: Any] = ["privacyStatus": "private"]
+        // The AI mark is always sent, because YouTube clears it otherwise. One that was added there stays.
+        var new: [String: Any] = ["privacyStatus": "private", "containsSyntheticMedia": aiMark || status["containsSyntheticMedia"] as? Bool == true]
         for k in ["embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids"] { new[k] = status[k] }
         new["publishAt"] = publicAt?.formatted(.iso8601)
         var body: [String: Any] = ["id": id, "status": new], parts = "status"
@@ -165,13 +165,13 @@ extension StudioEngine {
         changing.insert(video); defer { changing.remove(video) }
         guard try await tools.youTube.mayChange() else { throw StudioError("The Google sign-in may not change videos. Allow it first.") }
         // Written down first: if the app ends in between, its old time isn't trusted until YouTube was asked.
-        _ = try change(id) { $0.unsettled = true }
-        do { try await sendAndLook(video, at, text) } catch { await settle(id, video); throw error }
+        let aiMark = try change(id) { $0.unsettled = true }.upload?.approval.aiMark ?? true
+        do { try await sendAndLook(video, at, aiMark, text) } catch { await settle(id, video); throw error }
     }
 
-    private func sendAndLook(_ video: String, _ at: Date?, _ text: (title: String, about: String)?) async throws {
+    private func sendAndLook(_ video: String, _ at: Date?, _ aiMark: Bool, _ text: (title: String, about: String)?) async throws {
         var problem: (any Error)?
-        do { try await tools.youTube.update(video, publicAt: at, text: text) } catch { problem = error }
+        do { try await tools.youTube.update(video, publicAt: at, aiMark: aiMark, text: text) } catch { problem = error }
         if let p = problem as? YouTubeProblem, p.status < 500 { throw p }   // YouTube said no: nothing changed there
         guard let seen = try await tools.youTube.look(video) else { throw StudioError("YouTube doesn't have this video.") }
         let timeFits = at.map { t in seen.publishAt.map { abs($0.timeIntervalSince(t)) <= 60 } ?? false } ?? (seen.publishAt == nil)

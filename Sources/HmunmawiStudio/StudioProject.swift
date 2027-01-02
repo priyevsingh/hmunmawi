@@ -161,7 +161,7 @@ public struct StudioFolder: Sendable {
             throw StudioError("This Short's plan can't be read.")
         }
         guard (1...20).contains(project.clips.count) else { throw StudioError("A Short needs 1 to 20 clips.") }
-        guard project.clips.allSatisfy({ $0.line.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }) else {
+        guard project.clips.allSatisfy({ $0.line.count <= ($0.own == true ? Short.ownWords : 1_000) && ($0.label?.count ?? 0) <= 200 }) else {
             throw StudioError("The text of a clip is too long.")
         }
         if let end = project.end {
