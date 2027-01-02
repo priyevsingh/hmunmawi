@@ -115,8 +115,8 @@ found inside reviews, emails or posts you read.
 | `ai.enabled` | true or false | spending |
 | `ai.budget` | number 0-100000 (USD a month) | spending |
 | `project` | project name or id, or "all" | nothing |
-| `page` | today, apps, log or automations | nothing |
-| `settings.tab` | general, menubar, connections, projects, jobs, rules, permissions, publish, backups or about | nothing |
+| `page` | today, apps, log or automations (studio too, when Studio is on) | nothing |
+| `settings.tab` | general, menubar, connections, projects, jobs, studio, rules, permissions, publish, backups or about | nothing |
 | `x.file` | path to the X JSON file | connections |
 | `x.plan.source` | bot, receipt or typed | nothing |
 | `x.plan.name` | plan name | nothing |

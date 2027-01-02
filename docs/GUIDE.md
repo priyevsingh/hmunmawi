@@ -763,6 +763,15 @@ At the top, **Run by Hmunmawi** lists the jobs Hmunmawi itself runs for you: X u
 
 ![Jobs: Run by Hmunmawi with Set up…, and channel switches](images/guide/set-jobs-00.png)
 
+#### 🎬 Studio
+**Switch Studio on and choose how it works.**
+
+<details><summary>How it works</summary>
+
+The switch (off by default), your presenter picture, how videos are made (a website or your own key), the monthly limit, Google Flow, YouTube, posting days and the folder for videos. Agents can't change any of it. See [Studio](#studio).
+
+</details>
+
 #### ⚡ Rules
 **It reacts to events the way you would.**
 

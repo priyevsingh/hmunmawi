@@ -92,8 +92,9 @@ Quit Hmunmawi and delete the app, these folders, and the preferences file:
 - `~/Library/Preferences/io.github.priyevsingh.Hmunmawi.plist` (settings, including your sending address and cached AI text)
 - *iCloud Drive › Hmunmawi Backups* (if you used iCloud backups)
 - `~/.local/bin/hm` (the command-line link, if you installed it)
+- `~/Movies/Hmunmawi Studio` or the folder you chose (Studio's videos, if you used it)
 
-Keys can be removed one by one in Settings → Connections → Disconnect, or in Keychain Access. Items are named `io.github.priyevsingh.Hmunmawi`, including the backup key, the key that signs your approvals and the activity log, and a few small "done once" marks and checkpoints for those checks. Removing the backup key means encrypted iCloud backups can't be opened again.
+Keys can be removed one by one in Settings → Connections → Disconnect (Studio's video key and Google sign-in: Settings → Studio), or in Keychain Access. Items are named `io.github.priyevsingh.Hmunmawi`, including the backup key, the key that signs your approvals and the activity log, and a few small "done once" marks and checkpoints for those checks. Removing the backup key means encrypted iCloud backups can't be opened again.
 
 Hmunmawi doesn't delete data on other services (your App Store Connect, Sentry, PostHog or AI provider accounts); manage those there.
 

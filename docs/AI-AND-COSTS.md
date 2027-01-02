@@ -13,7 +13,7 @@ your own key, and set how much it may spend.
   Mac) or any other OpenAI-compatible service. Settings → General → AI wording: provider, model and key (with **Find my key** discovery and automatic Keychain recovery across rebuilds; keys stay in your Keychain).
 - **What AI writes for you:** reply drafts for reviews, featuring nomination pitches, outreach follow-ups, Rejection
   Shield texts and review notes, the "Predict" read on where the month lands, a polish of your weekly story (also switchable via **AI weekly digest polish**), the
-  wording of your next steps, and AI briefs and post drafts in routines. Every result is shown to you first; nothing
+  wording of your next steps, AI briefs and post drafts in routines, and the words of a Short in Studio. Every result is shown to you first; nothing
   is sent or changed without your OK.
 - **A monthly limit & built-in pricing:** set the most Hmunmawi may spend on AI each month (estimated from the tokens your provider
   reports). Built-in per-model pricing is included for **Claude, OpenAI, Gemini, and Groq**; for another provider or model, enter a price per million tokens or enable **Allow models without known pricing** if you want unpriced models to run (capped only by your provider). A routine's AI brief
@@ -21,6 +21,8 @@ your own key, and set how much it may spend.
 - **Keep it separate at your provider:** the app tells you how, for your provider (for example, a separate workspace
   with its own spend limit in the Claude Console, or a dedicated key with a limit elsewhere), so Hmunmawi's spending
   is capped there too.
+- **Studio's picture and clips** made with your own Gemini or fal key are not part of this: they have a key, prices
+  and a monthly limit of their own in Settings → Studio ([how](GUIDE.md#everything-else)).
 - **Apple's on-device model:** free, private, no key. See [Apple's on-device AI](#apples-on-device-ai) below.
 
 The credit tracking below is about what you pay providers, whatever you use. API credits (grants and monthly credits)
@@ -122,6 +124,7 @@ Your scripts ask `hm ai-pause-check` before starting (it answers "available" or 
 | Where | What it does | When it runs | What you see |
 |---|---|---|---|
 | 💬 **X reply ideas** (via Safari) | Drafts one short reply for each post found | First reply time each day, with *Drafts by: Auto* (default) or *Apple's on-device AI* | A ready draft in your message, to edit and post yourself |
+| 🎬 **Studio words** (Studio on) | Writes a Short's script | When there is no AI key with budget left | The words, to read and change before anything is made |
 | 📬 **Outreach replies** | Reads a mail reply the rules can't place: a question, a promise, a no | When a reply arrives that the rules leave unclear | A "maybe", with the words that show it, for you to confirm |
 
 **Who drafts X replies (Drafts by)**

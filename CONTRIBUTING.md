@@ -61,7 +61,7 @@ Every docs, README, release-note or GitHub description update must check and kee
 ### Useful launch options for development
 
 ```sh
-open build/Hmunmawi.app --args -HMPage Apps           # open on a page: Today, Apps, Log, Automations
+open build/Hmunmawi.app --args -HMPage Apps           # open on a page: Today, Apps, Log, Automations (Studio when on)
 open build/Hmunmawi.app --args -HMAppearance dark     # light or dark for one launch
 open build/Hmunmawi.app --args -HMScrollY 0.8         # start the Today page scrolled (for screenshots)
 open build/Hmunmawi.app --args -HMStyleBoard YES      # developer design boards (never shown to users)
