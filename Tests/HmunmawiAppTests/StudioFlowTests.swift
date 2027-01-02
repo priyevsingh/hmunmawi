@@ -217,6 +217,11 @@ private final class FakeMouse: FlowMouse, Sendable {
         #expect(runs == 5 && asked == ["sign in", "sign in"] && retries == 2)
     }
 
+    @Test func theReasonIsShownInItsOwnWords() {
+        #expect(StudioModel.plain(FlowStuck("sign in")) == "sign in")
+        #expect(FlowLedger.broken.final)
+    }
+
     @Test func declinedOrFinalEndsTheRun() async {
         var runs = 0
         await #expect(throws: FlowStuck.self) { try await StudioFlow.patiently(pause: .milliseconds(1), { runs += 1; throw FlowStuck("blocked") }) { _ in false } }

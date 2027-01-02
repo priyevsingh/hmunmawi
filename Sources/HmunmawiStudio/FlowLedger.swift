@@ -89,7 +89,7 @@ public final class FlowLedger: Sendable {
     private let lock = Mutex(())
     public init(file: URL) { self.file = file }
 
-    static let broken = StudioError("Studio's record of what it started on Flow can't be read, so nothing is started.")
+    static let broken = StudioError("Studio's record of what it started on Flow can't be read, so nothing is started.", final: true)
 
     private func read() throws -> [FlowAttempt] {
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }
@@ -106,7 +106,7 @@ public final class FlowLedger: Sendable {
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try JSONEncoder().encode(all).write(to: file, options: .atomic)
-            } catch { throw StudioError("Studio can't write down what it starts on Flow, so nothing is started. Is the disk full?") }
+            } catch { throw StudioError("Studio can't write down what it starts on Flow, so nothing is started. Is the disk full?", final: true) }
         }
     }
 
@@ -117,7 +117,7 @@ public final class FlowLedger: Sendable {
     public func begin(_ a: FlowAttempt) throws -> FlowTicket {
         try change { all in
             // Two at once couldn't be told apart in the project.
-            guard !all.contains(where: { $0.state == .open }) else { throw StudioError("Something else Studio started on Flow isn't finished yet.") }
+            guard !all.contains(where: { $0.state == .open }) else { throw StudioError("Something else Studio started on Flow isn't finished yet.", final: true) }
             all.append(a)
         }
         return FlowTicket(a.id, mayStart: true, self)

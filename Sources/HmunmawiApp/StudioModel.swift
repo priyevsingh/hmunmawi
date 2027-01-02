@@ -516,7 +516,7 @@ final class StudioModel {
     }
 
     nonisolated static func plain(_ error: any Error) -> String {
-        (error as? StudioError)?.message ?? (error as? YouTubeProblem)?.text ?? (error as? WireError)?.message
+        (error as? StudioError)?.message ?? (error as? YouTubeProblem)?.text ?? (error as? WireError)?.message ?? (error as? FlowStuck)?.message
             ?? (error is URLError ? "YouTube can't be reached right now." : "Something went wrong. Try again.")
     }
 
