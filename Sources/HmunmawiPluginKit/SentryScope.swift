@@ -38,11 +38,19 @@ public enum SentryScope {
 
     /// The ids of projects with at least one session, from a sessions answer grouped by project.
     public static func projectsWithSessions(_ sessions: JSONValue) -> Set<String> {
-        Set((sessions[path: "groups"]?.array ?? []).compactMap { g in
-            let total = g[path: "totals"].flatMap { $0[path: "sum(session)"]?.number }
-                ?? (g[path: "series"].flatMap { $0[path: "sum(session)"]?.array } ?? []).compactMap(\.number).reduce(0, +)
-            return total > 0 ? id(g[path: "by"]?[path: "project"]) : nil
-        })
+        let groups: [JSONValue] = sessions[path: "groups"]?.array ?? []
+        var ids: Set<String> = []
+        for g in groups {
+            let byDay: [JSONValue] = g[path: "series"]?[path: "sum(session)"]?.array ?? []
+            var total: Double = 0
+            if let sum = g[path: "totals"]?[path: "sum(session)"]?.number {
+                total = sum
+            } else {
+                for n in byDay { total += n.number ?? 0 }
+            }
+            if total > 0, let project = id(g[path: "by"]?[path: "project"]) { ids.insert(project) }
+        }
+        return ids
     }
 
     /// The issues to keep: app problems of projects with sessions, every uptime issue, cron issues when asked for. A

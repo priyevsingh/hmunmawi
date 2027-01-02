@@ -49,7 +49,12 @@ enum Loudness {
                 }
             }
         }
-        let blocks = (0...(steps - 4)).map { (energy[$0] + energy[$0 + 1] + energy[$0 + 2] + energy[$0 + 3]) / 4 }
+        var blocks: [Double] = []
+        for i in 0...(steps - 4) {
+            let first: Double = energy[i] + energy[i + 1]
+            let second: Double = energy[i + 2] + energy[i + 3]
+            blocks.append((first + second) / 4)
+        }
         func lufs(_ e: Double) -> Double { -0.691 + 10 * log10(max(e, 1e-15)) }
         func mean(_ v: [Double]) -> Double { v.reduce(0, +) / Double(v.count) }
         let heard = blocks.filter { lufs($0) > -70 }
