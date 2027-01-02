@@ -1,6 +1,6 @@
 # Notes for AI coding agents and contributors
 
-Hmunmawi is a calm, local-first Mac app for indie developers running Apple apps and website projects: it reads your numbers, tells you what matters, and asks before it acts. Users' guide: [README.md](README.md).
+Hmunmawi is a calm, local-first Mac command center for indie developers running Apple apps and website projects: it reads your numbers, tells you what matters, and asks before it acts. Users' guide: [README.md](README.md).
 
 > **Setting up Hmunmawi for a user's own iOS/macOS app (not editing Hmunmawi's source code)?**
 > Follow [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md) and [docs/QUICKSTART.md](docs/QUICKSTART.md) instead of the contributor rules below.
@@ -30,6 +30,7 @@ This page is short on purpose: some tools cut long rule files.
 - No secrets, real data, personal paths or location details anywhere. This repository is public.
 - Own branch, signed-off commits, never straight to `main`.
 - Nothing writes to external accounts without the owner's approval. Only the coordinating session releases.
+- Studio (off by default) may be prepared by an agent, never published or paid for by one: the Yes, Google Flow and its settings are the owner's ([docs/GUIDE.md](docs/GUIDE.md#you-decide-your-agent-helps)).
 - Apple native frameworks only (plus the pinned Sparkle). No new dependencies.
 - Never show a wrong, partial, stale or mislabelled earnings number.
 - Docs changes keep [docs/CAPABILITIES.md](docs/CAPABILITIES.md) complete.

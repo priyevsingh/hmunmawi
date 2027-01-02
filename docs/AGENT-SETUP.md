@@ -95,3 +95,15 @@ Run `hm doctor`, `hm status`, or `hm review-list`:
 - Daily Sales & Payouts require `vendorNumber` (optional for free apps with no Paid Apps agreement) and land the morning after connecting.
 - For troubleshooting keys anytime, run `/Applications/Hmunmawi.app/Contents/MacOS/Hmunmawi --verify-secrets`.
 - Ignore [docs/PRIVATE-WORKSPACE.md](PRIVATE-WORKSPACE.md), [docs/SCRIPT-FEED.md](SCRIPT-FEED.md), Cloudflare, Vercel, and X setup unless the user explicitly asks to add websites or custom scripts.
+
+## After setup: what you can ask your agent
+
+| Ask | What happens |
+|---|---|
+| "What needs me today?" | Reads `hm status` and what is waiting in Log |
+| "What is broken?" | Reads `hm services` (crashes, deploys, failing checks) |
+| "Reply to my newest review" | Drafts it; it is posted only after you approve |
+| "Remind me every Monday to check sales" | Asks to add a routine; it waits for you unless your rules allow it |
+| "Prepare a Short about my app" | Only once you switch Studio on. It can prepare one; you watch it and say yes |
+
+Studio is off until you switch it on in the app. Read [Before you switch it on](GUIDE.md#before-you-switch-it-on) first, and have your agent tell you about account risk and money.
