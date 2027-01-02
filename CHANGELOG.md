@@ -2,7 +2,7 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.9.27 (build 243), 2 Jan 2027
 
 **In plain English**
 
