@@ -11,9 +11,10 @@ struct StudioPage: View {
     @State private var studio = StudioModel.shared
 
     var body: some View {
+        ScrollViewReader { scroll in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                StudioPath(step: step)
+                StudioPath(studio: studio, step: step).id("top")
                 if let m = studio.message {
                     Label(m, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Brand.caution).font(.callout)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("studio.message")
@@ -27,6 +28,9 @@ struct StudioPage: View {
             .readableWidth()
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
+        // Another Short starts at its top, not where the list was clicked.
+        .onChange(of: studio.short?.id) { scroll.scrollTo("top", anchor: .top) }
+        }
         .onChange(of: isActiveTab, initial: true) { _, on in studio.pageShown = on; if !on { StudioThumbs.shared.clear() } }
         .onDisappear { studio.pageShown = false }
     }
@@ -61,9 +65,14 @@ struct StudioPage: View {
 }
 
 private struct StudioPath: View {
-    let step: Int
+    let studio: StudioModel, step: Int
     var body: some View {
         HStack(spacing: 10) {
+            if !studio.trail.isEmpty {
+                Button("Back", systemImage: "chevron.left") { Task { await studio.back() } }
+                    .buttonStyle(.pill).keyboardShortcut("[", modifiers: .command).help("The Short you were looking at before (⌘[)")
+                    .accessibilityIdentifier("studio.back")
+            }
             ForEach(Array(["Idea", "Make", "Watch"].enumerated()), id: \.offset) { i, name in
                 if i > 0 { Rectangle().fill(.tertiary).frame(width: 34, height: 1) }
                 Text(name).font(.callout.weight(i == step ? .semibold : .regular))
@@ -763,6 +772,17 @@ private struct StudioProblem: View {
 
 // MARK: Below
 
+/// A Short in a list; the one on screen is marked.
+private struct StudioRowName: View {
+    let title: String, open: Bool
+    var body: some View {
+        HStack(spacing: 6) {
+            if open { Image(systemName: "eye.fill").font(.caption).foregroundStyle(.tint).accessibilityHidden(true) }
+            Text(title).fontWeight(open ? .semibold : .regular).lineLimit(1)
+        }.accessibilityElement(children: .combine).accessibilityAddTraits(open ? .isSelected : [])
+    }
+}
+
 private struct StudioComing: View {
     let studio: StudioModel
     @State private var all = false
@@ -775,7 +795,7 @@ private struct StudioComing: View {
             if rows.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
             ForEach(all ? rows : Array(rows.prefix(8))) { r in
                 HStack { Button { Task { await studio.open_(r.id) } } label: {
-                    HStack { Text(r.title.isEmpty ? "New Short" : r.title).lineLimit(1); if studio.money.auto?.id == r.id { Text("by itself").font(.callout).foregroundStyle(.secondary) }; Spacer(); Text(Self.state(r)).foregroundStyle(r.missing || r.state == .problem ? Brand.caution : Brand.secondaryText) }.contentShape(.rect)
+                    HStack { StudioRowName(title: r.title.isEmpty ? "New Short" : r.title, open: studio.short?.id == r.id); if studio.money.auto?.id == r.id { Text("by itself").font(.callout).foregroundStyle(.secondary) }; Spacer(); Text(Self.state(r)).foregroundStyle(r.missing || r.state == .problem ? Brand.caution : Brand.secondaryText) }.contentShape(.rect)
                 }.buttonStyle(.plain).disabled(r.missing)
                 if !r.missing, r.state == .stopped || r.state == .saved { StudioRemove(studio: studio, id: r.id).controlSize(.small) } }
                 if r.missing {
@@ -824,7 +844,7 @@ struct StudioResults: View {
             if rows.isEmpty { Text("Views and percent watched appear here once a Short is public").foregroundStyle(.secondary) }
             ForEach(all ? rows : Array(rows.prefix(8))) { r in
                 Button { Task { await studio.open_(r.id) } } label: {
-                    HStack { Text(r.title).lineLimit(1); Spacer(); Text(Self.numbers(r)).foregroundStyle(.secondary) }.contentShape(.rect)
+                    HStack { StudioRowName(title: r.title, open: studio.short?.id == r.id); Spacer(); Text(Self.numbers(r)).foregroundStyle(.secondary) }.contentShape(.rect)
                 }.buttonStyle(.plain)
             }
             if rows.count > 8 { Button(all ? "Show fewer" : "Show all \(rows.count)") { all.toggle() }.controlSize(.small) }

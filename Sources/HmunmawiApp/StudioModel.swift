@@ -279,7 +279,7 @@ final class StudioModel {
             // Kept: a paid call is left to finish, and it says so here.
             if let e = engine { resting = e; closing = Task { await e.close() } }
             uploading = false; settled()
-            engine = nil; offers = PaidOffers(); money = .init(); short = nil; shown = nil; files = nil; rows = []; progress = [:]; publishProblem = nil; sites = nil; topics = []
+            engine = nil; offers = PaidOffers(); money = .init(); short = nil; shown = nil; files = nil; rows = []; trail = []; progress = [:]; publishProblem = nil; sites = nil; topics = []
         }
     }
 
@@ -363,7 +363,7 @@ final class StudioModel {
     /// A Short whose folder was moved, or that is missing after a restore.
     func removeFromList(_ id: String) async {
         if await act(nil, { try await $0.removeFromList(id) }) {
-            if short?.id == id { await open_(nil) }
+            if short?.id == id { await open_(nil, remember: false) }
             await refresh()
         }
     }
@@ -479,11 +479,22 @@ final class StudioModel {
         guard StudioPrefs.isOn else { return }
         _ = try? await ready()
         await refresh()
-        if short == nil, let open = rows.first(where: { !$0.state.isOver && !$0.missing }) { await open_(open.id) }
+        if short == nil, let open = rows.first(where: { !$0.state.isOver && !$0.missing }) { await open_(open.id, remember: false) }
         await readResults()
     }
 
-    func open_(_ id: String?) async {
+    /// Pages looked at before this one, newest last; nil is the new-Short page. Back walks it.
+    private(set) var trail: [String?] = []
+    func back() async {
+        while let id = trail.popLast() {
+            if id == short?.id { continue }
+            if let id, !rows.contains(where: { $0.id == id && !$0.missing }) { continue }
+            return await open_(id, remember: false)
+        }
+    }
+
+    func open_(_ id: String?, remember: Bool = true) async {
+        if remember, id != short?.id { trail = Array((trail + [short?.id]).suffix(20)) }
         message = nil; shown = nil; files = nil; offers = PaidOffers(); publishProblem = nil
         guard let id else { short = nil; folder = nil; pickup = nil; return }
         await act { self.short = try await $0.short(id) }
