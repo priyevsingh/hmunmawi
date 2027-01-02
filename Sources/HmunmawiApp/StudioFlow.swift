@@ -297,7 +297,10 @@ final class StudioFlow {
     /// One visit to Flow: own tab, closed on every path, Safari free again afterwards. `front`: the mouse is needed.
     private func visit<T: Sendable>(_ address: String, mark: String?, front: Bool, _ job: @escaping @Sendable (FlowRobot) async throws -> T) async throws -> T {
         let before = NSWorkspace.shared.frontmostApplication, session = SafariAuto.Session(job: "studio-flow")
+        // The window the owner had, made to fill its screen while Studio works, and put back afterwards.
+        var page: SafariAuto.Tab?, had: CGRect?
         func leave() async {
+            if let had, let page { await page.restoreWindow(had) }
             await session.exit()
             if front, let before, before.bundleIdentifier != "com.apple.Safari", NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.Safari" { before.activate() }
         }
@@ -305,9 +308,20 @@ final class StudioFlow {
             try await session.enter(timeout: 300)
             try Task.checkCancellation()
             let tab = SafariFlowTab(tab: try await session.open(url: address, needle: "flow.google.com", seconds: 40))
+            page = tab.tab
             let mouse = SystemFlowMouse { on in Task { @MainActor in self.paused = on } }
             let robot = FlowRobot(tab: tab, mouse: mouse, gate: front && mark != nil ? .prepare : .look, mark: mark, project: FlowAddress.project(address))
-            if front { guard await tab.show() else { throw StudioError("Studio's tab in Safari can't be brought to the front.") } }
+            if front {
+                guard await tab.show() else { throw StudioError("Studio's tab in Safari can't be brought to the front.") }
+                // Flow lays its page out by the window's size: in a small one, panels fold away and buttons move.
+                // Where this can't be done (a full-screen window), Studio works with the window as it is.
+                if let now = await tab.tab.windowFrame(),
+                   let full = FlowGeometry.filling(now, screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) }), full != now {
+                    had = now   // noted first: the window is put back even when the answer to the change is lost
+                    _ = await tab.tab.windowFrame(to: full)
+                    try await Task.sleep(for: .seconds(1))
+                }
+            }
             _ = try await robot.arrive()
             let r = try await job(robot)
             await leave()

@@ -259,3 +259,11 @@ private func attempt(_ count: Int = 2, before: [String] = [one], started: Date =
         #expect(try await s.engine.short(id).clips == mine.clips)
     }
 }
+
+@Test func flowWindowFillsTheScreenItIsOn() {
+    let main = (frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 48, width: 1512, height: 901))
+    let beside = (frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440), visible: CGRect(x: 1512, y: 0, width: 2560, height: 1415))
+    #expect(FlowGeometry.filling(CGRect(x: 216, y: 33, width: 800, height: 600), screens: [main, beside]) == CGRect(x: 0, y: 33, width: 1512, height: 901))
+    #expect(FlowGeometry.filling(CGRect(x: 1700, y: 100, width: 800, height: 600), screens: [main, beside]) == CGRect(x: 1512, y: -433, width: 2560, height: 1415))
+    #expect(FlowGeometry.filling(.zero, screens: []) == nil)
+}

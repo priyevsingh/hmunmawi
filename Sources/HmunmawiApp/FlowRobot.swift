@@ -253,6 +253,7 @@ actor SystemFlowMouse: FlowMouse {
     private let paused: @Sendable (Bool) -> Void
     private let patience: Duration
     private var lastMove: ContinuousClock.Instant?
+    private let cover: Duration = .seconds(60)
     init(patience: Duration = .seconds(180), paused: @escaping @Sendable (Bool) -> Void) { self.patience = patience; self.paused = paused }
 
     static let needsAccess = "Studio needs the Mac's permission to click. Allow Hmunmawi in System Settings → Privacy & Security → Accessibility."
@@ -260,18 +261,22 @@ actor SystemFlowMouse: FlowMouse {
     func press(_ name: String, spot: @escaping @Sendable () async throws -> FlowSpot?, commit: @escaping @Sendable () throws -> Void) async throws {
         guard AXIsProcessTrusted() else { throw StudioError(Self.needsAccess) }
         let end = ContinuousClock.now + patience
-        var told = false, misses = 0
+        var told = false
+        var missing: ContinuousClock.Instant?   // since when the button can't be reached
         defer { if told { paused(false) } }
         while true {
             try Task.checkCancellation()
-            guard ContinuousClock.now < end else { throw StudioError("You are using the Mac, so Studio didn't click. Try again when you can leave it alone for a minute.") }
-            guard isCalm() else { if !told { told = true; paused(true) }; try await Task.sleep(for: .milliseconds(400)); continue }
+            guard ContinuousClock.now < end else { throw StudioError(missing == nil ? "You are using the Mac, so Studio didn't click. Try again when you can leave it alone for a minute." : "Studio can't reach “\(name)” with the mouse in Safari, so nothing was pressed.") }
+            guard isCalm() else { missing = nil; if !told { told = true; paused(true) }; try await Task.sleep(for: .milliseconds(400)); continue }
             if told { told = false; paused(false) }
             guard let place = try await settle(spot), let p = reach(name, place) else {
-                misses += 1
-                guard misses < 6 else { throw StudioError("Studio can't reach “\(name)” with the mouse in Safari, so nothing was pressed.") }
+                // A banner of Flow can lie over a button for a while. It goes away by itself, so Studio waits for it.
+                let since = missing ?? .now
+                missing = since
+                guard since.duration(to: .now) < cover else { throw StudioError("Studio can't reach “\(name)” with the mouse in Safari, so nothing was pressed.") }
                 try await Task.sleep(for: .milliseconds(500)); continue
             }
+            missing = nil
             move(to: p)
             try await Task.sleep(for: .milliseconds(150))
             // Once more, now that the pointer is there: same place, same button, still nobody else.

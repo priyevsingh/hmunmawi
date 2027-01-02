@@ -173,6 +173,15 @@ public struct FlowSpot: Codable, Sendable, Equatable {
 }
 
 public enum FlowGeometry {
+    /// The place that fills the screen a window is on, in Safari's own measure: from the top left of the first screen,
+    /// downwards. `screens`: each screen's whole and usable part, the first one first, as macOS gives them (upwards).
+    public static func filling(_ window: CGRect, screens: [(frame: CGRect, visible: CGRect)]) -> CGRect? {
+        guard let top = screens.first?.frame.maxY else { return nil }
+        func flipped(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: top - r.maxY, width: r.width, height: r.height) }
+        func shared(_ r: CGRect) -> CGFloat { let i = flipped(r).intersection(window); return i.isNull ? 0 : i.width * i.height }
+        guard let most = screens.max(by: { shared($0.frame) < shared($1.frame) }) else { return nil }
+        return flipped(most.visible)
+    }
     /// Places on the screen where the element may be, best first. `areas`: the page's frame as Accessibility gives it. Which
     /// one is right is never assumed: a press also needs Accessibility to name the wanted button at that very place.
     public static func points(_ s: FlowSpot, areas: [CGRect]) -> [CGPoint] {
