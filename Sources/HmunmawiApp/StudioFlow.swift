@@ -15,6 +15,13 @@ extension StudioPrefs {
     static var flowFolder: URL { folder.appending(path: "Flow", directoryHint: .isDirectory) }
 }
 
+/// A run stopped at Flow's page (or on the way to it) by something the owner may be able to clear.
+struct FlowStuck: LocalizedError, Equatable {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
 /// Lets Studio work in Google Flow: one job at a time, in short visits with its own Safari tab. It never buys anything, never
 /// answers a sign-in, a robot check or terms, and never presses create twice for the same thing.
 @MainActor @Observable
@@ -28,6 +35,10 @@ final class StudioFlow {
     private(set) var line = ""
     /// It waits because the owner uses the Mac.
     private(set) var paused = false
+    /// Stopped on something the owner can clear: Studio waits, and goes on with “Continue”.
+    private(set) var ask: Ask?
+    private var answer: Bool?
+    struct Ask: Sendable, Equatable { var short: String, text: String, page: String? }
     /// Why it stopped, and for which Short.
     private(set) var problem: (short: String, text: String)?
     /// Sent to Flow and not here yet.
@@ -61,7 +72,48 @@ final class StudioFlow {
     func start(_ id: String) {
         guard StudioPrefs.isOn, StudioPrefs.flowItself, StudioPrefs.flowAgreed, task == nil else { return }
         problem = nil; unclear = false; running = id; line = "Opening Google Flow…"
-        begin { try await self.work(id) }
+        begin {
+            try await Self.patiently(trying: { self.line = "Flow didn't answer as expected. Trying once more…" }, { try await self.work(id) }) { try await self.needsYou(id, $0) }
+        }
+    }
+
+    // MARK: Asking the owner instead of giving up
+
+    /// A stop at Flow is tried once more by itself, then the owner is asked, as often as they say “Continue”. Trying again is
+    /// safe: what was already sent is in the ledger and is only looked for, never sent a second time.
+    static func patiently(pause: Duration = .seconds(15), trying: () -> Void = {}, _ job: () async throws -> Void, ask: (String) async throws -> Bool) async throws {
+        var again = false
+        while true {
+            do { return try await job() } catch let stop as FlowStuck {
+                try Task.checkCancellation()
+                if !again { again = true; trying(); try await Task.sleep(for: pause); continue }
+                guard try await ask(stop.message) else { throw stop }
+                again = false
+            }
+        }
+    }
+
+    /// The note on the screen. It waits half an hour; without an answer the run ends with the same words on the page.
+    private func needsYou(_ id: String, _ why: String) async throws -> Bool {
+        answer = nil; paused = false
+        ask = Ask(short: id, text: why, page: StudioPrefs.account.flowProject.flatMap(FlowAddress.project))
+        line = "Studio waits for you."
+        StudioModel.shared.tell(id, "Studio needs you on Google Flow", why)
+        StudioAskPanel.show(self)
+        defer { ask = nil; StudioAskPanel.close() }
+        let end = ContinuousClock.now + .seconds(1800)
+        while answer == nil, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(300)) }
+        if answer == true { line = "Opening Google Flow…" }
+        return answer == true
+    }
+
+    /// Only the owner's click calls it.
+    func goOn() { if ask != nil { answer = true } }
+
+    /// The project in a Safari tab of the owner's own, to sign in or to answer what Flow asks.
+    func openFlow() {
+        guard let page = ask?.page.flatMap(URL.init(string:)), let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else { return }
+        NSWorkspace.shared.open([page], withApplicationAt: safari, configuration: NSWorkspace.OpenConfiguration())
     }
 
     /// What was sent stays at Flow; it is looked for again with the next start.
@@ -154,7 +206,7 @@ final class StudioFlow {
             await self.say("Reading your credits…")
             let balance = try await robot.balance()
             await self.remember(balance, account.id)
-            guard balance.credits >= expected else { throw StudioError("Flow shows \(balance.credits) credits; about \(expected) are needed. Nothing was started.") }
+            guard balance.credits >= expected else { throw StudioError("Flow shows \(balance.credits) credits; about \(expected) are needed. Nothing was started.", final: true) }
             await self.say("Adding the picture and the text…")
             try await robot.clearBox(); try await robot.agentOn()
             try await robot.attach(jpeg, name: name)
@@ -164,7 +216,7 @@ final class StudioFlow {
             guard !FlowAsk.shows(now) else { throw StudioError(FlowBlock.question.text) }
             guard !media.contains(nil), now.percents.isEmpty else { throw StudioError("Something else is being made in this Flow project, or Studio can't tell its pictures apart. Nothing was started.") }
             // Stopped or changed while the page was being filled: nothing is pressed.
-            guard try await engine.short(s.id).revision == s.revision else { throw StudioError("This Short changed in the meantime, so nothing was started.") }
+            guard try await engine.short(s.id).revision == s.revision else { throw StudioError("This Short changed in the meantime, so nothing was started.", final: true) }
             try Task.checkCancellation()
             let a = FlowAttempt(short: s.id, part: part, count: count, account: mark, project: project, before: media.compactMap { $0 }, failuresBefore: now.failures, balance: balance.credits, expected: expected, print: s.flowPrint(part))
             let ticket = try ledger.begin(a), payer = robot.with(.spend(ticket))
@@ -240,7 +292,7 @@ final class StudioFlow {
             if turn < 2 { line = "Flow is preparing the file. You can use your Mac." }
             if let f = try await Self.collect(before, endings: endings, to: folder) { return f }
         }
-        throw StudioError("No finished download from Flow arrived in Downloads. Safari has to save its downloads there. Files from anywhere else weren't touched.")
+        throw FlowStuck("No finished download from Flow arrived in Downloads. Safari has to save its downloads there. Files from anywhere else weren't touched.")
     }
 
     /// Presses one download and stays until it runs, so the page isn't closed under it. Gives back what was in Downloads before.
@@ -328,7 +380,8 @@ final class StudioFlow {
             return r
         } catch {
             await leave()
-            throw error is SafariAuto.Failure ? StudioError(SafariFlowTab.plain(error)) : error
+            if error is CancellationError || (error as? StudioError)?.final == true { throw error }
+            throw FlowStuck(error is SafariAuto.Failure ? SafariFlowTab.plain(error) : StudioModel.plain(error))
         }
     }
 

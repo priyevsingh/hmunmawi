@@ -1,3 +1,4 @@
+import AppKit
 import HmunmawiCore
 import HmunmawiStudio
 import SwiftUI
@@ -27,8 +28,8 @@ struct StudioFlowStep: View {
 
     private var isPicture: Bool { short.state == .picture }
 
-    private var working: some View {
-        Group {
+    @ViewBuilder private var working: some View {
+        if flow.ask != nil { StudioFlowAsk(flow: flow) } else {
             StudioTitle(text: isPicture ? "Making the picture" : "Making the video", sub: flow.line)
             if flow.paused {
                 Label("You are using the Mac, so Studio waits. Leave the mouse alone with Safari in front, and it goes on.", systemImage: "pause.circle").foregroundStyle(Brand.caution).fixedSize(horizontal: false, vertical: true)
@@ -155,4 +156,44 @@ struct StudioFlowRows: View {
             }
         }
     }
+}
+
+/// What Flow needs from the owner, the same on the Studio page and in the note on the screen.
+struct StudioFlowAsk: View {
+    let flow: StudioFlow
+
+    var body: some View {
+        if let ask = flow.ask {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Studio needs you on Google Flow", systemImage: "hand.raised.fill").font(.headline).foregroundStyle(Brand.caution)
+                Text(ask.text).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("studio.flow.ask")
+                if ask.text == SystemFlowMouse.needsAccess { Button("Open Accessibility settings") { Permissions.openSettings(MacPermissionCatalog.accessibilityURL) }.controlSize(.small) }
+                Text("Put it right, then press Continue. Nothing is started twice.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Continue") { flow.goOn() }.buttonStyle(.pillProminent).accessibilityIdentifier("studio.flow.goOn")
+                    Button("Open Flow") { flow.openFlow() }.accessibilityIdentifier("studio.flow.open")
+                    Button("Stop") { flow.stop() }.accessibilityIdentifier("studio.flow.askStop")
+                }
+            }
+        }
+    }
+}
+
+/// A small window above everything, in the top right corner, also while the app is in the back. It never takes the keyboard.
+@MainActor enum StudioAskPanel {
+    private static var panel: NSPanel?
+
+    static func show(_ flow: StudioFlow) {
+        guard NSApp != nil else { return }
+        close()
+        let view = NSHostingView(rootView: StudioFlowAsk(flow: flow).padding(18).frame(width: 380, alignment: .leading))
+        let p = NSPanel(contentRect: CGRect(origin: .zero, size: view.fittingSize), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.title = "Studio"; p.contentView = view; p.isReleasedWhenClosed = false
+        p.level = .floating; p.hidesOnDeactivate = false; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        if let area = NSScreen.main?.visibleFrame { p.setFrameTopLeftPoint(CGPoint(x: area.maxX - p.frame.width - 16, y: area.maxY - 16)) }
+        p.orderFrontRegardless()
+        panel = p
+    }
+
+    static func close() { panel?.close(); panel = nil }
 }

@@ -112,7 +112,9 @@ public struct StudioResult: Codable, Sendable {
 /// A reason the owner can read.
 public struct StudioError: LocalizedError, Sendable, Equatable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// Nothing the owner does on the site and no second try changes it.
+    public let final: Bool
+    public init(_ message: String, final: Bool = false) { self.message = message; self.final = final }
     public var errorDescription: String? { message }
 }
 

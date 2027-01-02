@@ -26,6 +26,7 @@ enum StudioCommands {
             switch command {
             case "studio-status":
                 if args["id"] != nil { return try await answer(try await pick(args, e), e) }
+                if let ask = StudioFlow.shared.ask { return ["ok": true, "result": ["needs_the_owner": ask.text, "short": ask.short, "next_step": "Tell the owner: a note on their screen says what to do on Google Flow; they press Continue there."]] }
                 let rows = studio.rows.isEmpty ? await e.rows() : studio.rows
                 return ["ok": true, "result": ["shorts": rows.filter { !$0.state.isOver || $0.state == .scheduled }.prefix(50).map(row), "over": rows.count { $0.state.isOver }, "posting_days_without_a_short": (await e.emptyDays(ask: false) ?? []).map(\.localDay),
                                                "next_step": rows.contains { !$0.state.isOver } ? "studio-status id=<id> says what is next for one Short." : "studio-topics for ideas, then studio-new."] as [String: Any]]

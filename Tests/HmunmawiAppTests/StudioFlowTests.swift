@@ -206,3 +206,23 @@ private final class FakeMouse: FlowMouse, Sendable {
         #expect(!StudioFlow.shared.busy && StudioFlow.shared.open == nil)
     }
 }
+
+@MainActor @Suite struct StudioFlowAskTests {
+    @Test func aStopIsTriedAgainThenAskedAbout() async throws {
+        var runs = 0, asked: [String] = [], retries = 0
+        try await StudioFlow.patiently(pause: .milliseconds(1), trying: { retries += 1 }, {
+            runs += 1
+            if runs < 5 { throw FlowStuck("sign in") }
+        }) { asked.append($0); return true }
+        #expect(runs == 5 && asked == ["sign in", "sign in"] && retries == 2)
+    }
+
+    @Test func declinedOrFinalEndsTheRun() async {
+        var runs = 0
+        await #expect(throws: FlowStuck.self) { try await StudioFlow.patiently(pause: .milliseconds(1), { runs += 1; throw FlowStuck("blocked") }) { _ in false } }
+        #expect(runs == 2)
+        await #expect(throws: StudioError.self) {
+            try await StudioFlow.patiently(pause: .milliseconds(1), { throw StudioError("too few credits", final: true) }) { _ in Issue.record("asked"); return true }
+        }
+    }
+}
