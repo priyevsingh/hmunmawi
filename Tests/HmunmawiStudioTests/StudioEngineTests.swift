@@ -728,6 +728,14 @@ struct Studio {
         #expect(PostingPlan(days: [], minute: 0).next(after: monday, taken: []) == nil)
     }
 
+    @Test func anEmptyFormIsNotAScript() {
+        func written(_ title: String, _ lines: [String]) -> Bool { StudioScript(title: title, lines: lines)?.isWritten ?? false }
+        let good = ["Watch this count.", "I put it down.", "It adds one each time.", "Try the app today."]
+        #expect(written("A title", good) && !written("…", good) && !written("", good))
+        #expect(!written("A title", ["…"] + good.dropFirst()) && !written("A title", good.dropLast() + ["Example"]))
+        #expect(written("数を数える", Array(repeating: "カメラが回数を数えます。", count: 4)))
+    }
+
     @Test func scriptsFromAnAnswer() {
         let s = StudioScript(answer: "Sure!\n```json\n{\"title\": \"<b>Hi\", \"lines\": [\"a\\u0007\", \" \", \"b\", \"c\", \"d\"]}\n```")
         #expect(s?.title == "bHi" && s?.lines == ["a", "b", "c", "d"])

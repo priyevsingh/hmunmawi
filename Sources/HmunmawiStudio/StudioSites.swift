@@ -109,11 +109,20 @@ public struct StudioScript: Sendable, Equatable {
         Language of the script: \(StudioSites.languageName(language))
         \(!look.isEmpty ? "Place and outfit: \(look)" : usualLook.isEmpty ? "Also choose a place and an outfit for the presenter." : "Also choose one place and one outfit for the presenter, fresh for this video, that follow this wish: \(usualLook)")
         \(kind.order)
-        Rules: exactly \(Short.clipCount) lines, one per clip of 8 seconds, at most 20 words each, easy to say aloud. The first line makes people stop scrolling.
+        Rules: exactly \(Short.clipCount) lines, one per clip of 8 seconds, at most 20 words each, easy to say aloud. The title has at most 70 characters. The first line makes people stop scrolling.
         The last line names the app. Only claims that are surely true. No health advice, no promises, no prices, no hashtags.
         Also give two other first lines that fit the same lines 2 to 4 and start in a different way.\(used.isEmpty ? "" : "\nDon't start like these earlier videos:\n\(used)")
-        Answer with JSON only: {"title": "at most 70 characters", "look": "place and outfit", "lines": ["…", "…", "…", "…"], "openings": ["…", "…"]}\(facts)
+        Answer with JSON only: {"title": "…", "look": "…", "lines": ["…", "…", "…", "…"], "openings": ["…", "…"]}\(facts)
         """
+    }
+
+    /// Real sentences in every line and a title: a small AI sometimes hands the empty form back, or leaves a line out.
+    public var isWritten: Bool {
+        func sentence(_ s: String, _ least: Int) -> Bool {
+            // Languages written without spaces count by character.
+            s.split(whereSeparator: \.isWhitespace).filter { $0.contains(where: \.isLetter) }.count >= least || s.unicodeScalars.filter { $0.value > 0x0E00 && $0.properties.isAlphabetic }.count >= least * 2
+        }
+        return sentence(title, 1) && lines.allSatisfy { sentence($0, 3) }
     }
 
     /// Finds the JSON in an answer, whatever was written around it.

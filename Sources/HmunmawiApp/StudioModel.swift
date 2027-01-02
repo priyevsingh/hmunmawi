@@ -594,13 +594,17 @@ final class StudioModel {
     static func write(app: String, topic: String, look: String, kind: ShortKind, mayPay: Bool) async throws -> StudioScript {
         let facts = storeFacts(app: app, releases: AppDelegate.model?.snapshots("release.snapshot") ?? [])
         let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language, facts: facts, usualLook: StudioPrefs.usualLook, kind: kind, not: shared.openings)
-        var answer: String?
         let ai = AISettings.shared
-        if mayPay, ai.hasKey, ai.budgetLeft, !ai.model.isEmpty { answer = try await AIWriter.draft(prompt) }
-        else if OnDeviceAI.available { answer = try await OnDeviceAI.draft(prompt, instructions: "You write short, honest video scripts. Answer with JSON only.", tokens: 900) }
-        guard let answer else { throw StudioError("No AI is set up to write the words. Write them yourself below, ask your agent, or add an AI key in Settings → General.") }
-        guard let script = StudioScript(answer: answer) else { throw StudioError("The AI's answer can't be used. Try again or write the words yourself.") }
-        return script
+        // A paid AI is asked once. The one on this Mac costs nothing and gets a second try.
+        for _ in 0..<2 {
+            var answer: String?, paid = false
+            if mayPay, ai.hasKey, ai.budgetLeft, !ai.model.isEmpty { paid = true; answer = try await AIWriter.draft(prompt) }
+            else if OnDeviceAI.available { answer = try await OnDeviceAI.draft(prompt, instructions: "You write short, honest video scripts. Answer with JSON only.", tokens: 900) }
+            guard let answer else { throw StudioError("No AI is set up to write the words. Write them yourself below, ask your agent, or add an AI key in Settings → General.") }
+            if let script = StudioScript(answer: answer), script.isWritten { return script }
+            if paid { break }
+        }
+        throw StudioError("The AI's answer can't be used. Try again or write the words yourself.")
     }
 
     /// With words: the picture is next. Without: the words are written and shown first, so nothing is made from unread ones.
