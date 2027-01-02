@@ -33,6 +33,11 @@ struct StudioPage: View {
         }
         .onChange(of: isActiveTab, initial: true) { _, on in studio.pageShown = on; if !on { StudioThumbs.shared.clear() } }
         .onDisappear { studio.pageShown = false }
+        // Open since the app's start, or for hours: asked again. The engine keeps its own pause of an hour.
+        .task(id: isActiveTab) {
+            var wait = 20
+            while isActiveTab, (try? await Task.sleep(for: .seconds(wait))) != nil { await studio.readChannel(); wait = 600 }
+        }
     }
 
     private var step: Int {
@@ -928,8 +933,8 @@ struct StudioResults: View {
         let rows = studio.rows.filter { $0.state == .public }.sorted { ($0.publicAt ?? .distantPast) > ($1.publicAt ?? .distantPast) }
         KitCard {
             CardHeader(symbol: "chart.bar.fill", title: "How they did", tint: Brand.Category.video, caption: rows.compactMap(\.viewsAt).max().map { "as of \($0.formatted(.dateTime.day().month(.abbreviated).hour().minute()))" },
-                       info: "Views of each public Short made here, all of them since it went public, and how much of it was watched on average. More than 100% is possible: Shorts play again by themselves. Open a Short to see where viewers stopped.\nSource: YouTube. Views are asked at most once an hour while this page is open; percent watched every six hours, and it runs two to three days behind")
-            if rows.isEmpty { Text("Views and percent watched appear here once a Short is public").foregroundStyle(.secondary) }
+                       info: "Views of each public Short, and under “Also on your channel” those that weren't made here. For Shorts made here: views, all of them since it went public, and how much of it was watched on average. More than 100% is possible: Shorts play again by themselves. Open a Short to see where viewers stopped.\nSource: YouTube. Views are asked at most once an hour while this page is open; percent watched every six hours, and it runs two to three days behind")
+            if rows.isEmpty { Text(studio.elsewhere.contains(where: \.isPublic) ? "No Short made here is public yet" : "Views and percent watched appear here once a Short is public").foregroundStyle(.secondary) }
             ForEach(all ? rows : Array(rows.prefix(8))) { r in
                 Button { Task { await studio.open_(r.id) } } label: {
                     HStack { StudioRowName(title: r.title, open: studio.short?.id == r.id); Spacer(); Text(Self.numbers(r)).foregroundStyle(.secondary) }.contentShape(.rect)

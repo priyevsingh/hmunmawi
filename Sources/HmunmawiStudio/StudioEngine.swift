@@ -113,7 +113,7 @@ public actor StudioEngine {
     var watchedAsked: Date?, watchedState = WatchedState.unknown
     var curves: [String: (asked: Date, curve: WatchCurve?)] = [:]
     // The channel's other Shorts, and videos being changed there (StudioChannel.swift).
-    var channelAsked: Date?, channelShorts: [ChannelShort] = [], channelKnown = false, changing: Set<String> = []
+    var channelAsked: Date?, channelShorts: [ChannelShort] = [], channelKnown = false, channelTask: Task<[ChannelShort], any Error>?, changing: Set<String> = []
     // Paid runs (StudioPaying.swift).
     var offers: [UUID: PaidOffer] = [:]
     /// What the owner last saw beside a paid button, by Short, and the Shorts that differ from it now.

@@ -192,7 +192,7 @@ enum StudioCommands {
                 if let at = there.publicTime { r["public_time"] = at.formatted(.iso8601) }
                 return ["ok": true, "result": r]
             case "studio-results":
-                if StudioPrefs.youTube { await e.refreshViews(); await e.refreshWatched() }
+                if StudioPrefs.youTube { await e.refreshViews(); await e.refreshWatched(); await studio.readChannel() }
                 if args["id"] != nil {
                     let s = try await pick(args, e)
                     guard let mine = await e.rows().first(where: { $0.id == s.id }), mine.state == .public else { return bad("This Short isn't public yet.") }

@@ -84,11 +84,12 @@ extension StudioEngine {
         let now = tools.now()
         if ask, tools.youTube.hasSignIn, channelAsked.map({ now.timeIntervalSince($0) > Self.channelPause || now < $0 }) ?? true {
             channelAsked = now
-            do {
-                let channel = try await tools.youTube.channel()
-                channelShorts = try await tools.youTube.shorts(channel); channelKnown = true
-            } catch is CancellationError { channelAsked = nil } catch { if error is URLError { channelAsked = nil } }
-        }
+            let you = tools.youTube
+            let t = Task { try await you.shorts(try await you.channel()) }
+            channelTask = t
+            do { channelShorts = try await t.value; channelKnown = true } catch { if error is URLError || error is CancellationError { channelAsked = nil } }
+            channelTask = nil
+        } else if let t = channelTask { _ = try? await t.value }   // somebody else is asking right now
         let mine = Set(table.values.filter { $0.removed != true }.compactMap(\.videoID))
         return channelShorts.filter { !mine.contains($0.id) }.map { s in
             var s = s
