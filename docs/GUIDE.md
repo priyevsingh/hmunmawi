@@ -507,44 +507,151 @@ Helpers that should never stop (a relay, a local server), with safety nets and w
 
 **Before the first one:** a picture of your presenter (only one you have the rights to use), the video website you use or your own key, and, if you like, your YouTube channel.
 
+### From idea to scheduled Short
+
+```mermaid
+flowchart TD
+    I["Idea: app and topic"] --> W["Words: you read them first"]
+    W --> P["Picture of your presenter"]
+    P --> C["Four clips"]
+    C --> F["Studio finishes it on your Mac"]
+    O["Or your own video"] --> F
+    F --> V["You watch it"]
+    V --> Y{"Your choice"}
+    Y -->|"Yes, schedule it"| T["On YouTube: private until its time"]
+    Y -->|"Only save it"| S["Saved on your Mac"]
+    T --> R["Views and percent watched"]
+```
+
+| How the picture and clips are made | Who presses create | What it uses |
+|---|---|---|
+| Google Flow, **Automatic** (the default for Flow) | Studio, after your click | Your Flow credits |
+| A website **by hand** | You | Your account there |
+| **With my key** (Gemini or fal) | Studio, after your click on a price (or *Make Shorts by itself*) | Your key, inside your monthly limit |
+
+### Three steps on the page
+
 1. **Idea.** Pick the app, the topic, and the place and outfit. Your saved AI key writes the words (inside its monthly budget), else Apple's AI on this Mac; or press **Write the words myself**. You read the words first, pick one of three first lines and change what you like; only then **Make this Short** goes on. Ideas also come from new versions of your own apps.
-2. **Make.** With **Google Flow** Studio does this step itself: press **Make it on Google Flow**, look at the picture, then **Yes, make the video** (see *Google Flow by itself* below). With another website, or with **Google Flow: By hand**, press **Open website**: the text is copied and your browser opens the site. Add the picture shown on the page, paste, and press create there. New files in Downloads are picked up while a Short waits for them, or drop them on the page. First the picture, then four clips. You look at both before they are used. If one message doesn't give you separate clips, **Copy one text per clip** always works. Then Hmunmawi checks the words, adds captions, your app screen and the end card (when it has your app's icon), and sets the sound level, all on this Mac.
+2. **Make.** With **Google Flow** Studio does this step itself: press **Make it on Google Flow**, look at the picture, then **Yes, make the video** (see *When Studio works in Google Flow* below). With another website, or with **Google Flow: By hand**, press **Open website**: the text is copied and your browser opens the site. Add the picture shown on the page, paste, and press create there. New files in Downloads are picked up while a Short waits for them, or drop them on the page. First the picture, then four clips. You look at both before they are used. If one message doesn't give you separate clips, **Copy one text per clip** always works. Then Hmunmawi checks the words, adds captions, your app screen and the end card (when it has your app's icon), and sets the sound level, all on this Mac.
    **With your own key** there is nothing to copy: **Make the picture**, look at it, then **Yes, make the video**. Each button shows the most it can cost, with the words beside it, and the rest runs by itself. If an agent changed something since you last looked, the button waits until you looked again. When you make one clip again, the old one stays until the new one is here (**Keep the old one**).
 3. **Watch.** See it to the end, change the title, text, time, app screen or one clip, then **Yes, schedule it** or **Only save it**.
 
-<details><summary>How it works</summary>
+### When Studio works in Google Flow
+
+```mermaid
+flowchart TD
+    A["You press start"] --> B["Checks the account and reads your credits"]
+    B --> C["Adds picture and words, presses create once"]
+    C --> D["Flow works: you can use your Mac"]
+    D --> E["Downloads the result into the Short"]
+    B & C & D & E -.->|"Flow gets in the way"| M["Tries once more by itself"]
+    M -->|"works"| G["Goes on where it was"]
+    M -->|"still stuck"| N["Note on your screen"]
+    N -->|"Continue"| G
+    N -->|"Stop, or 30 minutes"| X["Run ends: start again from the page"]
+```
+
+| The note on your screen | What it does |
+|---|---|
+| **Continue** | Goes on where it was. Nothing is started twice |
+| **Open Flow** | Opens your project in Safari, to sign in or to answer what Flow asks |
+| **Stop** | Ends the run. What was already sent is looked for the next time, not sent again |
+
+The note is a small window in the top right corner that never takes the keyboard. The same buttons are on the Studio page, and a notification tells you when you are not looking at that Short. Some things end the run at once, without a note: too few credits, a Short you changed meanwhile, or Studio being unable to keep its record of what it started.
+
+<details><summary>What it does, and what it never does</summary>
+
+- **On by default for Flow** (**Settings → Studio → Google Flow: Automatic**); choose **By hand** to do everything yourself. The first time it says what it does and what could go wrong, checks the two permissions (Accessibility and Safari), and you choose the signed-in account and your Flow project. Google's terms don't clearly say whether a program may do this, and Google could restrict the account. Flow has to be shown in English.
+- **Safari:** Studio works in its own tab, in short visits, and closes it each time. While it needs the mouse, Safari comes to the front and its window fills the screen, then goes back to its size (a full-screen window is used as it is). Keep the Mac unlocked and leave the mouse alone then: if you use it, Studio waits. A banner over a button is waited for, too. While Flow is working you can use your Mac.
+- **Credits:** before each start it checks the account and reads your credits; not readable or not enough means it stops. It never buys anything, and a sign-in, a robot check, terms or an offer are left to you. Flow's own question about credits is answered only when it names no more than the expected number.
+- **Never twice:** each start is written down before the button is pressed and never pressed a second time by itself. If Flow shows nothing of it, press **Look for it**, or look on Flow yourself and choose **Don't wait for it**.
+- **Downloads:** only new pictures or clips in exactly the expected number, in 1080p or 720p (**Download quality**). The clips are put in order by the words said in them; if that isn't clear, you look first. From Downloads Studio takes only files that macOS says came from Flow. If you changed the words, the look or the picture meanwhile, the result isn't used.
+- **Show me the picture first** (on): the clips, which use most credits, wait for your yes.
+- **Try it for free:** `hm studio-flow-check` tests the connection without using credits: account, credits, buttons and, if you ask, a download or a picture upload (taken out again). It starts nothing. Your agent can run it once you chose the account on the Studio page.
+
+</details>
+
+### You decide, your agent helps
+
+```mermaid
+sequenceDiagram
+    participant A as Your agent
+    participant S as Studio
+    actor Y as You
+    A->>S: studio-new, studio-clips-add, studio-check
+    S-->>A: what is next, and whose turn it is
+    A->>S: studio-publish
+    S-->>Y: a card that opens the Studio page
+    Y->>S: watch it, then Yes, schedule it
+    S->>S: upload as private with its public time
+```
+
+| Step | Your agent (`hm studio-*`) | Only you |
+|---|---|---|
+| Ideas, words, first lines, place and outfit | Yes | |
+| Hand in and check pictures and clips; app screen; your own video | Yes | |
+| Edit title, text or time before the upload; finish, save, stop | Yes | |
+| See status, results, costs; check the Flow connection | Yes | |
+| Start a step paid with your key | Can only ask | Your click on the price |
+| Schedule on YouTube | Can only ask | **Yes, schedule it** |
+| Start a picture or clips on Flow; **Continue** on the note | No | Yes |
+| Change or unschedule on YouTube; remove from the list | No | Yes |
+| Settings, monthly limit, YouTube sign-in | No | Yes |
+
+The one thing that goes on without your click is the app's own Short from **Make Shorts by itself** (off by default), which stops at **Watch**. All commands: [HM-COMMANDS.md](HM-COMMANDS.md).
+
+### Everything else
+
+<details><summary>Making the words, picture and clips</summary>
 
 - **What it costs on a website:** Hmunmawi pays for nothing. The website uses your own account and credits there; the page shows an estimate for Google Flow from a dated price list, and your credits left as you typed them, or as Studio read them on Flow.
-- **Google Flow by itself:** on by default for Flow (**Settings → Studio → Google Flow: Automatic**); choose **By hand** to do everything yourself. The first time it says what it does and what could go wrong, checks the two permissions (Accessibility and Safari), and you choose the signed-in account and your Flow project. Google's terms don't clearly say whether a program may do this, and Google could restrict the account. Flow has to be shown in English. Studio then works in its own Safari tab in short visits, closes it each time, and brings Safari to the front while it prepares, starts and downloads; while Flow is working you can use your Mac. If you touch the mouse or another app comes to the front, it waits.
-  - Before each start it checks the account and reads your credits; not readable or not enough means it stops. It never buys anything, and a sign-in, a robot check, terms or an offer are left to you. Flow's own question about credits is answered only when it names no more than the expected number.
-  - Each start is written down before the button is pressed and never pressed a second time by itself. If it is unclear whether Flow started, Studio looks for the result, and you decide. Only new pictures or clips in exactly the expected number are downloaded, in 1080p or 720p (**Download quality**). The clips are put in order by the words said in them; if that isn't clear, you look first. From Downloads Studio takes only files that macOS says came from Flow. If you changed the words, the look or the picture meanwhile, the result isn't used.
-  - **Show me the picture first** (on): the clips, which use most credits, wait for your yes.
-  - While it works, Safari's window fills the screen and goes back to its size afterwards. A banner over a button is waited for. If Flow stops it (a sign-in, a question, something on the page it can't get past), Studio tries once more, then shows a note on your screen saying what to do: **Open Flow**, put it right, **Continue**. It goes on where it was, and nothing is started twice. Without an answer for half an hour the run ends and you can start it again from the page.
-  - `hm studio-flow-check` tests the connection without using credits: account, credits, buttons and, if you ask, a download. It doesn't add a picture or start anything. Your agent can run it once you chose the account on the Studio page.
 - **With your own key:** in **Settings → Studio** choose **With my key**, pick Google Gemini or fal, paste a key (checked for free, kept only in the Keychain) and confirm your monthly limit. A Short costs up to $2.48 with Gemini and $2.76 with fal by the prices of 1 January 2027. The highest price is counted before each call; the service's own report can raise that number, never lower it. It is given back only when nothing was bought for sure. A call cut off without an answer may have been paid: it stays counted and you are asked before another try. Set a limit at the service too: a spend cap for your Gemini project (Google calls it experimental, and it can take about 10 minutes), or a small prepaid balance at fal with automatic top-up off. Hmunmawi never adds credit or a payment method.
 - **Make Shorts by itself:** off until you switch it on, and only with posting days set. When a posting time in the next 7 days has no Short, the app picks an idea, writes the words, and makes the picture and the clips inside your limit, one Short a day at most and one at a time. It stops at **Watch** and waits for you. Only the first try of each picture and clip needs no click; after a failure, a Stop or a quit in between, every further paid step of that Short does. A script with a warning waits for you.
 - **If the spending record is damaged,** or your Mac or its disk changed, nothing is paid until you confirm your limit and what this month has cost. Setting the clock back never starts a new month.
-- **Your Yes:** it counts for exactly the video, title, description, time, channel and cover on screen, once. Anything changed since then means you look again. No `hm` command, card or notification can give it. The video is uploaded as private with its public time, marked as AI-made, with your made-for-kids answer (your own video carries the AI mark only if you said so). After that you change it in YouTube Studio, or here once you allow it (see *Change what is scheduled*).
-- **Connect YouTube:** **Settings → Studio → Connect** (or the button on the first-time page) takes you through it once. 1. Make a free Google project in Personal mode with the Google Account of your channel, and in it a client of the type "Desktop app". 2. Turn on **YouTube Data API v3** and **YouTube Analytics API** in the API library. 3. Paste the client ID and secret (or choose the file), press **Sign in with Google**, and allow everything in your browser. Personal mode works only for the account that made it, needs no review by Google, and its sign-in doesn't end after 7 days. In an older project with the status "Testing" it does, until you press "Publish app" there; Google then shows a page saying the app isn't verified, which you can pass because it is your own.
-- **A sign-in saved for the YouTube connection** goes on working for Studio as before, with the rights `youtube.upload` and `youtube.readonly`. Nobody has to connect again. Without any sign-in, videos are saved on this Mac.
 - **A new scene each time:** choose a mood for each app in **Settings → Studio** (Training, Calm and recovery, Style and confidence, Everyday). Studio then fills in a place, an outfit and a pose, and uses every place of the mood once before one comes back. **Shuffle** gives another, and what you type is kept. An app without a mood follows your usual wish.
 - **Kinds of Short:** *One clear point*, *Problem, then fix* and, when your App Store page says what is new, *What's new*. Studio suggests the one you used longest ago.
+- **Your own prompt** (website way): **Use my own prompt** sends your text to the video website exactly as written (at most 8,000 characters). Give the words said in each clip too, for the captions and the word check.
+- **Several accounts at a video website:** keep a name, the credits left and the reset date for each in **Settings → Studio**, and switch on the page. You still sign in on the website yourself.
+- **Hints before anything is made:** a long line, a start almost like an earlier Short, or a number or big claim that isn't on your App Store page. They stop nothing.
+
+</details>
+
+<details><summary>Your app in the video, and your own videos</summary>
+
 - **Your app in motion:** under **Change something → App screen** choose a screen recording (MP4 or MOV, at most 3 minutes) or a screenshot. The recording fills the picture from a spoken word on, or at once, for one or more clips, and starts at the second you choose. Its own sound is left out. It stays on your Mac inside the Short's folder; look that nothing private is in it.
 - **App demo:** a kind of Short where the presenter opens and closes and your recording fills the two clips between. Choose the recording beside the words.
 - **Use my own video:** a video you filmed or recorded (MP4 or MOV, at most 2 minutes 57 seconds, so that the end card still fits) becomes a Short: captions of what you say, even sound, the end card, and your schedule. All of it stays in; a wide one is cut to fill the upright picture. You say whether it shows realistic people or scenes made or changed with AI, and YouTube gets exactly that answer; **Change something** corrects it before your Yes. Words heard wrong are corrected under **Change something → Captions**.
+
+</details>
+
+<details><summary>YouTube: approving, connecting, changing</summary>
+
+- **Your Yes:** it counts for exactly the video, title, description, time, channel and cover on screen, once. Anything changed since then means you look again. No `hm` command, card or notification can give it. The video is uploaded as private with its public time, marked as AI-made, with your made-for-kids answer (your own video carries the AI mark only if you said so). After that you change it in YouTube Studio, or here once you allow it (see *Change what is scheduled*).
+- **Connect YouTube:** **Settings → Studio → Connect** (or the button on the first-time page) takes you through it once. 1. Make a free Google project in Personal mode with the Google Account of your channel, and in it a client of the type "Desktop app". 2. Turn on **YouTube Data API v3** and **YouTube Analytics API** in the API library. 3. Paste the client ID and secret (or choose the file), press **Sign in with Google**, and allow everything in your browser. Personal mode works only for the account that made it, needs no review by Google, and its sign-in doesn't end after 7 days. In an older project with the status "Testing" it does, until you press "Publish app" there; Google then shows a page saying the app isn't verified, which you can pass because it is your own.
+- **A sign-in saved for the YouTube connection** goes on working for Studio as before, with the rights `youtube.upload` and `youtube.readonly`. Nobody has to connect again. Without any sign-in, videos are saved on this Mac.
 - **Change what is scheduled:** press **Let Studio change it** once. Google then asks you again with one extra right, `youtube.force-ssl` (edit your videos); the sign-in you have stays in use unless the new one is for the same channel and can do everything the old one could. Then **Change time or text** and **Take off the schedule** are buttons on a scheduled Short. Studio reads the video back after every change and says so when YouTube didn't take it. A Short taken off stays on YouTube, private, and can be scheduled again. Videos that are public, or about to be, are left alone. No `hm` command can do this.
 - **Your whole channel:** other Shorts on your channel (newest 200 uploads, asked at most once an hour) show under **Coming up** and **How they did** and open on YouTube. Private and unlisted videos aren't shown. YouTube has no mark for Shorts, so Studio goes by its rule: upright or square and at most 3 minutes (1 minute before 15 October 2024).
 - **Days without a Short:** when a day of your plan in the next week has nothing scheduled, the page says so, and a notification comes once on the day before.
+- **Posting days and made for kids:** set both in **Settings → Studio**. The public time has to be at least 15 minutes away.
 - **Related video:** YouTube lets no app set it, so a scheduled or public Short reminds you, with the button to YouTube Studio, until you press **Done with it**.
 - **The link on your channel:** **Settings → Studio** has an App Store link per app to copy, once you typed your provider token there. Apple counts its installs under "youtube" in App Analytics, from five first-time downloads on. They are never split by Short, because Apple doesn't tell. A connection that sends `store.campaigns` snapshots shows the number on the page.
 - **What works:** from 20 public Shorts with at least 20 views each, Studio compares one thing at a time (kind, app, first line, weekday) by percent watched and says what clearly stands out, with the numbers. It is a hint and changes nothing.
-- **Hints before anything is made:** a long line, a start almost like an earlier Short, or a number or big claim that isn't on your App Store page. They stop nothing.
+
+</details>
+
+<details><summary>After publishing: lists and results</summary>
+
 - **Finished Shorts:** open any scheduled, public or saved Short to play it there. Lists longer than eight have **Show all**, the Short on screen is marked in them, and **Back** (⌘[) returns to the one before. Agents can ask YouTube whether an uploaded one is still scheduled with `hm studio-verify` (read only).
 - **Remove from list:** on a stopped or saved Short, or one whose folder is not found. Only the list changes: the video files stay, and "Find folder" in Studio settings brings it back. Anything else is stopped first; a scheduled Short stays listed until it is public or taken off the schedule.
 - **How they did:** views, and the average percent watched (above 100% is possible, because Shorts play again by themselves). Open a public Short to see where viewers stopped, if YouTube gives it: a Short with few views may never get it. Both come from YouTube's reports, run two to three days behind, and need the right `yt-analytics.readonly`; without it you see views only.
 - **Disconnect:** **Forget it on this Mac only**, or **End it at Google too**, which also ends every other sign-in of the same Google project.
+
+</details>
+
+<details><summary>Safety, stops and files</summary>
+
 - **Checks:** every file from a website is opened first by a small helper without network or keys, and refused if it isn't a normal picture or video. The word check uses macOS's on-device speech recognition; a language this Mac doesn't have shows "not checked", never a tick. Scripts that sound like health advice show a warning.
-- **When something stops:** the page says why in one sentence, with one button to go on. After a restart a Short carries on from its last finished step; a cut-off upload asks you first and never uploads twice.
+- **When something stops:** the page says why in one sentence, with one button to go on. After a restart a Short carries on from its last finished step; a cut-off upload asks you first and never uploads twice. Quitting during an upload or a paid call asks first, and an app update waits for it.
 - **Where things are:** one folder per Short in `~/Movies/Hmunmawi Studio` (you can change it). Videos are never in Hmunmawi's backups. 30 days after a Short is done, its raw clips are offered for the Trash.
 - **Speed:** finishing runs in a helper at low priority and waits while the Mac is hot or in Low Power Mode, unless you press **Finish now**. With Studio off, nothing of it runs; only results you already paid for are still fetched, once.
 - **Not in the Beta:** other video services than these two with a key, and working by itself on other websites than Google Flow.

@@ -32,6 +32,8 @@ Give this guide to your coding agent when you want it to help connect and inspec
 | **Web & Outreach** | `hm deals-list`, `hm deals-links`, `hm subscribers-list` (once you allow it) | `hm_act` (`deploy-redeploy`, `outreach-send`, `release-notify-draft`) |
 | **Studio** (when on) | `hm studio-status`, `hm studio-topics`, `hm studio-prompt`, `hm studio-preview`, `hm studio-verify` | `hm_act` (`studio-new`, `studio-clips-add`, `studio-check`, `studio-publish`: the owner decides on the Studio page) |
 
+Studio is the one area where some steps have no command at all: the Yes for an upload or a paid step, starting anything on Google Flow, changing a scheduled Short and the settings are the owner's. If `hm studio-status` says it `needs_the_owner`, tell them: a note on their screen says what to do. See the [Studio guide](GUIDE.md#you-decide-your-agent-helps).
+
 ## How the Human + Agent Handoff Works
 
 Hmunmawi protects your keys and App Store Connect account: an agent can read everything and stage key updates, **but only you can click Allow and Approve in the app**.
