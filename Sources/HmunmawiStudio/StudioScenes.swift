@@ -136,8 +136,9 @@ public enum ShortKind: String, CaseIterable, Sendable, Identifiable {
 public enum ScriptCheck {
     static func words(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
 
-    /// `openings`: first lines of earlier Shorts, newest first. `facts`: the app's own store page; empty checks no claims.
-    public static func hints(_ lines: [String], openings: [String] = [], facts: String = "") -> [String] {
+    /// `openings`: first lines of earlier Shorts, newest first. `facts`: the app's own store page; empty checks no claims. What the owner
+    /// wrote as the topic, such as a version number, is known too.
+    public static func hints(_ lines: [String], openings: [String] = [], facts: String = "", topic: String = "") -> [String] {
         var out: [String] = []
         let lines = lines.map { $0.trimmingCharacters(in: .whitespaces) }
         guard let first = lines.first, !first.isEmpty else { return [] }
@@ -149,7 +150,7 @@ public enum ScriptCheck {
             return !other.isEmpty && Double(mine.intersection(other).count) / Double(mine.union(other).count) >= 0.6
         }) { out.append("This starts almost like an earlier Short (“\(same.prefix(60))”). YouTube doesn't pay for videos that repeat themselves.") }
         if !facts.isEmpty {
-            let known = Swift.Set(words(facts)), big: Swift.Set = ["best", "free", "guaranteed", "guarantee", "fastest", "proven", "unlimited", "award", "million", "percent"]
+            let known = Swift.Set(words(facts) + words(topic)), big: Swift.Set = ["best", "free", "guaranteed", "guarantee", "fastest", "proven", "unlimited", "award", "million", "percent"]
             var said: [String] = []
             for w in lines.flatMap(words) where (big.contains(w) || w.allSatisfy(\.isNumber)) && !known.contains(w) && !said.contains(w) { said.append(w) }
             if !said.isEmpty { out.append("Not found on your App Store page: \(said.prefix(5).map { "“\($0)”" }.joined(separator: ", ")). Check that it is true.") }

@@ -569,8 +569,8 @@ final class StudioModel {
     /// What a Short gets when nothing was typed: a scene, else nothing (the usual wish or the AI then decides).
     func look(_ typed: String, app: String) -> String { typed.isEmpty ? scene(app) ?? "" : typed }
 
-    func hints(_ lines: [String], app: String, besides id: String?, facts: String? = nil) -> [String] {
-        ScriptCheck.hints(lines, openings: rows.filter { $0.id != id }.sorted { $0.updated > $1.updated }.compactMap(\.opening), facts: facts ?? Self.facts(app))
+    func hints(_ lines: [String], app: String, topic: String, besides id: String?, facts: String? = nil) -> [String] {
+        ScriptCheck.hints(lines, openings: rows.filter { $0.id != id }.sorted { $0.updated > $1.updated }.compactMap(\.opening), facts: facts ?? Self.facts(app), topic: topic)
     }
     static func facts(_ app: String) -> String { storeFacts(app: app, releases: AppDelegate.model?.snapshots("release.snapshot") ?? []) }
 

@@ -297,7 +297,7 @@ private struct StudioIdea: View {
                 ForEach(lines.indices, id: \.self) { i in
                     TextField("Clip \(i + 1)", text: $lines[i], axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...3).input(.text(400), $lines[i])
                 }
-                ForEach(studio.hints(lines, app: app, besides: short?.id, facts: facts) + (short?.warnings ?? []), id: \.self) {
+                ForEach(studio.hints(lines, app: app, topic: topic, besides: short?.id, facts: facts) + (short?.warnings ?? []), id: \.self) {
                     Label($0, systemImage: "lightbulb").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

@@ -319,7 +319,7 @@ enum StudioCommands {
         if let k = s.kind { r["kind"] = k }
         if s.state == .idea || s.state == .picture {
             if let o = s.openings { r["first_lines_offered"] = o }
-            let hints = StudioModel.shared.hints(s.lines.map(\.text), app: s.app, besides: s.id)
+            let hints = StudioModel.shared.hints(s.lines.map(\.text), app: s.app, topic: s.topic, besides: s.id)
             if !hints.isEmpty { r["hints"] = hints }
         }
         if !s.refused.isEmpty { r["refused_files"] = s.refused }

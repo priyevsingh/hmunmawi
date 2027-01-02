@@ -35,6 +35,7 @@ struct StudioVarietyTests {
         #expect(ScriptCheck.hints(good, openings: ["Bad night? Check this first!"]).count == 1)
         #expect(ScriptCheck.hints(["Hi there", "The best app with 500 plans"], facts: "An app").first?.contains("500") == true)
         #expect(ScriptCheck.hints(["Hi there", "The best app with 500 plans"]).isEmpty)
+        #expect(ScriptCheck.hints(["Hi there", "That is Pulse 1.6"], facts: "An app", topic: "What's new in Pulse 1.6").isEmpty)
         #expect(ScriptCheck.hints([String(repeating: "word ", count: 30)]).count == 2)
         #expect(ScriptCheck.hints([]).isEmpty && ScriptCheck.hints(["", "x"]).isEmpty)
     }
