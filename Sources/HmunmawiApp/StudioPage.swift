@@ -126,9 +126,11 @@ private struct StudioEmpty: View {
 private struct StudioRow<V: View>: View {
     let title: String
     var sub: String?
+    /// A picture as the value lines up by its middle, not by a text baseline.
+    var align = VerticalAlignment.firstTextBaseline
     @ViewBuilder var value: V
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
+        HStack(alignment: align, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) { Text(title); if let sub { Text(sub).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } }
             Spacer(minLength: 8)
             value
@@ -576,7 +578,7 @@ private struct StudioWatch: View {
             if let a {
                 StudioRow(title: "Goes public") { value(Self.day(a.publicAt)) }
                 StudioRow(title: "On") { value("\(a.channelTitle), marked as AI-made, \(a.madeForKids ? "made for kids" : "not made for kids")") }
-                StudioRow(title: "Cover") { StudioPicture(url: shown?.cover, label: "The cover", width: 40, version: studio.files?.cover ?? "") }
+                StudioRow(title: "Cover", align: .center) { StudioPicture(url: shown?.cover, label: "The cover", width: 40, version: studio.files?.cover ?? "") }
             } else if !StudioPrefs.youTube { StudioRow(title: "YouTube") { value("Not connected, so it is saved on this Mac") } }
         }
         if studio.looking, a == nil { HStack { ProgressView().controlSize(.small); Text("Asking YouTube…").foregroundStyle(.secondary) } }
