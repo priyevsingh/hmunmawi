@@ -98,9 +98,9 @@ extension StudioEngine {
     }
 
     /// Days of the plan in the next week without a scheduled Short, whoever made it. Nil: not known (no plan, no channel answer).
-    public func emptyDays() async -> [Date]? {
+    public func emptyDays(ask: Bool = true) async -> [Date]? {
         guard let plan = tools.settings().plan, !plan.days.isEmpty else { return nil }
-        let others = await elsewhere()
+        let others = await elsewhere(ask: ask)
         guard channelKnown else { return nil }
         let mine = table.values.filter { $0.state.isOnYouTube || [.approved, .uploading].contains($0.state) }.compactMap(\.publicAt)
         return plan.empty(after: tools.now(), scheduled: mine + others.compactMap(\.publicAt))
@@ -125,7 +125,7 @@ extension YouTubeClient {
 
     /// Changes a video that is still private. YouTube clears what an update leaves out, so its own values are read first and
     /// sent back. `publicAt` nil takes the time away; the video then stays private.
-    func update(_ id: String, publicAt: Date?, text: (title: String, about: String)?, aiMark: Bool) async throws {
+    func update(_ id: String, publicAt: Date?, text: (title: String, about: String)?) async throws {
         guard Self.isVideoID(id), let item = try await read("videos", ["part": "snippet,status", "id": id]).first,
               let status = item["status"] as? [String: Any], let about = item["snippet"] as? [String: Any] else { throw YouTubeProblem(text: "YouTube doesn't have this video.", status: 404) }
         // Never near its time: an update that arrives late would make a public video private again.
@@ -133,7 +133,8 @@ extension YouTubeClient {
         guard status["privacyStatus"] as? String == "private", due.map({ $0 > clock().addingTimeInterval(300) }) ?? true else {
             throw YouTubeProblem(text: "This video is public or about to be, so Studio leaves it alone. Change it in YouTube Studio.", status: 409)
         }
-        var new: [String: Any] = ["privacyStatus": "private", "containsSyntheticMedia": aiMark]
+        // The AI mark isn't sent: YouTube then keeps what it has, also a correction made there.
+        var new: [String: Any] = ["privacyStatus": "private"]
         for k in ["embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids"] { new[k] = status[k] }
         new["publishAt"] = publicAt?.formatted(.iso8601)
         var body: [String: Any] = ["id": id, "status": new], parts = "status"
@@ -148,7 +149,8 @@ extension YouTubeClient {
 }
 
 extension StudioEngine {
-    public func mayChange() async -> Bool { tools.youTube.hasSignIn ? (try? await tools.youTube.mayChange()) ?? false : false }
+    /// Nil: Google can't be asked right now.
+    public func mayChange() async -> Bool? { tools.youTube.hasSignIn ? try? await tools.youTube.mayChange() : false }
 
     private func scheduled(_ id: String) throws -> (Short, String) {
         let s = try load(id).short
@@ -157,19 +159,50 @@ extension StudioEngine {
     }
 
     /// Sends one change and believes only what YouTube shows afterwards, also when the answer got lost.
-    private func apply(_ video: String, _ at: Date?, _ text: (title: String, about: String)?, aiMark: Bool) async throws {
+    private func apply(_ id: String, _ video: String, _ at: Date?, _ text: (title: String, about: String)?) async throws {
         guard !changing.contains(video) else { throw StudioError("YouTube is being asked already.") }
         changing.insert(video); defer { changing.remove(video) }
         guard try await tools.youTube.mayChange() else { throw StudioError("The Google sign-in may not change videos. Allow it first.") }
+        // Written down first: if the app ends in between, its old time isn't trusted until YouTube was asked.
+        _ = try change(id) { $0.unsettled = true }
+        do { try await sendAndLook(video, at, text) } catch { await settle(id, video); throw error }
+    }
+
+    private func sendAndLook(_ video: String, _ at: Date?, _ text: (title: String, about: String)?) async throws {
         var problem: (any Error)?
-        do { try await tools.youTube.update(video, publicAt: at, text: text, aiMark: aiMark) } catch { problem = error }
+        do { try await tools.youTube.update(video, publicAt: at, text: text) } catch { problem = error }
         if let p = problem as? YouTubeProblem, p.status < 500 { throw p }   // YouTube said no: nothing changed there
         guard let seen = try await tools.youTube.look(video) else { throw StudioError("YouTube doesn't have this video.") }
         let timeFits = at.map { t in seen.publishAt.map { abs($0.timeIntervalSince(t)) <= 60 } ?? false } ?? (seen.publishAt == nil)
-        let textFits = text.map { seen.title == $0.title } ?? true
+        let textFits = text.map { seen.title == $0.title && Self.same(seen.about, $0.about) } ?? true
         guard seen.isPrivate, timeFits, textFits else {
             if let problem { throw problem }
             throw StudioError("YouTube didn't take the change. Please look in YouTube Studio.")
+        }
+    }
+
+    static func same(_ a: String?, _ b: String) -> Bool {
+        func plain(_ s: String) -> String { s.replacing("\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
+        return plain(a ?? "") == plain(b)
+    }
+
+    /// Takes over what YouTube shows after a change whose end isn't known. Without an answer it stays open.
+    private func settle(_ id: String, _ video: String) async {
+        guard let seen = try? await tools.youTube.look(video) else { return }
+        _ = try? change(id) { s in
+            s.unsettled = nil
+            if let t = seen.title, !t.isEmpty { s.title = t; s.upload?.approval.title = t }
+            if let t = seen.about, !Self.same(t, s.about) { s.about = t; s.upload?.approval.about = t }
+            if seen.privacy == "public" { s.state = .public; s.held = nil; return }
+            if let at = seen.publishAt { s.held = nil; s.publicAt = at; s.upload?.approval.publicAt = at } else { s.held = true; s.publicAt = nil }
+        }
+    }
+
+    /// Changes that were cut off are settled by asking YouTube. Costs nothing when there are none.
+    public func settleChanges() async {
+        for row in table.values where row.state == .scheduled && row.publicAt == nil && row.removed != true {
+            guard let video = row.videoID, !changing.contains(video), let s = try? load(row.id).short, s.unsettled == true else { continue }
+            await settle(row.id, video)
         }
     }
 
@@ -180,17 +213,17 @@ extension StudioEngine {
         let title = StudioScript.clean(title, 300), about = String(about.prefix(10_000)).trimmingCharacters(in: .whitespacesAndNewlines)
         if let p = StudioRules.textProblem(title: title, about: about) { throw StudioError(p) }
         if let p = tools.wordProblem(title + "\n" + about) { throw StudioError("Words you never use: \(p)") }
-        try await apply(video, at, title != s.title || about != s.about ? (title, about) : nil, aiMark: s.upload?.approval.aiMark ?? true)
+        try await apply(id, video, at, title != s.title || about != s.about ? (title, about) : nil)
         return try change(id) { s in
-            s.title = title; s.about = about; s.publicAt = at; s.held = nil; s.note = nil
+            s.title = title; s.about = about; s.publicAt = at; s.held = nil; s.unsettled = nil; s.note = nil
             s.upload?.approval.publicAt = at; s.upload?.approval.title = title; s.upload?.approval.about = about
         }
     }
 
     /// The owner's click: it stays on YouTube, private and without a time.
     public func unschedule(_ id: String) async throws -> Short {
-        let (s, video) = try scheduled(id)
-        try await apply(video, nil, nil, aiMark: s.upload?.approval.aiMark ?? true)
-        return try change(id) { $0.held = true; $0.publicAt = nil; $0.note = nil }
+        let (_, video) = try scheduled(id)
+        try await apply(id, video, nil, nil)
+        return try change(id) { $0.held = true; $0.unsettled = nil; $0.publicAt = nil; $0.note = nil }
     }
 }

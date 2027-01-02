@@ -60,7 +60,7 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         var location = "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=x1", gone = false, aiMark = true
         /// What happens to the next pieces: "lost" (arrives, answer lost), "drop" (never arrives), "500".
         var next: [String] = [], covers = 0, requests: [URLRequest] = [], body: [String: String] = [:], processing = "succeeded", found = false
-        var title = "", publishAt = "", openFails = false
+        var title = "", about = "", publishAt = "", openFails = false
         var lasting = true, revoke = 200, revokeError = "", reports = 0, reportStatus = 200, curve = "{\"columnHeaders\":[]}"
         /// The rest of the channel, as answers of `videos`; and changes to video12345: how they arrive ("lost", "deaf", "no").
         var others = "", change = "", changed: [Data] = [], privacy = "private"
@@ -95,8 +95,9 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
             if now.change == "no" { return answer(r, 403, "{\"error\":{\"message\":\"Not allowed\"}}") }
             if now.change != "deaf" {
                 let j = try JSONSerialization.jsonObject(with: r.httpBody!) as! [String: Any], status = j["status"] as! [String: Any]
-                s.change { $0.changed.append(r.httpBody!); $0.publishAt = status["publishAt"] as? String ?? ""; if let t = (j["snippet"] as? [String: Any])?["title"] as? String { $0.title = t } }
+                s.change { $0.changed.append(r.httpBody!); $0.publishAt = status["publishAt"] as? String ?? ""; if let n = j["snippet"] as? [String: Any] { $0.title = n["title"] as! String; $0.about = n["description"] as! String } }
             }
+            if now.change == "gone" { s.change { $0.offline = true }; throw URLError(.networkConnectionLost) }
             if now.change == "lost" { throw URLError(.networkConnectionLost) }
             return answer(r, 200)
         case ("GET", "/youtube/v3/playlistItems") where !now.others.isEmpty && url.query()!.contains("part=contentDetails"):
@@ -104,13 +105,13 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         case ("GET", "/youtube/v3/playlistItems"):
             return answer(r, 200, now.found ? "{\"items\":[{\"snippet\":{\"title\":\"\(now.title)\",\"publishedAt\":\"2099-01-01T00:00:00Z\"},\"contentDetails\":{\"videoId\":\"video12345\"}}]}" : "{\"items\":[]}")
         case ("GET", "/youtube/v3/videos"):
-            return answer(r, 200, "{\"items\":[{\"id\":\"video12345\",\"statistics\":{\"viewCount\":\"41\"},\"snippet\":{\"title\":\"\(now.title)\",\"categoryId\":\"28\",\"tags\":[\"kept\"]},\"status\":{\"privacyStatus\":\"\(now.privacy)\",\"publishAt\":\"\(now.publishAt)\",\"embeddable\":false,\"license\":\"youtube\",\"publicStatsViewable\":true,\"selfDeclaredMadeForKids\":false},\"processingDetails\":{\"processingStatus\":\"\(now.processing)\"}}]}")
+            return answer(r, 200, "{\"items\":[{\"id\":\"video12345\",\"statistics\":{\"viewCount\":\"41\"},\"snippet\":{\"title\":\"\(now.title)\",\"description\":\"\(now.about)\",\"categoryId\":\"28\",\"tags\":[\"kept\"]},\"status\":{\"privacyStatus\":\"\(now.privacy)\",\"publishAt\":\"\(now.publishAt)\",\"embeddable\":false,\"license\":\"youtube\",\"publicStatsViewable\":true,\"selfDeclaredMadeForKids\":false},\"processingDetails\":{\"processingStatus\":\"\(now.processing)\"}}]}")
         case ("POST", "/upload/youtube/v3/thumbnails/set"): s.change { $0.covers += 1 }; return answer(r, 200)
         case ("POST", "/upload/youtube/v3/videos"):
             if now.openFails { throw URLError(.timedOut) }
             let j = try JSONSerialization.jsonObject(with: r.httpBody!) as! [String: [String: Any]]
             s.change { $0.sessions += 1; $0.got = 0; $0.total = Int64(r.value(forHTTPHeaderField: "X-Upload-Content-Length")!)!
-                $0.title = j["snippet"]!["title"] as! String; $0.publishAt = j["status"]!["publishAt"] as! String
+                $0.title = j["snippet"]!["title"] as! String; $0.about = j["snippet"]!["description"] as! String; $0.publishAt = j["status"]!["publishAt"] as! String
                 $0.body = ["privacy": "\(j["status"]!["privacyStatus"]!)", "ai": "\(j["status"]!["containsSyntheticMedia"]!)", "kids": "\(j["status"]!["selfDeclaredMadeForKids"]!)"] }
             return answer(r, 200, "{}", ["Location": now.location])
         case ("PUT", "/upload/youtube/v3/videos"):

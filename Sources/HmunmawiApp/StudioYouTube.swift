@@ -30,6 +30,8 @@ extension StudioPrefs {
 
 extension StudioModel {
     static let noSignIn = "No Google sign-in is saved yet, so videos are only saved for now."
+    /// The owner allowed changing videos once; kept, so that signing in anew asks for it again.
+    private static let changesKey = "HMStudioMayChange"
     private static let uploadingText = "A video is being uploaded. Wait until it is done."
 
     /// The sign-in Studio uses right now.
@@ -40,9 +42,16 @@ extension StudioModel {
         guard signTask == nil else { return false }
         guard !uploading else { throw StudioError(Self.uploadingText) }
         // A right that was allowed before is asked for again, so signing in anew never takes it away.
-        let ask = changes || mayChange
+        let ask = changes || UserDefaults.standard.bool(forKey: Self.changesKey)
         // To add a right, the sign-in in use must be the same channel's; it stays as it is unless the new one can do all it can.
-        let old = changes ? try? await YouTubeClient(signIn: { Self.signInInUse() }, transport: transport).channel().id : nil
+        var old: (channel: String, reports: Bool)?
+        if changes {
+            let now = YouTubeClient(signIn: { Self.signInInUse() }, transport: transport)
+            do { old = (try await now.channel().id, try await now.mayReadReports()) } catch {
+                throw StudioError("The sign-in you have can't be checked. \(Self.plain(error)) Sign in again in Settings → Studio first, then allow the changes.")
+            }
+            guard signTask == nil else { return false }
+        }
         let t = Task { try await YouTubeSignIn(transport: transport).run(client, changes: ask) { url in await self.goToGoogle(url, browse) } }
         signTask = t
         defer { signTask = nil; signAddress = nil }
@@ -52,12 +61,13 @@ extension StudioModel {
             guard !uploading else { throw StudioError(Self.uploadingText) }
             if changes {
                 guard done.mayChange else { throw StudioError("Changing videos wasn't allowed, so everything stays as it was.") }
-                guard old == nil || old == done.channel.id else { throw StudioError("That is another channel (“\(done.channel.title)”), so everything stays as it was. Choose the Google Account of your channel.") }
-                guard done.readsWatched || watchedState != .fine else { throw StudioError("The reports weren't allowed this time, so everything stays as it was. Sign in again and allow everything.") }
+                guard old?.channel == done.channel.id else { throw StudioError("That is another channel (“\(done.channel.title)”), so everything stays as it was. Choose the Google Account of your channel.") }
+                guard done.readsWatched || old?.reports == false else { throw StudioError("The reports weren't allowed this time, so everything stays as it was. Sign in again and allow everything.") }
             }
             try await Task.detached { do { try StudioGoogle.save(done.signIn) } catch { throw StudioError("The sign-in can't be saved in your Keychain.") } }.value
             UserDefaults.standard.set("own", forKey: "HMStudioGoogle"); UserDefaults.standard.set(true, forKey: "HMStudioYouTube")
             channelName = done.channel.title; watchedState = .unknown; mayChange = done.mayChange
+            UserDefaults.standard.set(done.mayChange, forKey: Self.changesKey)
             await engine?.newSignIn()
             settingsChanged()
             return true
@@ -84,7 +94,7 @@ extension StudioModel {
         }
         guard !uploading else { return Self.uploadingText }
         let gone = await Task.detached { StudioGoogle.forget() }.value
-        UserDefaults.standard.removeObject(forKey: "HMStudioGoogle")
+        UserDefaults.standard.removeObject(forKey: "HMStudioGoogle"); UserDefaults.standard.removeObject(forKey: Self.changesKey)
         watchedState = .unknown; mayChange = false; elsewhere = []; emptyDays = []
         withoutYouTube()
         await engine?.newSignIn()

@@ -90,7 +90,7 @@ private let isPublic = "{\"privacyStatus\":\"public\"}"
         #expect(new.publicAt == at && new.upload?.approval.publicAt == at && new.state == .scheduled)
         let sent = try body(s.youTube.s.now.changed.last), status = try #require(sent["status"] as? [String: Any])
         #expect(sent["snippet"] == nil && status["embeddable"] as? Bool == false && status["license"] as? String == "youtube")
-        #expect(status["publicStatsViewable"] as? Bool == true && status["privacyStatus"] as? String == "private" && status["containsSyntheticMedia"] as? Bool == true)
+        #expect(status["publicStatsViewable"] as? Bool == true && status["privacyStatus"] as? String == "private" && status["containsSyntheticMedia"] == nil)
         #expect(try await s.engine.onYouTube(id).differences.isEmpty)
     }
 
@@ -135,9 +135,40 @@ private let isPublic = "{\"privacyStatus\":\"public\"}"
         }
     }
 
+    /// The app ends, or the network goes, between the change and the look: YouTube decides, never the old time.
+    @Test func aChangeCutOffIsSettledByYouTube() async throws {
+        let (s, id) = try await scheduled(); defer { s.clean() }
+        s.youTube.s.change { $0.change = "gone" }
+        await #expect(throws: (any Error).self) { _ = try await s.engine.unschedule(id) }
+        #expect(try await s.engine.short(id).unsettled == true)
+        s.clock.change { $0 += 30 * 86_400 }
+        let e = try await s.reopened()
+        #expect(await e.rows().first { $0.id == id }?.state == .scheduled)
+        s.youTube.s.change { $0.offline = false; $0.change = "" }
+        await e.settleChanges()
+        let now = try await e.short(id)
+        #expect(now.unsettled == nil && now.held == true && now.state == .scheduled)
+    }
+
+    /// An older row (a restored database) never makes a Short public that its own file knows as taken off.
+    @Test func anOlderRowIsNotBelieved() async throws {
+        let (s, id) = try await scheduled(); defer { s.clean() }
+        try await s.settle(); let old = try #require(try await s.index.rows().first { $0.id == id })
+        _ = try await s.engine.unschedule(id); try await s.settle(); try await s.index.put(old)
+        s.clock.change { $0 += 30 * 86_400 }
+        #expect(await (try s.reopened()).rows().first { $0.id == id }?.state == .scheduled)
+    }
+
+    @Test func aLostTextIsNoticed() async throws {
+        let (s, id) = try await scheduled(); defer { s.clean() }
+        let old = try await s.engine.short(id); s.youTube.s.change { $0.change = "deaf" }
+        await #expect(throws: (any Error).self) { _ = try await s.engine.reschedule(id, at: old.publicAt!, title: old.title, about: "Another text") }
+        #expect(try await s.engine.short(id).about != "Another text")
+    }
+
     @Test func neverWithoutTheRightNorNearItsTime() async throws {
         let (s, id) = try await scheduled(false); defer { s.clean() }
-        #expect(await !s.engine.mayChange())
+        #expect(await s.engine.mayChange() == false)
         await #expect(throws: StudioError.self) { _ = try await s.engine.unschedule(id) }
         #expect(s.youTube.s.now.changed.isEmpty)
         let (t, other) = try await scheduled(); defer { t.clean() }
@@ -184,6 +215,30 @@ private let isPublic = "{\"privacyStatus\":\"public\"}"
         await #expect(throws: StudioError.self) { _ = try await s.engine.redoClip(made.id, 0) }
     }
 
+    @Test func noCaptionsAndTheOtherAnswerAboutAI() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let made = try await s.engine.own(app: "Example", title: "My walk", file: s.file("me.mp4", "clip own"), aiMade: false)
+        _ = try await s.engine.useClips(made.id, made.clips.compactMap { $0?.picture }); try await s.reach(made.id, .ready)
+        _ = try await s.engine.setWords(made.id, ""); try await s.reach(made.id, .ready)
+        #expect(try await s.engine.short(made.id).lines[0].text == "")
+        #expect(try await s.engine.setAIMade(made.id, true).about.hasPrefix("Made with AI"))
+        #expect(try await s.look(made.id).approval.aiMark)
+        #expect(await s.engine.rows().first { $0.id == made.id }?.opening == nil)
+        let presenter = try await s.ready()
+        await #expect(throws: StudioError.self) { _ = try await s.engine.setAIMade(presenter, false) }
+    }
+
+    /// Quit while the video was being checked: its copy goes at the next start, and nothing else does.
+    @Test func aCutOffImportIsClearedAway() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let idea = try await s.idea(), half = try await s.engine.new(app: "Example", topic: "Half", look: "", script: nil).id
+        let folder = try #require(await s.engine.folder(half))
+        var short = try ShortFile.read(folder); short.own = true; try ShortFile.write(short, folder)
+        try await s.settle(); var row = try #require(try await s.index.rows().first { $0.id == half }); row.kind = ShortKind.ownKey; try await s.index.put(row)
+        #expect(await (try s.reopened()).rows().map(\.id) == [idea])
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
     @Test func aRefusedVideoLeavesNothing() async throws {
         let s = try Studio(); defer { s.clean() }; try await s.engine.open()
         let bad = try s.file("me.mp4", "bad"), words = try s.file("me.txt", "clip")
@@ -198,7 +253,7 @@ private let isPublic = "{\"privacyStatus\":\"public\"}"
 @Suite struct StudioLearningTests {
     private func rows(_ n: Int, _ watched: (Int) -> Double, kind: (Int) -> String = { $0 % 2 == 0 ? "problem" : "talk" }) -> [ShortRow] {
         (0..<n).map { i in
-            var r = ShortRow(id: "s\(i)", folder: "", state: .public, title: "T\(i)", app: "Pulse", updated: .now); r.kind = kind(i); r.watched = watched(i); r.opening = "Look at this"
+            var r = ShortRow(id: "s\(i)", folder: "", state: .public, title: "T\(i)", app: "Pulse", updated: .now); r.kind = kind(i); r.watched = watched(i); r.opening = "Look at this"; r.views = 100
             r.publicAt = Date(timeIntervalSince1970: 1_790_000_000 + Double(i) * 86_400); return r
         }
     }
@@ -211,6 +266,16 @@ private let isPublic = "{\"privacyStatus\":\"public\"}"
         let f = StudioLearning.findings(rows(24) { ($0 % 2 == 0 ? 75 : 50) + Double($0 % 3) })
         #expect(f.count == 1 && f[0].text.contains("76% against 51%") && f[0].text.contains("12 and 12"))
     }
+    /// Random numbers must hardly ever look like a finding.
+    @Test func luckIsSeldomShown() {
+        var g = StudioVarietyTests.Fixed(n: 7), shown = 0
+        for _ in 0..<400 {
+            let v = (0..<24).map { _ in Double.random(in: 30...90, using: &g) }
+            if !StudioLearning.findings(rows(24, { v[$0] })).isEmpty { shown += 1 }
+        }
+        #expect(shown <= 32)
+    }
+    @Test func fewViewsDontCount() { #expect(StudioLearning.counted(rows(24) { _ in 50 }.map { var r = $0; r.views = 3; return r }).isEmpty) }
     /// A group of a few is luck.
     @Test func smallGroupsStayQuiet() { #expect(StudioLearning.findings(rows(24, { $0 < 3 ? 99 : 50 }, kind: { $0 < 3 ? "problem" : "talk" })).isEmpty) }
     @Test func theMiddle() { #expect(StudioLearning.median([3, 1, 2]) == 2 && StudioLearning.median([4, 1, 2, 3]) == 2.5 && StudioLearning.median([]) == 0) }

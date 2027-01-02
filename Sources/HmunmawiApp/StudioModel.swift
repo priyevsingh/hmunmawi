@@ -428,7 +428,7 @@ final class StudioModel {
             progress[id] = nil
             await refresh(); tell(id, "Your Short is ready", "Watch it to the end, then decide.")
         case .stuck(let id): await refresh(); tell(id, "Your Short needs you", "Open Studio to see what happened.")
-        case .scheduled(let id): progress[id] = nil; await refresh(); tell(id, "Your Short is scheduled", "It stays private until its time.")
+        case .scheduled(let id): progress[id] = nil; await refresh(); tell(id, "Your Short is scheduled", "It stays private until its time."); await readChannel()
         case .uploading(let on):
             uploading = on
             if on { stayAwake() } else { settled() }

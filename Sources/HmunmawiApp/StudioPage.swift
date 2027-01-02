@@ -595,7 +595,7 @@ private struct StudioWatch: View {
             case .pick:
                 StudioTitle(text: "What should change?", sub: short.own == true ? "Everything here is free." : "Title, text, time and app screen are free. \(newClip)")
                 HStack { Button("Title, text or time") { texts = true }; Button("App screen") { change = .screen }
-                    if short.own == true { Button("Captions") { words = true } } else { Button("One clip") { change = .clip }
+                    if short.own == true { Button("Captions") { words = true }; Button(short.aiMade == false ? "Mark as AI-made" : "Not made with AI") { Task { if await studio.act(nil, { _ = try await $0.setAIMade(short.id, short.aiMade == false) }) { change = .none } } } } else { Button("One clip") { change = .clip }
                     Button("The idea") { Task { await studio.act { _ = try await $0.backToIdea(short.id) } } } } }
                 Button("Keep it as it is") { change = .none }.buttonStyle(.pillProminent)
             case .screen: StudioScreen(studio: studio, short: short) { change = .none }
@@ -656,7 +656,7 @@ private struct StudioWatch: View {
     @ViewBuilder private var checks: some View {
         let words = short.checks?.words ?? []
         if short.own == true {
-            Label(short.lines.first?.text.isEmpty == false ? "The captions come from what was heard. Read them as you watch; “Change something” corrects them." : "No words were heard, so there are no captions. If you speak in it, check the spoken language in Studio settings.", systemImage: "captions.bubble")
+            Label(short.lines.first?.text.isEmpty == false ? "The captions come from what was heard. Read them as you watch; “Change something” corrects them." : short.noCaptions == true ? "You chose no captions." : "No words were heard, so there are no captions. If you speak in it, check the spoken language in Studio settings.", systemImage: "captions.bubble")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else if !words.isEmpty, words.allSatisfy({ $0 == .matches }) {
             Label("Words, captions and sound checked. The first picture is the cover.", systemImage: "checkmark").foregroundStyle(Brand.good).font(.callout)
@@ -906,7 +906,7 @@ private struct StudioComing: View {
     static func state(_ r: ShortRow) -> String {
         if r.missing { return "Folder not found" }
         switch r.state {
-        case .scheduled: return r.publicAt?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) ?? "Off the schedule"
+        case .scheduled: return r.publicAt?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) ?? "No public time"
         case .idea: return "Idea"
         case .picture: return "At the picture"
         case .clips: return "At the clips"

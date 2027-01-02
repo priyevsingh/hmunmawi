@@ -10,11 +10,12 @@ extension StudioModel {
     /// The rest of the channel, at most one question an hour and only while Studio is looked at (and once before a posting day).
     func readChannel() async {
         guard StudioPrefs.youTube, let engine else { return }
+        await engine.settleChanges()
         let others = await engine.elsewhere(), days = await engine.emptyDays() ?? [], may = await engine.mayChange()
         guard self.engine != nil else { return }
         if others != elsewhere { elsewhere = others }
         if days != emptyDays { emptyDays = days }
-        if may != mayChange { mayChange = may }
+        if let may, may != mayChange { mayChange = may }
     }
 
     /// Wakes a few times a day; on the day before an empty posting day it says so once.
@@ -60,11 +61,11 @@ extension StudioModel {
     // MARK: The link on the channel
 
     static let linkTag = "youtube"
-    /// The App Store link whose downloads Apple counts under "youtube". Nil while the app's number isn't known.
+    /// The App Store link whose downloads Apple counts under "youtube". Nil while the app's number or the provider token,
+    /// by which Apple knows whose campaign it is, isn't known.
     static func channelLink(_ app: String, _ model: AppModel) -> String? {
-        guard let id = CppCardFormatting.appID(for: app, model: model), id.allSatisfy(\.isNumber) else { return nil }
-        let token = UserDefaults.standard.string(forKey: Outreach.providerKey).flatMap { $0.isEmpty ? nil : $0 }
-        return "https://apps.apple.com/app/id\(id)?\(token.map { "pt=\($0)&" } ?? "")ct=\(linkTag)&mt=8"
+        guard let token = UserDefaults.standard.string(forKey: Outreach.providerKey), !token.isEmpty, let id = CppCardFormatting.appID(for: app, model: model), id.allSatisfy(\.isNumber) else { return nil }
+        return "https://apps.apple.com/app/id\(id)?pt=\(token)&ct=\(linkTag)&mt=8"
     }
 
     struct LinkCount: Equatable, Identifiable { var id: String { app }; var app: String; var installs: Int; var views: Int; var until: String? }
@@ -138,7 +139,7 @@ struct StudioLearned: View {
         if n > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 Text("What works").font(.callout.weight(.semibold))
-                if n < StudioLearning.needed { Text("Shown from \(StudioLearning.needed) public Shorts with numbers on. So far: \(n).").foregroundStyle(.secondary) }
+                if n < StudioLearning.needed { Text("Shown from \(StudioLearning.needed) public Shorts with at least \(StudioLearning.leastViews) views each. So far: \(n).").foregroundStyle(.secondary) }
                 else if found.isEmpty { Text("Nothing stands out among \(n) Shorts yet.").foregroundStyle(.secondary) }
                 ForEach(found, id: \.text) { Text($0.text).fixedSize(horizontal: false, vertical: true) }
                 if !found.isEmpty { Text("A hint, not proof: other things differed too.").font(.footnote).foregroundStyle(.secondary) }
@@ -220,8 +221,8 @@ struct StudioOwnSheet: View {
             Text("Use your own video").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Text("Studio adds captions of what you say, evens out the sound, adds the end card and schedules it. A wide video is cut to fill the upright picture.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button(file == nil ? "Choose video" : "Choose another") { if let f = StudioModel.pickFile([.mpeg4Movie, .quickTimeMovie], "Choose your video (at most 3 minutes)") { file = f } }
-                Text(file?.lastPathComponent ?? "MP4 or MOV, at most 3 minutes").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Button(file == nil ? "Choose video" : "Choose another") { if let f = StudioModel.pickFile([.mpeg4Movie, .quickTimeMovie], "Choose your video (at most 2 minutes 57 seconds)") { file = f } }
+                Text(file?.lastPathComponent ?? "MP4 or MOV, at most 2 minutes 57 seconds").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             if apps.isEmpty { TextField("App name", text: $app).textFieldStyle(.roundedBorder).input(.name, $app) } else {
                 Picker("App", selection: $app) { if !apps.contains(app) { Text("Choose").tag(app) }; ForEach(apps, id: \.self) { Text($0).tag($0) } }.fixedSize()
@@ -251,7 +252,7 @@ struct StudioWordsEdit: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("What is said").font(.title2.weight(.semibold))
-            Text("Correct what was heard wrong. The captions follow these words.").foregroundStyle(.secondary)
+            Text("Correct what was heard wrong. The captions follow these words; without any there are no captions.").foregroundStyle(.secondary)
             TextEditor(text: $text).font(.body).frame(height: 220).scrollContentBackground(.hidden).padding(6)
                 .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary.opacity(0.35))).accessibilityLabel("What is said")
             if let m = studio.message { Text(m).font(.callout).foregroundStyle(Brand.caution) }
@@ -269,7 +270,18 @@ struct StudioWordsEdit: View {
 struct StudioLinkRows: View {
     let model: AppModel
     @State private var copied: String?
+    @State private var typed = ""
+    @AppStorage(Outreach.providerKey) private var provider = ""
     var body: some View {
+        if provider.isEmpty { 
+            LabeledContent {
+                TextField("Provider token", text: $typed, prompt: Text("Provider token")).textFieldStyle(.roundedBorder).frame(width: 160).input(.short, $typed).labelsHidden()
+                Button("Save") { provider = typed.filter(\.isNumber) }.disabled(typed.filter(\.isNumber).isEmpty)
+            } label: {
+                Text("App Store link for your channel")
+                Text("Counts the installs from your channel. Apple needs your provider token for it: App Store Connect → Analytics → Campaign links.")
+            }
+        }
         let links = StudioModel.apps(model).compactMap { a in StudioModel.channelLink(a, model).map { (app: a, link: $0) } }
         ForEach(links, id: \.app) { l in
             LabeledContent {

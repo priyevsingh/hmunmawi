@@ -149,6 +149,10 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     public var related: Bool?
     /// On YouTube, private, and taken off the schedule.
     public var held: Bool?
+    /// A change was sent to YouTube and its end isn't known yet.
+    public var unsettled: Bool?
+    /// The owner wants no captions in their own video. Missing: what is heard is shown.
+    public var noCaptions: Bool?
     /// Things worth saying that don't stop anything.
     public var note: String?
 
@@ -206,6 +210,8 @@ public enum StudioRules {
     public static let leadTime: TimeInterval = 15 * 60
     public static let freeBytesNeeded: Int64 = 2_000_000_000
     public static let maxFileBytes = 500_000_000
+    /// Longest own video: YouTube's three minutes less the end card.
+    public static let ownSeconds = 177.0
     /// An own video may come straight from an iPhone in full size.
     public static let maxOwnBytes = 2_000_000_000
     public static let pictureEndings: Set<String> = ["png", "jpg", "jpeg", "heic"], clipEndings: Set<String> = ["mp4", "mov", "m4v"]

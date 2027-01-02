@@ -143,6 +143,7 @@ public actor StudioEngine {
                 s.problem = .init(text: "The upload was cut off. Look at the Short once more to continue it.", way: .continueUpload)
             }
         }
+        for row in table.values where row.kind == ShortKind.ownKey && row.state == .idea && row.removed != true { dropUnfinishedOwn(row.id, URL(fileURLWithPath: row.folder)) }
         for row in table.values.sorted(by: { $0.updated < $1.updated }) where row.state == .finishing { queue.append(row.id) }
         next()
         askAgain()
@@ -177,11 +178,17 @@ public actor StudioEngine {
     /// Newest first. Reads no folder.
     public func rows() -> [ShortRow] {
         for row in table.values where row.state == .scheduled && (row.publicAt ?? .distantFuture) <= tools.now() {
+            // The Short's own file knows better than an older row: taken off, being changed, or set to a later time.
+            if let s = try? load(row.id).short, s.state == .scheduled, case let at = Self.publicTime(s), at.map({ $0 > tools.now() }) ?? true {
+                var r = row; r.publicAt = at; keep(r); continue
+            }
             var r = row; r.state = .public; r.updated = tools.now(); keep(r)
             _ = try? change(row.id) { if $0.state == .scheduled { $0.state = .public } }
         }
         return table.values.filter { $0.removed != true }.sorted { ($0.updated, $0.id) > ($1.updated, $1.id) }
     }
+
+    static func publicTime(_ s: Short) -> Date? { s.held == true || s.unsettled == true ? nil : s.upload?.approval.publicAt ?? s.publicAt }
 
     public func short(_ id: String) throws -> Short { try load(id).short }
 
@@ -264,9 +271,9 @@ public actor StudioEngine {
         try ShortFile.write(s, folder)
         var row = table[s.id] ?? ShortRow(id: s.id, folder: folder.path, state: s.state, title: s.title, app: s.app, updated: s.updated)
         row.folder = folder.path; row.state = s.state; row.title = s.title.isEmpty ? s.topic : s.title; row.app = s.app
-        row.publicAt = s.held == true ? nil : s.upload?.approval.publicAt ?? s.publicAt; row.updated = s.updated; row.videoID = s.upload?.videoID; row.missing = false
+        row.publicAt = Self.publicTime(s); row.updated = s.updated; row.videoID = s.upload?.videoID; row.missing = false
         row.runs = s.runs?.count
-        row.look = s.look.isEmpty ? nil : s.look; row.kind = s.own == true ? ShortKind.ownKey : s.kind; row.opening = s.lines.first?.text
+        row.look = s.look.isEmpty ? nil : s.look; row.kind = s.own == true ? ShortKind.ownKey : s.kind; row.opening = s.own == true ? nil : s.lines.first?.text
         if s.state != .stopped, s.state != .saved { row.removed = nil }   // it moved on, so it is listed again
         keep(row)
         tell.yield(.changed(s.id))
@@ -317,7 +324,7 @@ public actor StudioEngine {
 
     public func setScript(_ id: String, _ script: StudioScript) throws -> Short {
         try change(id) { s in
-            try mustBe(s, .idea, .picture); try notMaking(s)
+            try mustBe(s, .idea, .picture); try notMaking(s); try notOwn(s)
             if let p = tools.wordProblem(script.lines.joined(separator: "\n")) { throw StudioError("Words you never use: \(p)") }
             apply(script, to: &s)
             s.clips = []; s.redo = nil; s.kept = nil
@@ -336,7 +343,7 @@ public actor StudioEngine {
 
     public func setIdea(_ id: String, app: String? = nil, topic: String? = nil, look: String? = nil, kind: ShortKind? = nil) throws -> Short {
         try change(id) { s in
-            try mustBe(s, .idea, .picture); try notMaking(s)
+            try mustBe(s, .idea, .picture); try notMaking(s); try notOwn(s)
             let oldTopic = s.topic, oldApp = s.app
             if let app { s.app = StudioScript.clean(app, 100) }
             if let topic, case let t = StudioScript.clean(topic, 200), !t.isEmpty { s.topic = t }
@@ -351,7 +358,7 @@ public actor StudioEngine {
     public func make(_ id: String) throws -> Short {
         try enoughSpace(load(id).folder)
         return try change(id) { s in
-            try mustBe(s, .idea)
+            try mustBe(s, .idea); try notOwn(s)
             guard !s.lines.isEmpty else { throw StudioError("This Short has no words yet.") }
             guard !s.look.isEmpty else { throw StudioError("Say where the presenter is and what they wear.") }
             if let p = tools.wordProblem(s.lines.map(\.text).joined(separator: "\n")) { throw StudioError("Words you never use: \(p)") }
@@ -520,22 +527,43 @@ public actor StudioEngine {
     public func own(app: String, title: String, file: URL, aiMade: Bool) async throws -> Short {
         guard StudioRules.clipEndings.contains(file.pathExtension.lowercased()) else { throw StudioError("Choose a video (MP4 or MOV).") }
         let id = try new(app: app, topic: title, look: "", script: nil).id, folder = try load(id).folder
+        _ = try change(id) { $0.own = true; $0.aiMade = aiMade }   // from here on it can't be taken for an idea
         do {
             let raw = try bring(file, into: folder, most: StudioRules.maxOwnBytes)
             guard let a = try await checked(.init(items: [.init(file: raw, kind: .clip, name: "clip-" + UUID().uuidString.prefix(8).lowercased())]), folder).first else { throw StudioError("The video can't be checked.") }
             guard let picture = a.picture, let seconds = a.seconds else { throw StudioError("“\(StudioScript.clean(file.lastPathComponent, 80))” can't be used. It has to be a normal video (MP4 or MOV) of at most 3 minutes.") }
+            guard seconds <= StudioRules.ownSeconds else { throw StudioError("The video is too long. With the end card it can be at most 2 minutes 57 seconds.") }
             return try change(id) { s in
                 try mustBe(s, .idea)
-                s.own = true; s.aiMade = aiMade; s.title = StudioScript.clean(title, StudioRules.titleMax)
-                s.about = (aiMade ? "Made with AI. " : "") + (s.app.isEmpty ? "" : "\(s.app) is linked on my channel.")
+                s.title = StudioScript.clean(title, StudioRules.titleMax)
+                s.about = (aiMade ? Self.madeWithAI : "") + (s.app.isEmpty ? "" : "\(s.app) is linked on my channel.")
                 s.lines = [.init(text: "")]; s.clips = [.init(file: raw, picture: picture, seconds: seconds, hasSound: a.hasSound ?? false)]
                 s.state = .clips
             }
         } catch {
-            // Nothing of it was there before, so nothing stays.
-            if var row = table[id] { row.removed = true; row.state = .stopped; row.updated = max(tools.now(), row.updated); keep(row) }
-            try? FileManager.default.removeItem(at: folder)
+            dropUnfinishedOwn(id, folder)
             throw error
+        }
+    }
+
+    static let madeWithAI = "Made with AI. "
+
+    /// An import that didn't get through holds only a copy of the owner's file, so nothing of it stays.
+    private func dropUnfinishedOwn(_ id: String, _ folder: URL) {
+        guard let s = try? ShortFile.read(folder), s.id == id, s.own == true, s.clips.isEmpty, s.lines.isEmpty, s.upload == nil else { return }
+        if var row = table[id] { row.removed = true; row.state = .stopped; row.updated = max(tools.now(), row.updated); keep(row) }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// The owner corrects their answer about AI in their own video.
+    public func setAIMade(_ id: String, _ on: Bool) throws -> Short {
+        try change(id) { s in
+            try mustBe(s, .ready)
+            guard s.own == true else { throw StudioError("Videos with a presenter are always marked as made with AI.") }
+            guard (s.aiMade ?? true) != on else { return }
+            s.aiMade = on
+            if on, !s.about.hasPrefix(Self.madeWithAI) { s.about = Self.madeWithAI + s.about }
+            if !on, s.about.hasPrefix(Self.madeWithAI) { s.about = String(s.about.dropFirst(Self.madeWithAI.count)) }
         }
     }
 
@@ -547,7 +575,7 @@ public actor StudioEngine {
             try mustBe(s, .ready)
             guard s.own == true, s.lines.count == 1 else { throw StudioError("Only the captions of your own video can be changed like this.") }
             guard s.lines[0].text != words else { return }
-            s.lines[0].text = words; s.warnings = warnings(s); s.state = .finishing; s.checks = nil
+            s.lines[0].text = words; s.noCaptions = words.isEmpty ? true : nil; s.warnings = warnings(s); s.state = .finishing; s.checks = nil
         }
         if s.state == .finishing { finish(id) }
         return s
@@ -667,7 +695,7 @@ public actor StudioEngine {
                 (c.clip...max(c.clip, c.video == nil ? c.clip : c.until ?? c.clip)).contains(n)
                     ? StudioProject.Screen(image: c.picture, x: 690, y: 130, width: 330, fullFromWord: n == c.clip ? c.word : nil, video: c.video, start: c.start, goesOn: n > c.clip ? true : nil) : nil
             }
-            return .init(file: c.file, line: line.text, label: line.label, screen: screen, own: s.own)
+            return .init(file: c.file, line: line.text, label: line.label, screen: screen, own: s.own, silent: s.noCaptions)
         }
         let end = s.icon.map { StudioProject.EndCard(icon: $0, name: s.app, line: "On the App Store", note: "Link on my channel") }
         return StudioProject(clips: clips, end: end, language: s.language)
@@ -718,7 +746,7 @@ public actor StudioEngine {
             }
             let made = try change(id) { now in
                 guard now.state == .finishing, now.clips == s.clips, now.screen == s.screen, now.lines == s.lines else { return }
-                if now.own == true, now.lines.count == 1, now.lines[0].text.isEmpty, let heard = result.wordChecks.first?.heard {
+                if now.own == true, now.noCaptions != true, now.lines.count == 1, now.lines[0].text.isEmpty, let heard = result.wordChecks.first?.heard {
                     now.lines[0].text = StudioScript.clean(heard, Short.ownWords); now.warnings = warnings(now)
                 }
                 now.state = .ready; now.problem = nil; now.resume = nil
@@ -1191,7 +1219,7 @@ public actor StudioEngine {
         if let row = table[s.id], row.folder != url.path, ShortFile.exists(URL(fileURLWithPath: row.folder)) {
             throw StudioError("This Short is already listed from another folder.")
         }
-        var row = table[s.id] ?? ShortRow(id: s.id, folder: url.path, state: s.state, title: s.title, app: s.app, publicAt: s.upload?.approval.publicAt ?? s.publicAt, updated: s.updated, videoID: s.upload?.videoID)
+        var row = table[s.id] ?? ShortRow(id: s.id, folder: url.path, state: s.state, title: s.title, app: s.app, publicAt: Self.publicTime(s), updated: s.updated, videoID: s.upload?.videoID)
         row.folder = url.path; row.missing = false; row.removed = nil
         keep(row)
         let now = try change(s.id) { s in   // also applies a Stop that was made while the folder was away

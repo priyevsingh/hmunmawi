@@ -90,7 +90,7 @@ public actor YouTubeClient {
     }
 
     /// Whether percent watched may be read with this sign-in.
-    func mayReadReports() async throws -> Bool { Self.mayReadReports(try await access().rights) }
+    public func mayReadReports() async throws -> Bool { Self.mayReadReports(try await access().rights) }
 
     func call(_ method: String, _ path: String, _ query: [String: String] = [:], host: String = YouTubeClient.host, body: Data? = nil, type: String = "application/json; charset=UTF-8",
                       headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
@@ -217,14 +217,14 @@ public actor YouTubeClient {
         return try await put(session, "bytes \(from)-\(from + Int64(piece.count) - 1)/\(total)", piece)
     }
 
-    struct Seen: Sendable, Equatable { var isPrivate: Bool; var publishAt: Date?; var kids: Bool?; var processing: String?; var privacy: String?; var title: String? }
+    struct Seen: Sendable, Equatable { var isPrivate: Bool; var publishAt: Date?; var kids: Bool?; var processing: String?; var privacy: String?; var title: String?; var about: String? }
     /// Reads back what YouTube kept. Nil: the video isn't there.
     func look(_ id: String) async throws -> Seen? {
         guard let item = try await read("videos", ["part": "snippet,status,processingDetails", "id": id]).first else { return nil }
         let s = item["status"] as? [String: Any]
         return Seen(isPrivate: s?["privacyStatus"] as? String == "private", publishAt: (s?["publishAt"] as? String).flatMap(Self.date),
                     kids: s?["selfDeclaredMadeForKids"] as? Bool, processing: (item["processingDetails"] as? [String: Any])?["processingStatus"] as? String,
-                    privacy: s?["privacyStatus"] as? String, title: (item["snippet"] as? [String: Any])?["title"] as? String)
+                    privacy: s?["privacyStatus"] as? String, title: (item["snippet"] as? [String: Any])?["title"] as? String, about: (item["snippet"] as? [String: Any])?["description"] as? String)
     }
 
     func setCover(_ id: String, jpeg: Data) async throws {

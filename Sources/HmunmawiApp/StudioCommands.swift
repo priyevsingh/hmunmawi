@@ -9,7 +9,7 @@ enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
     static let noKey = "The owner makes videos on a website, so nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "removeFromList", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "relatedDone", "reschedule", "unschedule", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow", "stillFits", "useFromFlow"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "removeFromList", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "relatedDone", "reschedule", "unschedule", "setAIMade", "settleChanges", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow", "stillFits", "useFromFlow"]
 
     /// Why an agent may not let Studio open Flow. The first check is the owner's, on the page, where the notice is.
     static var flowRefusal: String? {
@@ -27,7 +27,7 @@ enum StudioCommands {
             case "studio-status":
                 if args["id"] != nil { return try await answer(try await pick(args, e), e) }
                 let rows = studio.rows.isEmpty ? await e.rows() : studio.rows
-                return ["ok": true, "result": ["shorts": rows.filter { !$0.state.isOver || $0.state == .scheduled }.prefix(50).map(row), "over": rows.count { $0.state.isOver }, "posting_days_without_a_short": (await e.emptyDays() ?? []).map(\.localDay),
+                return ["ok": true, "result": ["shorts": rows.filter { !$0.state.isOver || $0.state == .scheduled }.prefix(50).map(row), "over": rows.count { $0.state.isOver }, "posting_days_without_a_short": (await e.emptyDays(ask: false) ?? []).map(\.localDay),
                                                "next_step": rows.contains { !$0.state.isOver } ? "studio-status id=<id> says what is next for one Short." : "studio-topics for ideas, then studio-new."] as [String: Any]]
             case "studio-topics":
                 guard let model = AppDelegate.model ?? testModel else { return bad("The app isn't ready yet.") }
@@ -207,7 +207,7 @@ enum StudioCommands {
                 }
                 let found = StudioLearning.findings(rows).map(\.text)
                 return ["ok": true, "result": ["made_here": made.prefix(50).map(row), "others_on_the_channel": others,
-                                               "what_works": found.isEmpty ? ["\(StudioLearning.counted(rows).count) of \(StudioLearning.needed) Shorts with numbers so far, or nothing stands out yet."] : found] as [String: Any]]
+                                               "what_works": found.isEmpty ? ["\(StudioLearning.counted(rows).count) of \(StudioLearning.needed) Shorts with at least \(StudioLearning.leastViews) views so far, or nothing stands out yet."] : found] as [String: Any]]
             case "studio-cost":
                 if StudioPrefs.withKey || studio.money.auto != nil {
                     await studio.readMoney()

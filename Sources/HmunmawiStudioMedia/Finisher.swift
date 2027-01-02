@@ -62,7 +62,7 @@ public struct Finisher: Sendable {
             let own = item.own == true
             let from = own ? 0 : heard?.first.map { max(0, $0.start - 0.25) } ?? 0
             let to = own ? clip.seconds : max(from + 0.2, min(clip.seconds, heard?.last.map { $0.end + 0.35 } ?? clip.seconds))
-            let line = own && item.line.isEmpty ? (heard ?? []).map(\.text).joined(separator: " ") : item.line
+            let line = own && item.line.isEmpty && item.silent != true ? (heard ?? []).map(\.text).joined(separator: " ") : item.line
             let frames = max(1, at(to - from))
             guard frame + frames <= 180 * Self.rate else { throw StudioError("The Short would be longer than 3 minutes.") }
             let offset = Double(frame) / Double(Self.rate) - from

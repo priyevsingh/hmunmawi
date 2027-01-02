@@ -251,6 +251,10 @@ private struct YouTube: StudioTransport {
             #expect(try await studio.signIn(client, transport: YouTube(), browse: browser))
             #expect(studio.channelName == "My channel" && StudioPrefs.youTube && StudioPrefs.ownGoogle && studio.signAddress == nil)
             #expect(StudioModel.signInInUse()?.contains("lasting") == true)
+            // The extra right wasn't given: the sign-in in use stays exactly as it was.
+            let before = StudioModel.signInInUse()
+            await #expect(throws: StudioError.self) { _ = try await studio.signIn(client, changes: true, transport: YouTube(), browse: browser) }
+            #expect(StudioModel.signInInUse() == before && !studio.mayChange)
             #expect(!d.dictionaryRepresentation().filter { $0.key.hasPrefix("HMStudio") }.values.contains { "\($0)".contains("lasting") || "\($0)".contains("not-a-real") })
             // Gone from the Keychain: the saved sign-in of the YouTube connection never takes its place.
             #expect(await studio.disconnect(revoke: true, transport: YouTube()) == nil)
