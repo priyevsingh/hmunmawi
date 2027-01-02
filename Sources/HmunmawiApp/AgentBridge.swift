@@ -1481,7 +1481,7 @@ enum AgentGuide {
         ["name": "subscribers-add", "args": "emails=<csv/list> [apps=<app1,app2|all>]", "does": "Add or merge customer emails for release notifications (auto-allowed under Smart Autopilot)", "needs": "routines"],
         ["name": "subscribers-remove", "args": "email=<address> [app=<name>]", "does": "Remove a subscriber (a do-not-mail record stays) or take them off one app", "needs": "deletes"],
         ["name": "release-notify-draft", "args": "app=<name> [version=<ver>] [notes=<text>]", "does": "Queue a plain-text release notification batch (`release.notify`) in Log → Needs your OK for the owner's Approve click; never sends directly", "needs": "messages (and always the owner)"],
-        ["name": "studio-status", "args": "[id=<Short id>]", "does": "Studio: the open Shorts, or one Short with its state, its files and whose turn it is (read only). All studio-* commands answer \"Studio is off\" until the owner switches it on", "needs": "nothing"],
+        ["name": "studio-status", "args": "[id=<Short id>]", "does": "Studio: the open Shorts, or one Short with its state, its files and whose turn it is, or what Google Flow needs from the owner (read only). All studio-* commands answer \"Studio is off\" until the owner switches it on", "needs": "nothing"],
         ["name": "studio-topics", "does": "Ideas for Shorts: saved topics and new versions of the owner's apps (read only)", "needs": "nothing"],
         ["name": "studio-account", "args": "name=<account name>", "does": "Switch which of the owner's video website accounts is in use (studio-cost lists them); no sign-in happens", "needs": "nothing"],
         ["name": "studio-topic-add", "args": "app=<name> topic=<text>", "does": "Save a topic for later", "needs": "nothing"],
