@@ -74,11 +74,14 @@ final class FreezeWatch {
             func app(_ slug: String) -> String { names[slug] ?? mapping[slug] ?? slug }
 
             let query = "level:fatal title:\"*App Hang*\""
+            // The same builds as the crash figures: production, plus TestFlight only when its switch is on.
+            let withTestFlight = settings[path: "includeTestFlight"].map { $0 == .bool(true) || $0 == .string("true") } ?? false
             func discover(_ fields: [String]) async throws -> [JSONValue] {
                 var c = URLComponents(string: "\(base)/events/")!
                 c.queryItems = [URLQueryItem(name: "dataset", value: "errors"), URLQueryItem(name: "query", value: query),
                                 URLQueryItem(name: "statsPeriod", value: "7d"), URLQueryItem(name: "per_page", value: "100"),
                                 URLQueryItem(name: "sort", value: "-count()")] + fields.map { URLQueryItem(name: "field", value: $0) }
+                    + (withTestFlight ? ["production", "testflight"] : ["production"]).map { URLQueryItem(name: "environment", value: $0) }
                 return try await get(c.url!.absoluteString, key)[path: "data"]?.array ?? []
             }
             let byRelease = try await discover(["project", "release", "count()", "count_unique(user)"])

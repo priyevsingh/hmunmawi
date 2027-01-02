@@ -100,11 +100,14 @@ public enum SentryIssues {
 
     /// Compares what's open now with what was open last time: (new ones, closed ones). The first run (no memory
     /// yet) reports nothing, so connecting Sentry never floods you with old problems.
-    public static func diff(previous: [String: String]?, now: [Issue]) -> (opened: [Issue], closed: [(id: String, title: String)]) {
+    /// `stillOpen`: issues that are open in Sentry but left out of the list (only in an unreleased build); `scopeChanged`:
+    /// the list now covers something else than last time. Neither is ever told as closed.
+    public static func diff(previous: [String: String]?, now: [Issue], stillOpen: Set<String> = [],
+                            scopeChanged: Bool = false) -> (opened: [Issue], closed: [(id: String, title: String)]) {
         guard let previous else { return ([], []) }
         let ids = Set(now.map(\.id))
         let opened = now.filter { previous[$0.id] == nil }
-        let closed = previous.filter { !ids.contains($0.key) }.sorted { $0.key < $1.key }.map { (id: $0.key, title: $0.value) }
+        let closed = scopeChanged ? [] : previous.filter { !ids.contains($0.key) && !stillOpen.contains($0.key) }.sorted { $0.key < $1.key }.map { (id: $0.key, title: $0.value) }
         return (opened, closed)
     }
 }

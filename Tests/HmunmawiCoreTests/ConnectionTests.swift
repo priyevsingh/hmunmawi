@@ -229,4 +229,23 @@ struct FakeMac: MacAbilities {
         #expect(throws: WireError.self) { try gate.buildRequest(HTTPRequestSpec(url: "https://fx.example/v1", headers: ["Authorization": "Bearer {{secret:key}}"]), for: m) }
         #expect(throws: Never.self) { try gate.buildRequest(HTTPRequestSpec(url: "https://fx.example/latest"), for: m) }   // no key: fine
     }
+
+    /// Google's tokens are made from a key too, so that key's limit counts for them.
+    @Test func aTokenMadeFromABoundKeyGoesOnlyToItsHost() async throws {
+        let m = try manifest(#"{"id":"bound-google","name":"X","version":"1","protocol":1,"executable":"x","permissions":{"hosts":["api.good.example","fx.example"],"secrets":["signIn","serviceAccount"],"secretHosts":{"signIn":["api.good.example"],"serviceAccount":["api.good.example"]}}}"#)
+        let transport = FakeTransport()
+        let gate = NetworkGate(secrets: MemorySecretStore([
+            "bound-google/signIn": #"{"client_id":"i","client_secret":"s","refresh_token":"r"}"#, "bound-google/serviceAccount": "{}"]), transport: transport)
+        func code(_ host: String, _ tag: String) async -> String? {
+            do { _ = try await gate.perform(HTTPRequestSpec(url: "https://\(host)/v1", headers: ["Authorization": "Bearer \(tag)"]), for: m); return nil }
+            catch { return (error as? WireError)?.code }
+        }
+        for tag in ["{{google-user-token}}", "{{google-token:https://www.googleapis.com/auth/x}}"] {
+            #expect(await code("fx.example", tag) == "blocked_secret_host")
+        }
+        #expect(transport.requests.withLock { $0.isEmpty })                       // refused before any token was made
+        // Its own host passes the limit and goes on to ask Google (this stand-in gives no token).
+        #expect(await code("api.good.example", "{{google-user-token}}") == "google_auth")
+        #expect(transport.requests.withLock { $0.map { $0.url?.host() } } == ["oauth2.googleapis.com"])
+    }
 }

@@ -24,7 +24,7 @@ The full list of what Hmunmawi does is in [CAPABILITIES.md](CAPABILITIES.md). Hm
 | Mac jobs | Your scheduled Mac jobs: runs, failures, Run now and Pause |
 | iMessage, ntfy | Alerts to your phone |
 
-Hmunmawi tracks, plans, queues and reminds. It never posts to YouTube, Instagram, Reddit, Discord or X for you, and anything that changes something waits for your OK.
+Hmunmawi tracks, plans, queues and reminds. It uploads a video to YouTube only after you approve that video (Studio, off by default), and never posts to Instagram, Reddit, Discord or X for you, and anything that changes something waits for your OK.
 
 The Search Console and Bing add-ons only read: submitting pages or sitemaps to search engines is left to your own scripts. A few things are fed without an add-on, through files your scripts write: the Search health card, job lists on the Automations map, AI usage and the X file. See [Hand-off files](PRIVATE-WORKSPACE.md#hand-off-files).
 
@@ -65,9 +65,11 @@ pull requests only while they are open, so a merged or closed branch never stays
 (`workflow`, `branch`, `sha`, `pr`, `url`; at most 10). **Watch my services** tells each red check once per commit and once when it stops failing;
 `hm services` lists them for agents.
 
-**Sentry** (0.2.0). Every 30 minutes. Strictly **read-only**: besides sessions (production builds only; the toggle *Also count TestFlight sessions* adds TestFlight) with crash-free rate and the people who crashed (`users`, `crashed_users`), it reads your unresolved issues of the
-last 14 days (`GET /api/0/organizations/{org}/issues/?query=is:unresolved`, up to 50) as one `issues.snapshot`
-event. That needs the token's `event:read` scope; without it the issues part is skipped (noted in the add-on's log)
+**Sentry** (0.3.0). Every 30 minutes. Strictly **read-only**: besides sessions (production builds only; the toggle *Also count TestFlight sessions* adds TestFlight) with crash-free rate and the people who crashed (`users`, `crashed_users`), it reads your unresolved issues of the
+last 14 days (`GET /api/0/organizations/{org}/issues/`, up to 50) as one `issues.snapshot`
+event: errors from the `production` environment (plus `testflight` with the toggle) of projects that had app sessions, and uptime issues from any environment.
+Each issue lists its versions (`releases`, from `GET …/events/`). Hmunmawi then leaves out, in both figures and issues, a version that App Store Connect
+still showed as unreleased after that day (`ReleaseEvidence`); without that proof it counts. That needs the token's `event:read` scope; without it the issues part is skipped (noted in the add-on's log)
 and the crash numbers still arrive. Cron / monitor check-in issues are left out unless *Also show Sentry Cron monitor issues* is on. `hm services` ranks open issues by triage priority (non-hang crashes/uptime issues first, hangs next, and aggregate `mac-jobs-ok` rollups last) with `is_hang` and `is_aggregate` flags.
 
 **Google Search Console.** Reads 50 top pages (by clicks) with their average position, so Next steps can name pages
@@ -84,7 +86,7 @@ my-service.hmplugin/
 └── my-service-addon        # the program (any language; must be executable)
 ```
 
-Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it at the next launch and shows it in Settings → Connections, waiting for your approval. Built-in add-ons live inside the app bundle and follow the same rules.
+Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it at the next launch and shows it in Settings → Connections, waiting for your approval. Built-in add-ons live inside the app bundle and follow the same rules, except that they keep their approval when an app update changes them.
 
 ## manifest.json
 
@@ -113,7 +115,7 @@ Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it a
 
 | Field | Meaning |
 |---|---|
-| `id` | Lowercase letters, digits, dots or dashes; up to 64 characters. |
+| `id` | Lowercase letters, digits, dots or dashes; up to 64 characters. A few names the app uses itself (such as `mail`, `live` or `ai`) are refused. |
 | `protocol` | Must be `1`. |
 | `executable` | A file name inside the folder (no slashes). |
 | `poll.everySeconds` | How often the app asks for news; at least 60. Leave `poll` out if the add-on only acts. |
@@ -121,6 +123,7 @@ Put it in `~/Library/Application Support/Hmunmawi/Add-ons/`. Hmunmawi finds it a
 | `actions` | Names of things it can do, such as `notify`; rules can use them. |
 | `permissions.hosts` | Exact host names it may call, https only. |
 | `permissions.secrets` | Names of the keys it may use in requests (stored in the Keychain). |
+| `permissions.secretHosts` | Optional: which of the hosts each key may go to, such as `{ "apiKey": ["api.my-service.com"] }`. A key not listed may go to any host in `permissions.hosts`. |
 | `permissions.mac` | Abilities only the signed app may use, such as `messages.send`. |
 | `settings` | Fields shown in Settings → Connections. `type` is `text`, `number`, `toggle` or `secret`. Secret fields go to the Keychain; the others are sent to the add-on. |
 

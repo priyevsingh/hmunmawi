@@ -21,7 +21,10 @@ extension Routines {
         if r.params?["issues"] != "0", let snap = model.snapshots("issues.snapshot").max(by: { $0.occurredAt < $1.occurredAt }) {
             let now = SentryIssues.parse(snap.payload)
             let previous = (st["issues"] as? [String: String])
-            let (opened, closed) = SentryIssues.diff(previous: previous.map { $0.mapValues { String($0.split(separator: "|", maxSplits: 1).last ?? "") } }, now: now)
+            let scope = snap.payload[path: "scope"]?.string ?? ""
+            let (opened, closed) = SentryIssues.diff(previous: previous.map { $0.mapValues { String($0.split(separator: "|", maxSplits: 1).last ?? "") } }, now: now,
+                                                       stillOpen: Set((snap.payload[path: "held_back"]?.array ?? []).compactMap(\.string)),
+                                                       scopeChanged: (st["issuesScope"] as? String ?? "") != scope)
             for i in opened.prefix(8) { lines.append(SentryIssues.opened(i) + (i.permalink.map { " \($0)" } ?? "")) }
             if opened.count > 8 { lines.append("…and \(opened.count - 8) more new problems in Sentry.") }
             for c in closed.prefix(8) {
@@ -29,6 +32,7 @@ extension Routines {
                 lines.append(SentryIssues.closed(title: c.title, kind: SentryIssues.Kind(rawValue: kindRaw) ?? .other))
             }
             st["issues"] = Dictionary(uniqueKeysWithValues: now.map { ($0.id, SentryIssues.kind($0).rawValue + "|" + $0.title) })
+            st["issuesScope"] = scope
             notes.append("\(now.count) open in Sentry")
         }
 

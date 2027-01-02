@@ -84,7 +84,7 @@ struct HmunmawiApp: App {
                         failed.withLock { $0 = true }
                         continue
                     }
-                    // Signed on its permissions, like an approval in Settings, so a re-signed build still counts.
+                    // Signed like an approval in Settings: on what it may do and its exact files.
                     try await store.approvePlugin(id: id, fingerprint: plugin.fingerprint,
                                                   permissionsHash: ApprovedPermissions(plugin.manifest).stableHash(), by: "you (command line)")
                     print("approved \(id)")
@@ -204,7 +204,7 @@ struct HmunmawiApp: App {
         }
         // The app's own items (trust key, pending agent keys, live and usage keys) can never be set from outside.
         let owner = args[index + 1].lowercased()
-        if PluginManifest.reservedIDs.contains(where: { owner == $0 || owner.hasPrefix($0 + "/") }) {
+        if PluginManifest.reservedIDs.contains(where: { owner == $0 || owner.hasPrefix($0 + "/") }) || owner.hasPrefix("studio") {
             FileHandle.standardError.write(Data("that name is reserved for the app\n".utf8))
             exit(2)
         }
@@ -327,6 +327,15 @@ struct OpenSettingsButton<Label: View>: View {
         if Updates.shared.installing || Backups.restarting { return .terminateNow }
         if let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)),
            reason.typeCodeValue != 0 { return .terminateNow }   // logout / restart / shutdown
+        if StudioModel.shared.outside {
+            let ask = NSAlert(), up = StudioModel.shared.uploading
+            ask.messageText = up ? "A video is being uploaded. Quit anyway?" : "A paid video is being ordered. Quit anyway?"
+            ask.informativeText = up ? "The upload stops. Next time Hmunmawi shows you the Short again and asks before it carries on."
+                : "It may be paid without Hmunmawi hearing of it. It takes a moment; then you can quit, and the result is fetched next time."
+            ask.addButton(withTitle: up ? "Keep uploading" : "Wait")
+            ask.addButton(withTitle: "Quit")
+            return ask.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+        }
         let on = MyRoutines.read().filter { $0.who == "mac" && $0.does != nil && $0.off != true && ($0.elsewhere ?? "").isEmpty }
         guard !on.isEmpty, !TestProfile.runningUnitTests else { return .terminateNow }
         let alert = NSAlert()

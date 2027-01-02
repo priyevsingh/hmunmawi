@@ -30,6 +30,9 @@ Give this guide to your coding agent when you want it to help connect and inspec
 | **Apps & Reviews** | `hm review-list`, `hm data-read` | `hm_act` (`review-reply`, `shield-fix item=submit`) |
 | **Routines & Jobs** | `hm routine-list`, `hm usage`, `hm unfollow-status` | `hm_change` (`routine-add`, `routine-remove`, `set`) |
 | **Web & Outreach** | `hm deals-list`, `hm deals-links`, `hm subscribers-list` (once you allow it) | `hm_act` (`deploy-redeploy`, `outreach-send`, `release-notify-draft`) |
+| **Studio** (when on) | `hm studio-status`, `hm studio-topics`, `hm studio-prompt`, `hm studio-preview`, `hm studio-results`, `hm studio-cost`, `hm studio-verify`; also no approval needed: `studio-new`, `studio-clips-add`, `studio-check`, `studio-finish` (`hm_act`) | `hm_act` (`studio-publish`, `studio-generate`: the owner decides on the Studio page) |
+
+Studio is the one area where some steps have no command at all: the Yes for an upload or a paid step, starting anything on Google Flow, changing a scheduled Short and the settings are the owner's. If `hm studio-status` says it `needs_the_owner`, tell them: a note on their screen says what to do. See the [Studio guide](GUIDE.md#you-decide-your-agent-helps).
 
 ## How the Human + Agent Handoff Works
 
@@ -92,3 +95,15 @@ Run `hm doctor`, `hm status`, or `hm review-list`:
 - Daily Sales & Payouts require `vendorNumber` (optional for free apps with no Paid Apps agreement) and land the morning after connecting.
 - For troubleshooting keys anytime, run `/Applications/Hmunmawi.app/Contents/MacOS/Hmunmawi --verify-secrets`.
 - Ignore [docs/PRIVATE-WORKSPACE.md](PRIVATE-WORKSPACE.md), [docs/SCRIPT-FEED.md](SCRIPT-FEED.md), Cloudflare, Vercel, and X setup unless the user explicitly asks to add websites or custom scripts.
+
+## After setup: what you can ask your agent
+
+| Ask | What happens |
+|---|---|
+| "What needs me today?" | Reads `hm status` and what is waiting in Log |
+| "What is broken?" | Reads `hm services` (crashes, deploys, failing checks) |
+| "Reply to my newest review" | Drafts it; it is posted only after you approve |
+| "Remind me every Monday to check sales" | Asks to add a routine; it waits for you unless your rules allow it |
+| "Prepare a Short about my app" | Only once you switch Studio on. It can prepare one; you watch it and say yes |
+
+Studio is off until you switch it on in the app. Read [Before you switch it on](GUIDE.md#before-you-switch-it-on) first, and have your agent tell you about account risk and money.

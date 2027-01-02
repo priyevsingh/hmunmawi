@@ -7,7 +7,7 @@ import SwiftUI
     static var open: OpenWindowAction?
     static func show(page: String? = nil, app: String? = nil) {
         if let app, !app.isEmpty { AppDelegate.model?.requestedApp = app }
-        if let page, let p = Page(rawValue: page.capitalized) { UserDefaults.standard.set(p.rawValue, forKey: "HMPage") }
+        if let page, let p = Page.named(page) { UserDefaults.standard.set(p.rawValue, forKey: "HMPage") }
         if page == "permissions" {
             UserDefaults.standard.set("permissions", forKey: "HMSettingsTab")
             open?(id: "settings")
@@ -448,18 +448,22 @@ struct MenuBarPanel: View {
                         }
                         .buttonStyle(.plain)
                         let busy = model.isWaitingApproving(w.job.id)
-                        Button {
-                            Task { await model.approve(w.job) }
-                        } label: {
-                            if busy {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Text("Approve")
+                        if let short = AppModel.studioShort(w.job) {
+                            Button("Open") { closePanel(); StudioModel.shared.reveal(short) }.buttonStyle(.bordered).controlSize(.small)
+                        } else {
+                            Button {
+                                Task { await model.approve(w.job) }
+                            } label: {
+                                if busy {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Text("Approve")
+                                }
                             }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(busy)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(busy)
                     }
                 }
                 if model.waiting.count > 3 { Text("and \(model.waiting.count - 3) more in Log").font(.caption).foregroundStyle(.secondary) }

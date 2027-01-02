@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 import HmunmawiCore
 
-/// The one way Hmunmawi uses a Safari tab on its own (X unfollows and numbers, the Zoho reader, Payouts, Offer codes).
+/// The one way Hmunmawi uses a Safari tab on its own (X unfollows and numbers, the Zoho reader, Payouts, Offer codes, Studio on Google Flow).
 ///
 /// 1. A job that needs a page opens its OWN new tab, does its work and closes it, whatever happened. It never depends
 ///    on a tab already being open.
@@ -19,7 +19,7 @@ enum SafariAuto {
     static let tagPrefix = "hm-auto:"
     static let legacyMarks = ["hmwatch", "etm-uf-", "hm-uf-", "etm-auto"]
     /// Pages automation opens. A sweep only looks at tabs on these hosts.
-    static let sweepHosts = ["x.com", "mail.zoho.", "platform.claude.com", "accounts.google.com", "appstoreconnect.apple.com"]
+    static let sweepHosts = ["x.com", "mail.zoho.", "platform.claude.com", "accounts.google.com", "appstoreconnect.apple.com", "flow.google.com"]
     static let leftoverAfter: TimeInterval = 120
 
     enum Failure: Error, Equatable { case busy, noTab, script(String) }
@@ -69,7 +69,7 @@ enum SafariAuto {
             let end = Date.now.addingTimeInterval(timeout)
             while flock(f, LOCK_EX | LOCK_NB) != 0 {
                 if Date.now >= end { _ = Darwin.close(f); throw Failure.busy }
-                try? await Task.sleep(for: .seconds(poll))
+                do { try await Task.sleep(for: .seconds(poll)) } catch { _ = Darwin.close(f); throw error }   // cancelled: never spins
             }
             fd = f
         }
@@ -229,12 +229,29 @@ enum SafariAuto {
           return "closed"
         end if
         if mode is "url" then return u2
+        if mode is "frame" then
+          set b to bounds of w
+          if code is not "" then
+            set AppleScript's text item delimiters to " "
+            set p to text items of code
+            set AppleScript's text item delimiters to ""
+            set bounds of w to {(item 1 of p) as integer, (item 2 of p) as integer, (item 3 of p) as integer, (item 4 of p) as integer}
+          end if
+          return ((item 1 of b) as text) & " " & ((item 2 of b) as text) & " " & ((item 3 of b) as text) & " " & ((item 4 of b) as text)
+        end if
         return (do JavaScript code in found) as text
       end tell
     end run
     """#
 
     static let closeScript = actScript
+
+    /// argv: window id, left, top, right, bottom. Puts a window back where it was, also when Studio's tab is gone.
+    static let restoreScript = #"""
+    on run argv
+      tell application "Safari" to set bounds of window id ((item 1 of argv) as integer) to {(item 2 of argv) as integer, (item 3 of argv) as integer, (item 4 of argv) as integer, (item 5 of argv) as integer}
+    end run
+    """#
 
     /// Brings our tagged tab forward in Safari and activates Safari (used only when the user needs to sign in).
     static let revealScript = #"""
@@ -458,6 +475,20 @@ enum SafariAuto {
             // still try by place.
             if out == "closed" { SafariAuto.ledgerEdit { SafariTabLedger.removing(tag: tag, from: $0) } }
             return closed
+        }
+
+        func restoreWindow(_ r: CGRect) async {
+            guard windowID > 0 else { return }
+            _ = await SafariAuto.run(SafariAuto.restoreScript, args: [windowID, Int(r.minX), Int(r.minY), Int(r.maxX), Int(r.maxY)].map { "\($0)" }, timeout: 20)
+        }
+
+        /// The place of the window our tab is in, and with `to` its new one. Gives back the place it had. Nil: not found.
+        func windowFrame(to: CGRect? = nil) async -> CGRect? {
+            let code = to.map { "\(Int($0.minX)) \(Int($0.minY)) \(Int($0.maxX)) \(Int($0.maxY))" } ?? ""
+            let ok = (SafariAuto.sweepHosts + [needle]).joined(separator: "|")
+            guard case .success(let out) = await SafariAuto.run(SafariAuto.actScript, args: ["frame", tag, needle, String(windowID), String(index), ok, code], timeout: 20) else { return nil }
+            let n = out.split(separator: " ").compactMap { Double($0) }
+            return n.count == 4 ? CGRect(x: n[0], y: n[1], width: n[2] - n[0], height: n[3] - n[1]) : nil
         }
 
         /// Brings the tab forward and activates Safari so the user can sign in interactively.

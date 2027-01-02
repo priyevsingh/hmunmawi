@@ -74,3 +74,12 @@ import Testing
         #expect(!SentryIssues.isAggregate(issues[2]))
     }
 }
+
+@MainActor @Suite struct AppTabDotTests {
+    @Test func onlySeriousProblemsColourTheDot() {
+        let note = AttentionItem(app: "Body Notes", severity: "medium", title: "Rated below 4 stars in US", detail: "3.7")
+        let crash = AttentionItem(app: "Step Pals", severity: "high", title: "Crash-free sessions at 99.2%", detail: "")
+        #expect(AttentionItem.dotReason("Body Notes", in: [note, crash]) == nil)
+        #expect(AttentionItem.dotReason("Step Pals", in: [note, crash]) == "Crash-free sessions at 99.2%")
+    }
+}

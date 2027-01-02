@@ -6,26 +6,26 @@ import SwiftUI
 
 /// The Settings panes, in sidebar order. One list for the sidebar, `hm set settings.tab` and the tests.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, menubar, connections, projects, jobs, rules, permissions, publish, backups, about
+    case general, menubar, connections, projects, jobs, studio, rules, permissions, publish, backups, about
 
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "General"; case .menubar: "Menu bar"; case .connections: "Connections"; case .projects: "Projects"
-        case .jobs: "Jobs"; case .rules: "Rules"; case .permissions: "Permissions"; case .publish: "Publish"
+        case .jobs: "Jobs"; case .studio: "Studio"; case .rules: "Rules"; case .permissions: "Permissions"; case .publish: "Publish"
         case .backups: "Backups"; case .about: "About"
         }
     }
     var symbol: String {
         switch self {
         case .general: "gearshape"; case .menubar: "menubar.rectangle"; case .connections: "point.3.connected.trianglepath.dotted"
-        case .projects: "square.stack.3d.up"; case .jobs: "switch.2"; case .rules: "bolt.badge.automatic"
+        case .projects: "square.stack.3d.up"; case .jobs: "switch.2"; case .studio: "film.stack"; case .rules: "bolt.badge.automatic"
         case .permissions: "lock.shield"; case .publish: "globe"; case .backups: "clock.arrow.circlepath"; case .about: "info.circle"
         }
     }
     /// The sidebar's groups, in order, the way System Settings separates them (no headings, just a gap):
     /// the app itself, where numbers come from, what agents and routines may do, sharing and keeping, About.
-    static let groups: [[SettingsPane]] = [[.general, .menubar], [.connections, .projects, .jobs], [.rules, .permissions], [.publish, .backups], [.about]]
+    static let groups: [[SettingsPane]] = [[.general, .menubar], [.connections, .projects, .jobs, .studio], [.rules, .permissions], [.publish, .backups], [.about]]
     /// Unknown or old values (a remembered tab from another version) open General.
     static func from(_ raw: String) -> SettingsPane { SettingsPane(rawValue: raw) ?? .general }
 }
@@ -77,6 +77,7 @@ struct SettingsView: View {
         case .connections: ConnectionsForm(model: model)
         case .projects: ProjectsForm()
         case .jobs: JobSwitchesForm(model: model)
+        case .studio: StudioForm(model: model)
         case .rules: RulesEditor(model: model)
         case .permissions: PermissionsForm(permissions: Permissions.shared)
         case .publish: PublishForm(model: model)
@@ -1125,6 +1126,9 @@ struct AddOnSection: View {
             lines.append(("Contacts " + p.hosts.map { h in why[h].map { "\(h) (\($0))" } ?? h }.joined(separator: ", "), "network"))
         }
         if !p.secrets.isEmpty { lines.append(("Uses the keys you enter here, without seeing them", "key")) }
+        for (name, sites) in p.secretHosts.sorted(by: { $0.key < $1.key }) where p.secrets.contains(name) {
+            lines.append(("Sends the key “\(name)” only to \(sites.joined(separator: ", "))", "key"))
+        }
         if p.mac.contains("messages.send") { lines.append(("Sends iMessages to the number you choose", "message")) }
         if p.mac.contains("xfile.read") { lines.append(("Reads only your X numbers file on this Mac (free, no network, no key)", "doc.text")) }
         let emits = row.manifest.emits

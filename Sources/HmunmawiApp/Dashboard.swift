@@ -197,7 +197,7 @@ private struct TodayTile: View {
                 let approveWord = action.job.kind == "outreach.send" || action.job.kind == "release.notify" ? "Sending…" : "Working…"
                 HStack {
                     Button { Task { await model.approve(action.job) } } label: {
-                        WaitingBusyLabel(title: "Approve", busyTitle: approveWord, busy: model.isWaitingApproving(action.job.id))
+                        WaitingBusyLabel(title: AppModel.studioShort(action.job) == nil ? "Approve" : "Open Studio", busyTitle: approveWord, busy: model.isWaitingApproving(action.job.id))
                     }
                     .buttonStyle(.pillProminent)
                     .disabled(isBusy)
@@ -426,6 +426,7 @@ enum ActivityText {
         "rule.cooldown": "Held by cooldown",
         "rule.blocked": "Blocked by rule",
         "plugin.approved": "Connection approved",
+        "plugin.needs_approval": "Connection changed, needs your OK",
         "plugin.started": "Add-on started",
         "plugin.http": "Web request",
         "plugin.http_blocked": "Web request blocked",

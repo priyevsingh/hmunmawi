@@ -20,7 +20,7 @@ AX = BASE / "ax"
 BUNDLE = "io.github.priyevsingh.Hmunmawi.freshtest"
 LIMITS = {"start s": 10, "page switch cpu s": 1.6, "open card cpu s": 1.5, "idle cpu %": 10, "freeze s": 0.5, "memory growth MB": 200}
 PAGES = ["Today", "Apps", "Log", "Automations"]
-PANES = ["General", "Menu bar", "Connections", "Projects", "Jobs", "Rules", "Permissions", "Publish", "Backups", "About"]
+PANES = ["General", "Menu bar", "Connections", "Projects", "Jobs", "Studio", "Rules", "Permissions", "Publish", "Backups", "About"]
 TIP = "More information"
 # Never pressed: sends, publishes, saves, installs, opens another app or a macOS panel, or ends the copy.
 SKIP = re.compile(r"copy|share|export|quit|install|wall|github|safari|web ?site|web page|show me|system settings|reveal|finder|privacy|help"
@@ -267,7 +267,22 @@ def run(pid, began):
                   f"Settings: {pane} shows its own content ({len(shown)} texts)")
             last = shown
             tooltips(f"Settings: {pane}", opened())
+        # Studio is off in a new copy: no page. Its switch adds the page, shows its settings, and takes both away again.
+        ax("select", "Studio")
+        time.sleep(0.5)
+        press = lambda: ax("press", "settings.studio").startswith("pressed") or ax("press", "Studio").startswith("pressed")
+        pages = lambda: "[RadioButton] Studio" in sh(AX, "list", env=dict(os.environ, HM_AX_BUNDLE=BUNDLE), timeout=30).stdout
+        check(not pages(), "Studio has no page while it is off")
+        check(press() and wait_for(lambda: "Video service" in ax("list"), 5), "the Studio switch shows its settings")
         only.clear()
+        check(wait_for(pages, 5), "the Studio page appears in the switch")
+        ok, used = go("Studio")
+        check(ok and wait_for(lambda: "One picture you have the rights to use" in ax("list"), 5), "the Studio page shows the first-time steps")
+        check(used < LIMITS["page switch cpu s"], f"Studio opens with {used:.2f} s of processor time (limit {LIMITS['page switch cpu s']})")
+        only["HM_AX_WINDOW"] = "settings"
+        check(press() and wait_for(lambda: "Video service" not in ax("list"), 5), "switching Studio off hides its settings")
+        only.clear()
+        check(wait_for(lambda: not pages(), 5), "and its page is gone")
         close_all("Settings")
     else:
         check(False, "Settings opens")

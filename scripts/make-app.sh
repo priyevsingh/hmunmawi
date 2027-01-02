@@ -168,6 +168,10 @@ done
 cp "$bins/hmunmawi-cli" "$app/Contents/Helpers/hm"
 codesign --force --sign "$sign_id" --options runtime "${ts[@]}" "$app/Contents/Helpers/hm"
 
+# Studio's finishing helper: no entitlements of its own; the app starts it inside a sandbox, one job at a time.
+cp "$bins/hmunmawi-studio-helper" "$app/Contents/Helpers/hmunmawi-studio-helper"
+codesign --force --sign "$sign_id" --options runtime "${ts[@]}" "$app/Contents/Helpers/hmunmawi-studio-helper"
+
 codesign --force --sign "$sign_id" --options runtime "${ts[@]}" --entitlements "$root/Resources/Hmunmawi.entitlements" "$app"
 codesign --verify --deep --strict "$app"
 # Saved keys follow the certificate's name (the app's designated requirement), not the build: show it so a change is seen.

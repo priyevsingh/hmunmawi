@@ -742,7 +742,7 @@ private struct RoutineForm: View {
                                 if on { set.insert(d) } else if set.count > 1 { set.remove(d) }
                                 routine.days = set.count == 7 ? [] : days.filter(set.contains)
                             }))
-                        .toggleStyle(.button)
+                        .toggleStyle(.pill)
                     }
                 }
             }

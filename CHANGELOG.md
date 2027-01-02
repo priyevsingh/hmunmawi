@@ -2,6 +2,40 @@
 
 All notable changes to Hmunmawi are listed here, newest first. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.9.27 (build 243), 2 Jan 2027
+
+**In plain English**
+
+- **Studio (Beta), off until you switch it on.** A fifth page that makes short vertical videos about your apps with an AI presenter you choose. You make the picture and clips on a video website you already use, or let Hmunmawi make them with your own Google Gemini or fal key; it shows the highest price before every step and stops at your monthly limit. Hmunmawi checks the words, adds captions, your app screen, an end card and even sound, and saves the video. It goes to your YouTube channel only after you click "Yes, schedule it" for exactly that video.
+- **Crash and problem counts now cover only what your users had**, so test runs and background scripts no longer show up as problems.
+
+**Added**
+
+- Studio page (⌘5) and Settings → Studio. Each Short has its own folder; restarts carry on from the last finished step, and a cut-off upload asks first and never uploads twice.
+- `hm studio-*` commands to prepare and finish a Short. Paying, uploading, starting Google Flow, changing a scheduled Short and settings stay yours. `studio-publish` and `studio-generate` always wait; their cards open the Studio page and can't be approved anywhere else. One new agent rule, "Make paid videos"; uploading always waits for you.
+- A signed, sandboxed helper opens every file from a website and finishes the video: no network, no keys, files only in that Short's folder.
+- Guided YouTube sign-in: three steps with your own free Google project, then your browser. A sign-in saved for the YouTube connection goes on working. Public Shorts show views, average percent watched and, when YouTube gives it, where viewers stopped.
+- **Studio works in Google Flow itself** (Settings → Studio → Google Flow: Automatic, or By hand). It opens Flow in its own Safari tab, checks the account and your credits, adds the picture and the text, presses create once, and downloads the clips in 1080p or 720p. It waits while you use the Mac, never buys anything and never starts the same thing twice. While it needs the mouse, Safari's window fills the screen and then goes back to its size; a banner over a button is waited for. `hm studio-flow-check` tries it without using credits.
+- When Google Flow gets in the way, Studio tries once more by itself, then shows a note on your screen (Continue, Open Flow, Stop) and waits up to 30 minutes.
+- Your own video prompt on a video website, and several website accounts with their credits and reset dates.
+- With your own key: one picture, then four clips, each started by your click with its highest price on the button. A monthly limit ($10 until you change it), counted before every call. A call that may have gone through is never repeated by itself, and what you paid for is fetched after a restart, a Stop or with Studio off.
+- **Make Shorts by itself** (off): at most one Short a day, when a posting time in the next 7 days has none, inside your limit, up to Watch. Uploading always waits for your yes.
+- Screen recordings of your app inside a Short, and the App demo kind.
+- Your own video as a Short: captions from what you say, even sound, end card and schedule; the AI mark is asked for each one.
+- Change the time or text of a scheduled Short, or take it off the schedule, after you allow one extra Google right. Each change is read back from YouTube.
+- The other Shorts on your channel, posting days without a Short (with one notification the day before), a related-video reminder, and an App Store link per app for your channel.
+- "What works": from 20 public Shorts on, what clearly stands out by percent watched.
+- Scenes by app mood, kinds of Short, three first lines to choose from and hints before anything is made.
+- An app update waits for a running upload or paid call, and Quit asks first.
+
+**Changed**
+
+- Crash figures and open Sentry problems now cover only what your users had. A version that wasn't on the App Store yet that day (a test run on your own device reports as "production" too) is left out once App Store Connect shows it was unreleased; anything unclear still counts. Open problems come only from production builds (TestFlight with its switch) of projects that have app sessions, so scripts and background jobs never show. Websites that are down always show. Sentry connection 0.3.0.
+- Connections: an add-on you added yourself asks for your OK again after any change to its files, and the screen also says which sites each of its keys may go to. Connections that come with Hmunmawi carry on after an update as before, and add-ons that didn't change stay allowed. An add-on that changed since you last allowed it may ask once after this update.
+- Apps: an app's tab turns amber only for a serious problem, and says why when you hover. A smaller note, such as one country's rating, no longer makes a live version look like it needs attention.
+- An approval key read late no longer makes your own add-ons ask again, and a Studio request left waiting says Studio is off.
+- A renewal's details say "Paid period from" instead of "Bought": Apple reports a renewal some hours before the new period starts, so the old word could show a purchase later than its own notice.
+
 ## 1.9.26 (build 242), 27 Dec 2026
 
 **In plain English**

@@ -148,7 +148,7 @@ struct PurchaseDetail: View {
             ("Plan and price", plan), ("Country", country.isEmpty ? nil : country), ("Product", s("productId")),
             ("Family Sharing", TickerItems.familyShares(event, in: model?.events ?? []).map {
                 "Shared with \($0) family member\($0 == 1 ? "" : "s"), no extra charge" }),
-            ("Offer", offer), ("Original purchase", when(s("originalPurchaseDate"))), ("Bought", when(s("purchaseDate"))),
+            ("Offer", offer), ("Original purchase", when(s("originalPurchaseDate"))), (s("transactionReason") == "RENEWAL" ? "Paid period from" : "Bought", when(s("purchaseDate"))),
             ("Expires", when(s("expiresDate"))), ("Renewal", when(s("renewalDate"))), ("Renews as", renewAs),
             ("Auto-renew", n("autoRenewStatus").map { $0 == 1 ? "On" : "Off" }),
             ("Billing retry", f[path: "isInBillingRetryPeriod"] == .bool(true) ? "On" : nil),

@@ -21,10 +21,11 @@ import Testing
     }
 
     @Test func noAddOnMayTakeAnIdOfTheAppsOwnKeychainAreas() throws {
-        for id in ["hmunmawi", "live", "mail", "usage", "agent-pending", "hooks", "live.x", "mail-extra"] {
+        for id in ["hmunmawi", "live", "mail", "usage", "agent-pending", "hooks", "live.x", "mail-extra", "ai", "applehistory"] {
             let m = try manifest(#"{"id":"\#(id)","name":"E","version":"1","protocol":1,"executable":"x","permissions":{"secrets":["relayKey"]}}"#)
             #expect(throws: (any Error).self, "\(id) must be refused") { try m.validate() }
         }
+        try manifest(#"{"id":"ai-notes","name":"A","version":"1","protocol":1,"executable":"x"}"#).validate()
         try manifest(#"{"id":"mailchimp","name":"M","version":"1","protocol":1,"executable":"x"}"#).validate()
         try manifest(#"{"id":"cloudflare","name":"C","version":"1","protocol":1,"executable":"x"}"#).validate()
     }

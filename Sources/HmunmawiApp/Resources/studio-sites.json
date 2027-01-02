@@ -1,0 +1,18 @@
+{
+  "sites": [
+    {
+      "id": "flow",
+      "name": "Google Flow",
+      "address": "https://labs.google/fx/tools/flow",
+      "setupHelp": "Google recommends Chrome or Edge for Flow. Studio itself works in Safari.",
+      "agentHelp": "If Flow shows a switch called Agent, turn it on first. Allow it when it asks before using credits.",
+      "allClipsFirst": true,
+      "creditsPerClip": 24,
+      "pricesFrom": "2027-01-01"
+    },
+    { "id": "other", "name": "Another website", "allClipsFirst": false }
+  ],
+  "pictureText": "Make one vertical photo (9:16) of the same person as in the picture I added. Keep the face, hair and body exactly the same. Place and outfit: {look}. The person looks into the camera, seen from the knees up, with space above the head. Realistic light, looks like a real phone photo. No text, no logo, no flags, no readable signs, no other people in focus.",
+  "clipText": "Make one vertical video (9:16, 8 seconds) that starts from the picture I added. Keep the person, the place and the outfit exactly the same. The person looks into the camera and says in {language}, in a natural, friendly voice: “{line}” They say only these words, once, and then stop talking. Small natural movements, a steady camera. No music, no text, no subtitles.",
+  "allClipsText": "Make {count} separate vertical videos (9:16, 8 seconds each) that all start from the picture I added. I need {count} separate files, not one joined video. Keep the person, the place, the outfit and the voice exactly the same in all of them. In each one the person looks into the camera and says in {language}, in a natural, friendly voice, only these words, once, and then stops talking:\n{lines}\nSmall natural movements, a steady camera. No music, no text, no subtitles."
+}

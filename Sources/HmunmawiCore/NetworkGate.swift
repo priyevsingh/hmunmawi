@@ -372,6 +372,8 @@ public struct NetworkGate: Sendable {
     }
 
     public func perform(_ spec: HTTPRequestSpec, for manifest: PluginManifest) async throws -> HTTPResponseSpec {
+        // Checked on what the add-on wrote: once Google's token is filled in, nothing shows which key it came from.
+        _ = try checkedURL(spec, for: manifest)
         let request = try buildRequest(try await withGoogleTokens(spec, for: manifest), for: manifest)
         let (data, response) = try await transport.send(request)
         guard data.count <= Self.maxResponseBytes else { throw WireError("too_large", "Response is over 20 MB") }
@@ -431,7 +433,8 @@ public struct NetworkGate: Sendable {
         Array(Set(values + values.map { $0.replacingOccurrences(of: "/", with: "\\/") })).sorted { $0.count > $1.count }
     }
 
-    func buildRequest(_ spec: HTTPRequestSpec, for manifest: PluginManifest) throws -> URLRequest {
+    /// The address to call, when it is a declared site and every key the request uses may go there.
+    func checkedURL(_ spec: HTTPRequestSpec, for manifest: PluginManifest) throws -> URL {
         // Some APIs (Bing Webmaster) take the key in the address; it is filled here, after the add-on built the URL.
         let address = spec.url.contains("{{secret:") ? try fillSecrets(spec.url, for: manifest, encodeForURL: true) : spec.url
         guard let url = URL(string: address), url.scheme == "https", let host = url.host()?.lowercased(),
@@ -443,11 +446,19 @@ public struct NetworkGate: Sendable {
         // A key tied to certain hosts never goes anywhere else, even another host the add-on declared.
         let written = ([spec.url] + Array(spec.headers.values)).joined(separator: " ")
         for (name, allowed) in manifest.permissions.secretHosts where !allowed.contains(host) {
-            let usesJWT = written.contains("{{asc-jwt}}") && AppStoreConnectToken.requiredSecrets.contains(name)
-            if written.contains("{{secret:\(name)}}") || usesJWT {
+            // A key can also be used through a token the app makes from it.
+            let viaToken = (written.contains("{{asc-jwt}}") && AppStoreConnectToken.requiredSecrets.contains(name))
+                || (written.contains("{{google-token:") && name == "serviceAccount")
+                || (written.contains("{{google-user-token}}") && name == "signIn")
+            if written.contains("{{secret:\(name)}}") || viaToken {
                 throw WireError("blocked_secret_host", "The key “\(name)” may only be sent to \(allowed.joined(separator: ", "))")
             }
         }
+        return url
+    }
+
+    func buildRequest(_ spec: HTTPRequestSpec, for manifest: PluginManifest) throws -> URLRequest {
+        let url = try checkedURL(spec, for: manifest)
         let method = spec.method.uppercased()
         guard Self.allowedMethods.contains(method) else { throw WireError("blocked_method", "\(method) is not allowed") }
 

@@ -148,7 +148,8 @@ case "press":
         for window in windows where !pressed {
             pressed = walk(window) { element, role, _ in
                 let text = label(element)
-                let names = text.components(separatedBy: " | ")
+                // A switch in a form has no title of its own: its identifier names it ("settings.studio").
+                let names = text.components(separatedBy: " | ") + [attribute(element, "AXIdentifier") as String?].compactMap { $0 }
                 guard [kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole].contains(role),
                       exact ? names.contains(where: { $0.caseInsensitiveCompare(title) == .orderedSame }) : text.localizedCaseInsensitiveContains(title),
                       (attribute(element, kAXEnabledAttribute) as Bool?) ?? true else { return false }
@@ -229,6 +230,23 @@ case "fill":
         usleep(8_000)
     }
     print("filled \(title) (\(value.count) characters)")
+case "set":
+    // ax set "<field label>" "<text>"  — puts text in the field with that label without typing, so nothing lands in another app.
+    let rest = Array(args.dropFirst())
+    guard rest.count == 2 else { print("usage: ax set <label> <text>"); exit(2) }
+    var done = false
+    for window in windows where !done {
+        done = walk(window) { element, role, _ in
+            guard [kAXTextFieldRole, kAXTextAreaRole].contains(role) else { return false }
+            let names = [attribute(element, kAXTitleAttribute) as String?, attribute(element, kAXDescriptionAttribute) as String?,
+                         attribute(element, "AXPlaceholderValue") as String?].compactMap { $0 }
+            guard names.contains(where: { $0.caseInsensitiveCompare(rest[0]) == .orderedSame }) else { return false }
+            AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            return AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, rest[1] as CFString) == .success
+        }
+    }
+    print(done ? "set \(rest[0])" : "no field labelled \(rest[0])")
+    exit(done ? 0 : 1)
 case "scroll-to":
     // ax scroll-to "<static text>"  — scrolls Hmunmawi's main scroll view so that text is near the top (AX only:
     // sets the vertical scroll bar value; no clicks or key events). Used to screenshot cards below the fold.

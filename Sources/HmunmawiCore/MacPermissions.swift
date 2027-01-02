@@ -250,7 +250,7 @@ public enum MacPermissionCatalog {
                               settingsURL: "file:///System/Applications/Utilities/Keychain%20Access.app",
                               revealURL: nil, canPrompt: false),
             MacPermissionItem(id: .accessibility, title: "Accessibility",
-                              detail: "Only needed if a routine has to click in another app’s windows. Everyday Safari and Messages use does not need this.",
+                              detail: "Only needed if a routine has to click in another app’s windows. Everyday Safari and Messages use does not need this. Studio needs it only to click in Google Flow for you (Settings → Studio → Google Flow: Automatic).",
                               status: facts.accessibility == .granted ? .granted : .notNeeded, required: false,
                               settingsURL: accessibilityURL, revealURL: nil, canPrompt: false),
             MacPermissionItem(id: .claudeGateFDA, title: "Claude helper (all files)",

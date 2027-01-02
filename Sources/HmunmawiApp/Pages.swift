@@ -507,7 +507,7 @@ struct InboxPage: View {
                                                 WaitingBusyLabel(title: "Skip", busyTitle: "Skipping…", busy: isSkipping)
                                             }.buttonStyle(.pill).disabled(isBusy)
                                             Button { Task { await model.approve(action.job, sendAgain: action.job.maySent) } } label: {
-                                                WaitingBusyLabel(title: action.job.maySent ? "Send again" : "Approve", busyTitle: "Working…", busy: isApproving)
+                                                WaitingBusyLabel(title: action.job.maySent ? "Send again" : AppModel.studioShort(action.job) == nil ? "Approve" : "Open Studio", busyTitle: "Working…", busy: isApproving)
                                             }.buttonStyle(.pillProminent).disabled(isBusy)
                                         }
                                         if action.job.maySent {

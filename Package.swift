@@ -36,13 +36,20 @@ let package = Package(
         .target(name: "HmunmawiPluginKit", dependencies: ["HmunmawiProtocol"]),
         .executableTarget(
             name: "HmunmawiApp",
-            dependencies: ["HmunmawiCore", .product(name: "Sparkle", package: "Sparkle")],
-            resources: [.copy("Resources/ai_policy.py"), .copy("Resources/zoho_mcp.py"), .copy("Resources/portal.css"), .copy("Resources/portal-nav.css"), .copy("Resources/portal-nav.js")]
+            dependencies: ["HmunmawiCore", "HmunmawiStudio", .product(name: "Sparkle", package: "Sparkle")],
+            resources: [.copy("Resources/ai_policy.py"), .copy("Resources/zoho_mcp.py"), .copy("Resources/portal.css"), .copy("Resources/portal-nav.css"), .copy("Resources/portal-nav.js"), .copy("Resources/studio-sites.json")]
         ),
         .executableTarget(name: "hmunmawi-cli"),
+        // Short videos: their state, files, rules and upload. Light, used by the app and by the helper.
+        .target(name: "HmunmawiStudio"),
+        // Everything that opens a picture, video or sound (check, join, captions, sound level, encoding). Linked only by the
+        // sandboxed helper program, never by the app.
+        .target(name: "HmunmawiStudioMedia", dependencies: ["HmunmawiStudio"]),
+        .executableTarget(name: "hmunmawi-studio-helper", dependencies: ["HmunmawiStudio", "HmunmawiStudioMedia"]),
         .executableTarget(name: "hm-test-plugin", dependencies: ["HmunmawiPluginKit"], path: "Tests/TestPlugin"),
         .testTarget(name: "HmunmawiCoreTests", dependencies: ["HmunmawiCore", "HmunmawiPluginKit", "HmunmawiProtocol", "hm-test-plugin"]),
-        .testTarget(name: "HmunmawiAppTests", dependencies: ["HmunmawiApp", "HmunmawiCore"]),
+        .testTarget(name: "HmunmawiStudioTests", dependencies: ["HmunmawiStudio", "HmunmawiStudioMedia", "hmunmawi-studio-helper"]),
+        .testTarget(name: "HmunmawiAppTests", dependencies: ["HmunmawiApp", "HmunmawiCore", "HmunmawiStudio"]),
     ] + addOns.map {
         .executableTarget(name: $0.0, dependencies: ["HmunmawiPluginKit"], path: $0.1, exclude: ["manifest.json"])
     }

@@ -187,6 +187,8 @@ final class AppModel {
     func retryTrustKey() async {
         guard let store = liveStore, await store.pendingAuditCount > 0, let key = Self.trustKey(secrets) else { return }
         await store.setTrustKey(key)
+        // The launch could not read the key, so earlier approvals were not tied to their files yet.
+        if !TrustFlags.isSet("approvals-bound"), (try? await store.bindApprovalsToFiles()) != nil { TrustFlags.set("approvals-bound") }
     }
 
     /// Remembers the newest log entry (Keychain), so the next launch can tell if the tail was cut off.
@@ -463,6 +465,11 @@ final class AppModel {
                     AgentPolicy.shared.signCurrent(trust)
                     TrustFlags.set("trust-signed")
                 }
+                // Approvals made up to 1.9.26 are tied to the add-on's exact files once; after that the earlier form
+                // no longer counts for an add-on you added.
+                if !TrustFlags.isSet("approvals-bound"), (try? await live.bindApprovalsToFiles()) != nil {
+                    TrustFlags.set("approvals-bound")
+                }
             }
             if !AgentPolicy.shared.verify(trust) {
                 try? await live.appendAudit(actor: "app", action: "trust.agent_policy_changed",
@@ -503,6 +510,7 @@ final class AppModel {
                 TrustFlags.set("audit-signed")
             }
             AgentBridge.shared.start(model: self)
+            StudioModel.shared.startIfOn()
             OfferCodes.shared.importPendingPortalFile()
             Money.shared.loadCache()                       // so the saved currency has its rate before anything is drawn
             Money.shared.setTarget(config.displayCurrency)
@@ -513,7 +521,8 @@ final class AppModel {
                                   logsDirectory: URL.libraryDirectory.appending(path: "Logs/Hmunmawi"),
                                   mac: AppMacAbilities())
             await host.setStagingDirectory(supportDirectory.appending(path: "AddOnRun", directoryHint: .isDirectory))
-            await host.discover(in: [Bundle.main.resourceURL?.appending(path: "Add-ons"), addOnsDir].compactMap { $0 })
+            let bundledAddOns = Bundle.main.resourceURL?.appending(path: "Add-ons")
+            await host.discover(in: [bundledAddOns, addOnsDir].compactMap { $0 }, bundled: bundledAddOns)
             for plugin in await host.plugins {
                 await host.setSettings(config.settingsJSON(for: plugin.manifest.id), for: plugin.manifest.id)
             }
@@ -674,6 +683,47 @@ final class AppModel {
         }
     }
 
+    /// What App Store Connect showed about versions not on the App Store yet (see ReleaseEvidence). Kept between starts.
+    @ObservationIgnored private(set) var releaseEvidence = ReleaseEvidence()
+    @ObservationIgnored private var evidenceStore: ObjectIdentifier?
+    @ObservationIgnored private var unreleasedMark = ""
+    private static let evidenceKey = "HMReleaseEvidence"
+
+    /// Crash figures and open problems without builds no customer could have; every screen, alert and page reads the
+    /// result. The work happens off the main thread.
+    private func withoutUnreleased(_ rows: [StoredEvent], store: Store, now: Millis) async -> [StoredEvent] {
+        let keeps = store === liveStore && !TestProfile.runningUnitTests
+        var start = releaseEvidence, older: [StoredEvent] = []
+        if evidenceStore != ObjectIdentifier(store) {
+            start = (keeps ? UserDefaults.standard.data(forKey: Self.evidenceKey) : nil)
+                .flatMap { try? JSONDecoder().decode(ReleaseEvidence.self, from: $0) } ?? ReleaseEvidence()
+            // Older than the in-memory days: a version list is only stored when it changes.
+            do {
+                older = try await store.events(kind: "versions.snapshot", since: 0)
+                    + store.events(kind: ReleaseStage.stageKind, since: now - 60 * TodayBuilder.day)
+                evidenceStore = ObjectIdentifier(store)
+            } catch { older = [] }   // tried again on the next refresh
+        }
+        let before = start, extra = older
+        let (evidence, result) = await Task.detached(priority: .userInitiated) {
+            var e = before
+            e.absorb(extra)
+            e.absorb(rows)
+            return (e, e.scoped(rows, now: now))
+        }.value
+        if evidence != releaseEvidence {
+            releaseEvidence = evidence
+            if keeps, let d = try? JSONEncoder().encode(evidence) { UserDefaults.standard.set(d, forKey: Self.evidenceKey) }
+        }
+        unreleasedMark = result.mark
+        return result.events
+    }
+
+    /// Rows read straight from the store, with the same rule as the screens.
+    func withoutUnreleased(_ rows: [StoredEvent]) -> [StoredEvent] {
+        releaseEvidence.scoped(rows, now: Millis(Date.now.timeIntervalSince1970 * 1000)).events
+    }
+
     private func refreshOnce() async {
         guard let store = currentStore else { return }
         do {
@@ -685,7 +735,7 @@ final class AppModel {
             try await w.update(from: store, now: nowMs)
             window = w
             if w.lastID != windowLastID { windowLastID = w.lastID }
-            let recent = w.rows
+            let recent = await withoutUnreleased(w.rows, store: store, now: nowMs)
             // X numbers come from one source at a time: X's official API once it is connected and has read, else your X file.
             let xOfficial = addOns.contains { $0.id == XSourceChoice.official && $0.approved && $0.missing.isEmpty }
                 && !DisconnectedConnections.contains(XSourceChoice.official)
@@ -725,7 +775,7 @@ final class AppModel {
             let failingJobs = jobStates.filter { $0.value == "failed" }.keys.sorted().joined(separator: ",")
             let webhookAt = LivePurchases.shared.ascWebhookReport?.at.timeIntervalSince1970 ?? 0
             let day = Date.now.localDay
-            let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(pausedIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)|\(xState)"
+            let signature = "\(day)|\(ProjectStore.shared.projects.hashValue)|\(failingJobs)|\(routineIDs.sorted().joined(separator: ","))|\(pausedIDs.sorted().joined(separator: ","))|\(ProjectStore.shared.selectedID ?? "all")|\(fresh.count)|\(fresh.first?.id ?? 0)|\(fresh.last?.id ?? 0)|\(w.lastID)|\(w.epoch)|\(String(describing: store === liveStore))|\((try? await store.cardJobsFingerprint()) ?? "")|\(webhookAt)|\(xState)|\(unreleasedMark)"
             // Insights look back 60 days, so late reports for older days (a sales backfill) count too: the window
             // is brought up to date on every refresh, and insights re-run only when it changed.
             Doing.step("working out insights")
@@ -742,7 +792,9 @@ final class AppModel {
                 (subTruth, countryFlags) = await Task.detached(priority: .utility) {
                     (SubscriptionTruth.make(subRows), CountryValue.flags(mrr: mrrRows, daily: dailyRows, subs: subRows))
                 }.value
-                let history: [StoredEvent] = Self.oneSourcePerDay(iw.rows).filter { ProjectStore.shared.shows($0.app) }
+                let evidence = releaseEvidence, insightRows = iw.rows
+                let released = await Task.detached(priority: .utility) { evidence.scoped(insightRows, now: nowMs).events }.value
+                let history: [StoredEvent] = Self.oneSourcePerDay(released).filter { ProjectStore.shared.shows($0.app) }
                 findings = await Task.detached(priority: .utility) { InsightEngine.run(MetricExtractor.extract(history)) }.value
                 insightsReady = true
             }
@@ -1141,14 +1193,12 @@ final class AppModel {
         let ever = (try? await liveStore?.everApprovedPlugins()) ?? []
         // Ones you chose to keep off ("Keep off") don't ask again; Allow still works any time.
         let keptOff = Self.keptOff
-        // Re-approve when only the helper fingerprint changed and saved settings are still complete (a rebuild).
+        // Connections that ship inside the app carry on after an app update when their settings are still complete.
+        // An add-on you added never does: changed, it waits for your OK (banner and Settings → Connections).
         var rebound = false
         if pass < 3 {
-            // Only an approval this app really signed carries over: a made-up or unreadable one waits for you.
-            let ours = Set(((try? await liveStore?.approvalSignatures()) ?? []).filter(\.ours).map(\.id))
-            for r in rows where !r.approved && ours.contains(r.id) && r.missing.isEmpty && !keptOff.contains(r.id) {
-                try? await host.approve(r.id, by: "you (re-approved after update)")
-                if (try? await host.isApproved(r.id)) == true { rebound = true }
+            for r in rows where !r.approved && r.missing.isEmpty && !keptOff.contains(r.id) {
+                if await host.keepBundledApproval(r.id) { rebound = true }
             }
         }
         if rebound {
@@ -1158,7 +1208,8 @@ final class AppModel {
         addOns = rows
         if !snapshotCache.isEmpty { snapshotCache = visibleSnapshots(snapshotCache) }
         // First time this version sees an approved connection: remember what it may do now, for later comparison.
-        for r in rows where r.approved && Self.approvedPermissions(r.id) == nil { Self.recordApproved(r.id, ApprovedPermissions(r.manifest)) }
+        // (A record from before key limits were kept is completed the same way.)
+        for r in rows where r.approved && Self.approvedPermissions(r.id)?.secretHosts == nil { Self.recordApproved(r.id, ApprovedPermissions(r.manifest)) }
         changedAddOns = rows.filter { !$0.approved && ever.contains($0.id) && !keptOff.contains($0.id) }.map(\.manifest.name).sorted()
         let wasDemo = isDemo
         isDemo = !Fixtures.noHub && !rows.contains { $0.approved && $0.missing.isEmpty }
@@ -1867,6 +1918,11 @@ final class AppModel {
         // One approval per item: a double click (or owner and agent at once) must not run it twice. Checked and
         // claimed before any await, so the main actor can't interleave two runs.
         guard !approving.contains(initialJob.id), !skipping.contains(initialJob.id) else { return }
+        // A Short is decided on the Studio page, next to exactly what is uploaded; a card only opens it.
+        if let short = Self.studioShort(initialJob) {
+            guard StudioPrefs.isOn else { setJobError("Studio is off. Switch it on in Settings → Studio, or press Skip.", for: initialJob.id); return }
+            StudioModel.shared.reveal(short); return
+        }
         jobErrors.removeValue(forKey: initialJob.id)
         approving.insert(initialJob.id); defer { approving.remove(initialJob.id) }
         // Always read the latest waiting payload from the store (or refreshed waiting list) by ID so a SwiftUI closure
@@ -2112,7 +2168,7 @@ final class AppModel {
         if job.kind == "agent.request" {
             let cmd = job.payload[path: "command"]?.string ?? ""
             if ["deploy-redeploy", "python-repair", "outreach-send", "release-notify-draft", "review-reply", "set-key", "publish",
-                "remove-connection", "routine-remove", "change-remove", "plan-remove"].contains(cmd) {
+                "remove-connection", "routine-remove", "change-remove", "plan-remove", "studio-generate", "studio-publish"].contains(cmd) {
                 return true
             }
             if cmd == "shield-fix",
@@ -2394,6 +2450,12 @@ final class AppModel {
             secrets.deleteSecret(plugin: "agent-pending", name: p["pending"]?.string ?? "\(a["connection"]?.string ?? "").\(a["field"]?.string ?? "")")
         }
         await act { try await $0.skip(job.id, by: "you") }
+    }
+
+    /// The Short a waiting card is about, when it is one of the two that only the Studio page can decide ("" without an id).
+    nonisolated static func studioShort(_ job: Job) -> String? {
+        guard job.kind == "agent.request", ["studio-generate", "studio-publish"].contains(job.payload[path: "command"]?.string ?? "") else { return nil }
+        return job.payload[path: "args.id"]?.string ?? ""
     }
 
     /// The app itself closes a request that no longer applies (recorded as skipped by "hmunmawi", not by you).

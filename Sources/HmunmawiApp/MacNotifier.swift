@@ -64,6 +64,18 @@ final class MacNotifier: NSObject {
         )
     }
 
+    /// A Short is ready, scheduled or stuck. One per Short at a time; a tap opens the Studio page. Nothing can be approved there.
+    func studio(title: String, text: String) {
+        guard Self.available else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = text
+        content.threadIdentifier = "studio"
+        content.categoryIdentifier = "hm"
+        content.userInfo = ["page": "studio"]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hm-studio", content: content, trigger: nil))
+    }
+
     /// Settings → "Send a test notification": one sample, shown even with the window in front, so you see how they look.
     /// Returns what happened in plain words.
     func sendTest() async -> String {

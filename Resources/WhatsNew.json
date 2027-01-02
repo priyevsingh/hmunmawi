@@ -2,6 +2,21 @@
   "_note": "User-facing notes, newest first: the Today card after an update and the update window (scripts/release-notes.py) both read this file. Every release adds its version here; 1-3 items, each a short title and one or two plain sentences. action: settings:<pane> or page:<today|apps|log|automations>.",
   "versions": [
     {
+      "version": "1.9.27",
+      "items": [
+        {
+          "title": "Studio (Beta): Shorts for your apps",
+          "detail": "A new page that makes short videos about your apps with an AI presenter. It is off until you switch it on, and nothing goes to YouTube without your yes.",
+          "action": "settings:studio"
+        },
+        {
+          "title": "Crash counts show what your users had",
+          "detail": "Test runs of unreleased versions and background scripts are left out, so a problem listed is one a user could meet.",
+          "action": "page:apps"
+        }
+      ]
+    },
+    {
       "version": "1.9.26",
       "items": [
         {

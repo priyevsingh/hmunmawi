@@ -36,4 +36,12 @@ final class UpdatesDelegate: NSObject, SPUUpdaterDelegate {
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         MainActor.assumeIsolated { Updates.shared.installing = true }
     }
+    /// An upload or a paid call is finished first; then the update installs by itself.
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
+        MainActor.assumeIsolated {
+            guard StudioModel.shared.outside else { return false }
+            StudioModel.shared.whenUploaded(installHandler)
+            return true
+        }
+    }
 }

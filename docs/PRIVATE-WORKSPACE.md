@@ -8,6 +8,33 @@ crash and money alerts, and autopilot with your approval.
 You don't need one to use Hmunmawi. Everything built in works without it. Build one when you want Hmunmawi to
 show and track things that no built-in connection knows about.
 
+## Start here: make it yours
+
+Hmunmawi shows what every maker needs. Your workspace adds what only **you** need: sign-ups from your own backend,
+your server's health, orders from a spreadsheet, the articles due this week.
+
+It is just a private folder on your Mac. Your first card takes about three steps:
+
+1. Make a folder, for example `my-workspace/`, with a `scripts/` folder inside.
+2. Put one script there that prints your numbers ([the tiny example](#a-tiny-example) is ready to copy).
+3. In Hmunmawi, open **Settings → Connections → Script feed**, enter the script's path, press **Save**, then
+   **Allow**, then **Check Now**. Your card appears, and refreshes every 10 minutes.
+
+**Prefer not to write code?** Give your AI agent this:
+
+> Set up my private workspace for Hmunmawi, following docs/PRIVATE-WORKSPACE.md and docs/SCRIPT-FEED.md in
+> https://github.com/priyevsingh/hmunmawi. Ask me what I want to see each morning, write one script that shows it,
+> test it, and tell me what to click.
+
+You choose which script runs; an agent can't. Then grow only as far as you like:
+
+| When you want | Add | Where |
+|---|---|---|
+| A number or a to-do on a card | A script feed | [SCRIPT-FEED.md](SCRIPT-FEED.md) |
+| Something done at set times | A routine that runs your script | [ROUTINES.md](ROUTINES.md) |
+| To see your other scheduled jobs | The Mac jobs connection or a job list | [How scripts feed the app](#how-scripts-feed-the-app) |
+| Ready ideas to copy | The recipes | [Workflows you can build](#workflows-you-can-build) |
+
 ## The big picture
 
 In plain words:
@@ -242,7 +269,7 @@ docs/SCRIPT-FEED.md."
 
 ## How the work maps to what Hmunmawi can do
 
-Hmunmawi tracks, plans, queues and reminds. It never posts to YouTube, Instagram, Reddit, Discord or X for you.
+Hmunmawi tracks, plans, queues and reminds. It uploads a video to YouTube only after you approve that video (Studio, off by default), and never posts to Instagram, Reddit, Discord or X for you.
 Your scripts (or an AI job you run) do the thinking and hand over cards, to-dos and drafts; you do the posting.
 
 | You want | Your workspace does | Hmunmawi shows |
@@ -474,7 +501,7 @@ flowchart LR
 ### Social and content planning
 
 - **For:** YouTube Shorts, Instagram Reels and carousels, Reddit and Discord posts, and X, planned and reminded,
-  never posted for you.
+  never posted for you (only Studio uploads a video to YouTube, after you approve that video).
 - **Built in:** YouTube and X numbers; X post drafts and reply ideas ([below](#x-post-drafts-and-reply-reminders)).
 - **Your workspace:** a research or AI job writes plans and drafts into `out/` (a Short's script, a carousel's
   slides, a Reddit post for a community whose rules allow it). A script prints a `section.snapshot` card whose

@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.9.26</string>
+	<string>1.9.27</string>
 	<key>CFBundleVersion</key>
-	<string>242</string>
+	<string>243</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key>
@@ -28,7 +28,7 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Hmunmawi uses Messages to send alerts to your own phone number when your rules say so, Mail to read the list of replies to your outreach if you choose Apple Mail, and Safari only for a tracker page you ask it to read or the Zoho Mail source you switch on.</string>
+	<string>Hmunmawi uses Messages to send alerts to your own phone number when your rules say so, Mail to read the list of replies to your outreach if you choose Apple Mail, and Safari only for a tracker page you ask it to read, the Zoho Mail source you switch on, or Google Flow when Studio makes your video there.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Hmunmawi adds an event to its own "Hmunmawi" calendar when a routine you switched on "Also put it in my Calendar" has something to tell you. It does not read or change your other calendars.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
@@ -38,7 +38,7 @@
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Hmunmawi looks in Documents only when you ask it to find a key file or a script you chose.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Hmunmawi looks in Downloads only when you ask it to find a key file you saved there (for example an App Store Connect .p8 key).</string>
+	<string>Hmunmawi looks in Downloads only when you ask it to find a key file you saved there (for example an App Store Connect .p8 key), or while Studio waits for a picture or clips you are downloading for a video.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Licensed under Apache-2.0</string>
 	<key>SUEnableAutomaticChecks</key>

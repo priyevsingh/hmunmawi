@@ -116,11 +116,12 @@ struct AppsPager: View {
                 HStack(spacing: 10) {
                     if apps.count > 1 {
                         let crashApps = Set(CrashFree.apps(model.events).filter(\.needsFixing).map(\.app))
-                        let attentionApps = Set(AttentionItem.all(model).map(\.app))
+                        let attention = AttentionItem.all(model)
                         ForEach(apps) { app in
                             let selected = current == app.app || (current == nil && app.id == apps.first?.id)
                             let name = app.app ?? ""
-                            let dotColor: Color = crashApps.contains(name) ? Brand.bad : attentionApps.contains(name) ? Brand.caution : Brand.good
+                            let reason = AttentionItem.dotReason(name, in: attention)
+                            let dotColor: Color = crashApps.contains(name) ? Brand.bad : reason != nil ? Brand.caution : Brand.good
                             let ver = app.payload[path: "version"]?.string
                             Button { withAnimation(.smooth(duration: 0.2)) { current = app.app } } label: {
                                 HStack(spacing: 8) {
@@ -135,6 +136,7 @@ struct AppsPager: View {
                                 .background(selected ? Color.primary.opacity(0.10) : .clear, in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .help(crashApps.contains(name) ? "Crashes to fix: see Stability & Reviews" : reason ?? "Nothing serious to fix")
                         }
                     }
                     if model.isDemo {
