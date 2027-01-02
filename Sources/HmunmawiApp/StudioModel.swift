@@ -445,7 +445,12 @@ final class StudioModel {
         waiting = await engine.waiting(id)
         settingCover = await engine.isSettingCover(id)
         if s != short { short = s }
-        if s?.state != .ready { files = nil }
+        if s?.state != .ready {
+            // A finished Short keeps its player; anything else has nothing to play.
+            var playable: ShownFiles?
+            if let s, s.checks != nil, [.scheduled, .public, .saved].contains(s.state) { playable = try? await engine.shownFiles(s.id) }
+            if short?.id == id, files != playable { files = playable }
+        }
         if let s, let p = shown, p.approval.shortID != s.id || s.state != .ready { shown = nil }
         await watchDownloads()
         let paid = StudioPrefs.withKey ? await engine.paidOffers(id, onScreen: pageShown) : PaidOffers()
