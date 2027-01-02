@@ -354,6 +354,12 @@ struct AttentionItem: Identifiable {
         .sorted { (rank[$0.severity] ?? 4) < (rank[$1.severity] ?? 4) }
     }
 
+    /// Why an app's tab on Apps shows an amber dot: its worst serious problem. Smaller notes (one country's rating, say)
+    /// stay on the app's page and leave the dot green, so it isn't read as trouble with the live version.
+    static func dotReason(_ app: String, in items: [AttentionItem]) -> String? {
+        items.first { $0.app == app && ($0.severity == "critical" || $0.severity == "high") }.map { $0.outcome ?? $0.title }
+    }
+
     var tint: Color {
         switch severity {
         case "critical", "high": Brand.bad

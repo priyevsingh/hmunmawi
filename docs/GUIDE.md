@@ -161,7 +161,8 @@ A ready-to-share summary of the week (sales, wins, worries, releases). *Polish* 
 > [!TIP]
 > **What you get:** everything about one app on one page: is the next version on its way, will it get rejected, are people staying and paying, and what they say about it.
 
-One tab per app. At the top: reviews waiting for a reply, then **Coming soon**: every app that isn't on the App
+One tab per app, each with a dot: red for crashes to fix, amber for another serious problem, green otherwise (hover to
+see why). At the top: reviews waiting for a reply, then **Coming soon**: every app that isn't on the App
 Store yet gets its own launch track, Building → TestFlight → Submitted → In review → Live, read from App Store Connect,
 so you see at a glance how close each one is to launch. An app with no new build or version for 30 days shows as one
 quiet "Parked" line. (On the maintainer's Mac this strip shows unreleased apps, so it's left out of the pictures.)
