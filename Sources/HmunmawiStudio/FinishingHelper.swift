@@ -128,7 +128,7 @@ public actor FinishingHelper {
         }
         let watch = Task {
             while !Task.isCancelled {
-                try await Task.sleep(for: min(quiet / 4, .seconds(5)), clock: .suspending)
+                try await Task.sleep(for: min(quiet / 4, Duration.seconds(5)), clock: .suspending)
                 self.stopIfStuck(quiet)
             }
         }
