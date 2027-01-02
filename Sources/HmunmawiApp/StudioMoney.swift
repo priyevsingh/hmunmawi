@@ -103,10 +103,11 @@ extension StudioModel {
         func name(_ t: StudioTopic) -> String { "\(t.app)|\(t.text)".lowercased() }
         guard let idea = ideas(model).first(where: { !$0.app.isEmpty && !used.contains(name($0)) }) else { return }
         UserDefaults.standard.set(Array((used + [name(idea)]).suffix(300)), forKey: "HMStudioUsedIdeas")   // never the same idea twice, also after a failure
-        guard let id = try? await e.pickByItself(app: idea.app, topic: idea.text, look: "").id else { return }
+        let place = look("", app: idea.app), kind = kind(app: idea.app, topic: idea.text)
+        guard let id = try? await e.pickByItself(app: idea.app, topic: idea.text, look: place, kind: kind).id else { return }
         dropTopic(app: idea.app, text: idea.text)
         do {
-            _ = try await e.setScript(id, try await Self.write(app: idea.app, topic: idea.text, look: "", mayPay: true))
+            _ = try await e.setScript(id, try await Self.write(app: idea.app, topic: idea.text, look: place, kind: kind, mayPay: true))
             await addIcon(id, e)
             _ = try await e.make(id)
             if await !e.goOn(id) { tell(id, "Your Short needs you", "Open Studio to carry on.") }

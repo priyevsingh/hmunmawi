@@ -249,6 +249,10 @@ private struct StudioIdea: View {
     @State private var own = false
     @State private var ownPrompt = ""
     @State private var turn = 0
+    @State private var kind = ShortKind.talk
+    /// The scene filled in here; typed text differs from it and is never replaced.
+    @State private var scene = ""
+    @State private var facts = ""
     // The credits line follows the chosen account and its numbers.
     @AppStorage(StudioPrefs.accountsKey) private var storedAccounts = Data()
     @AppStorage(StudioPrefs.accountKey) private var chosenAccount = ""
@@ -266,7 +270,16 @@ private struct StudioIdea: View {
                 }
             }
             field("Topic", $topic)
-            field("Place and outfit", $look, prompt: !StudioPrefs.usualLook.isEmpty ? "Leave empty to follow your usual one" : typing ? "" : "Leave empty and one is suggested")
+            if !typing {
+                Picker("Kind", selection: $kind) {
+                    ForEach(ShortKind.allCases.filter { $0 != .news || kind == .news || StudioModel.news(app) }) { Text($0.name).tag($0) }
+                }.fixedSize().accessibilityIdentifier("studio.kind")
+            }
+            field("Place and outfit", $look, most: 300, prompt: !StudioPrefs.usualLook.isEmpty ? "Leave empty to follow your usual one" : typing ? "" : "Leave empty and one is suggested")
+            if StudioPrefs.mood(app) != nil {
+                Button("Shuffle", systemImage: "shuffle") { scene = studio.scene(app, not: look) ?? ""; look = scene }
+                    .controlSize(.small).help("Another place, outfit and pose for this app").accessibilityIdentifier("studio.shuffle")
+            }
             if own {
                 Text("Your video prompt. It is sent to the video website exactly as written; add your presenter's picture there.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 TextEditor(text: $ownPrompt).font(.body).frame(minHeight: 120, maxHeight: 220).scrollContentBackground(.hidden).padding(6)
@@ -275,13 +288,22 @@ private struct StudioIdea: View {
             }
             if typing {
                 Text(own ? "The words said in each clip, as in your prompt. Captions and the check use them." : "What the presenter says, one sentence for each clip of 8 seconds").foregroundStyle(.secondary)
+                if !own, let o = short?.openings, o.count > 1, !lines.isEmpty {
+                    Picker("First line", selection: $lines[0]) {
+                        ForEach(o, id: \.self) { Text($0).tag($0) }
+                        if !o.contains(lines[0]) { Text("Your own").tag(lines[0]) }
+                    }.pickerStyle(.radioGroup).accessibilityIdentifier("studio.opening")
+                }
                 ForEach(lines.indices, id: \.self) { i in
                     TextField("Clip \(i + 1)", text: $lines[i], axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...3).input(.text(400), $lines[i])
                 }
+                ForEach(studio.hints(lines, app: app, besides: short?.id, facts: facts) + (short?.warnings ?? []), id: \.self) {
+                    Label($0, systemImage: "lightbulb").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             HStack {
-                Button("Make this Short") { Task { await make() } }.buttonStyle(.pillProminent)
-                    .disabled(studio.busy != nil || topic.isEmpty || app.isEmpty || (typing && ((look.isEmpty && StudioPrefs.usualLook.isEmpty) || lines.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }))
+                Button(typing ? "Make this Short" : "Write the words") { Task { await make() } }.buttonStyle(.pillProminent)
+                    .disabled(studio.busy != nil || topic.isEmpty || app.isEmpty || (typing && ((look.isEmpty && StudioPrefs.usualLook.isEmpty && StudioPrefs.mood(app) == nil) || lines.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }))
                               || (own && (StudioScript.cleanPrompt(ownPrompt) == nil || ownPrompt.count > StudioScript.promptMax)))
                     .accessibilityIdentifier("studio.make")
                 Button("Another idea") { turn += 1; suggest() }.disabled(studio.busy != nil)
@@ -296,12 +318,18 @@ private struct StudioIdea: View {
             StudioPicture(url: StudioPrefs.presenter, label: "Your presenter", turn: studio.presenterTurn)
         }
         .onAppear { if topic.isEmpty { fill() } }
+        .onChange(of: app, initial: true) { old, now in
+            facts = StudioModel.facts(now)
+            guard old != now else { return }
+            if kind == .news, !StudioModel.news(now) { kind = .talk }
+            if short == nil || look == scene { dress() }
+        }
     }
 
-    private func field(_ title: String, _ text: Binding<String>, prompt: String = "") -> some View {
+    private func field(_ title: String, _ text: Binding<String>, most: Int = 200, prompt: String = "") -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout).foregroundStyle(.secondary)
-            TextField(title, text: text, prompt: Text(prompt)).textFieldStyle(.roundedBorder).controlSize(.large).input(.text(200), text).accessibilityLabel(title)
+            TextField(title, text: text, prompt: Text(prompt), axis: most > 200 ? .vertical : .horizontal).lineLimit(1...4).textFieldStyle(.roundedBorder).controlSize(.large).input(.text(most), text).accessibilityLabel(title)
         }
     }
 
@@ -316,6 +344,7 @@ private struct StudioIdea: View {
 
     private func fill() {
         if let s = short {
+            kind = s.kind.flatMap(ShortKind.init) ?? .talk
             app = s.app; topic = s.topic; look = s.look; lines = s.lines.map(\.text); typing = !lines.isEmpty || (s.ownPrompt != nil && !StudioPrefs.withKey)
             while typing, lines.count < Short.clipCount { lines.append("") }
             own = s.ownPrompt != nil && !StudioPrefs.withKey; ownPrompt = s.ownPrompt ?? ""
@@ -328,12 +357,21 @@ private struct StudioIdea: View {
             let i = all[turn % all.count]; app = i.app; topic = i.text
         }
         lines = []; typing = false; own = false
+        kind = studio.kind(app: app, topic: topic)
+        dress()
+    }
+
+    /// Fills in a scene for the app, unless the owner typed one.
+    private func dress() {
+        guard look.isEmpty || look == scene else { return }
+        scene = studio.scene(app, not: look) ?? ""; look = scene
     }
 
     private func openLines() { if typing, lines.isEmpty { lines = Array(repeating: "", count: Short.clipCount) } }
 
     private func make() async {
-        _ = await studio.make(app: app, topic: topic, look: look, lines: typing ? lines : nil, ownPrompt: own ? ownPrompt : nil)
+        _ = await studio.make(app: app, topic: topic, look: look, lines: typing ? lines : nil, ownPrompt: own ? ownPrompt : nil, kind: typing ? nil : kind)
+        if let s = studio.short, s.state == .idea, !s.lines.isEmpty { fill() }   // just written: read them first
         // No AI to write them: the fields for your own words open.
         if let s = studio.short, s.state == .idea, s.lines.isEmpty, !typing { typing = true; lines = Array(repeating: "", count: Short.clipCount) }
     }

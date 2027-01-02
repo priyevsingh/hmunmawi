@@ -67,6 +67,8 @@ public struct StudioScript: Sendable, Equatable {
     public var about: String?
     public var look: String?
     public var lines: [String]
+    /// Other first lines to choose from.
+    public var openings: [String] = []
 
     public static func clean(_ s: String, _ most: Int) -> String {
         let plain = String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" }))
@@ -99,24 +101,28 @@ public struct StudioScript: Sendable, Equatable {
         """
     }
 
-    public static func prompt(app: String, topic: String, look: String, language: String, facts: String = "", usualLook: String = "") -> String {
-        """
+    public static func prompt(app: String, topic: String, look: String, language: String, facts: String = "", usualLook: String = "", kind: ShortKind = .talk, not before: [String] = []) -> String {
+        let used = before.prefix(6).map { "- " + clean($0, 160) }.joined(separator: "\n")
+        return """
         Write a script for a vertical video of about 30 seconds. One presenter speaks to the camera. It is about the app “\(app)”.
         Topic: \(topic)
         Language of the script: \(StudioSites.languageName(language))
         \(!look.isEmpty ? "Place and outfit: \(look)" : usualLook.isEmpty ? "Also choose a place and an outfit for the presenter." : "Also choose one place and one outfit for the presenter, fresh for this video, that follow this wish: \(usualLook)")
+        \(kind.order)
         Rules: exactly \(Short.clipCount) lines, one per clip of 8 seconds, at most 20 words each, easy to say aloud. The first line makes people stop scrolling.
         The last line names the app. Only claims that are surely true. No health advice, no promises, no prices, no hashtags.
-        Answer with JSON only: {"title": "at most 70 characters", "look": "place and outfit", "lines": ["…", "…", "…", "…"]}\(facts)
+        Also give two other first lines that fit the same lines 2 to 4 and start in a different way.\(used.isEmpty ? "" : "\nDon't start like these earlier videos:\n\(used)")
+        Answer with JSON only: {"title": "at most 70 characters", "look": "place and outfit", "lines": ["…", "…", "…", "…"], "openings": ["…", "…"]}\(facts)
         """
     }
 
     /// Finds the JSON in an answer, whatever was written around it.
     public init?(answer: String) {
-        struct Raw: Decodable { var title: String?; var about: String?; var look: String?; var lines: [String] }
+        struct Raw: Decodable { var title: String?; var about: String?; var look: String?; var lines: [String]; var openings: [String]? }
         guard answer.utf8.count <= 50_000, let open = answer.firstIndex(of: "{"), let close = answer.lastIndex(of: "}"), open < close,
               let raw = try? JSONDecoder().decode(Raw.self, from: Data(answer[open...close].utf8)) else { return nil }
         self.init(title: raw.title ?? "", about: raw.about, look: raw.look, lines: raw.lines)
+        for o in (raw.openings ?? []).map({ Self.clean($0, 400) }) where !o.isEmpty && o != lines[0] && !openings.contains(o) && openings.count < 2 { openings.append(o) }
     }
 
     public init?(title: String, about: String? = nil, look: String? = nil, lines: [String]) {

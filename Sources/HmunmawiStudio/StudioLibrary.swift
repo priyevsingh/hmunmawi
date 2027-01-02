@@ -20,6 +20,10 @@ public struct ShortRow: Codable, Sendable, Equatable, Identifiable {
     public var removed: Bool?
     /// How many paid runs are open, so a start knows which folders to read. Missing in rows of earlier versions.
     public var runs: Int?
+    /// Place and outfit, kind and first line, so the next Short can differ. Missing in rows of earlier versions.
+    public var look: String?
+    public var kind: String?
+    public var opening: String?
     /// The folder can't be reached right now. Found out when used, never saved.
     public var missing = false
 

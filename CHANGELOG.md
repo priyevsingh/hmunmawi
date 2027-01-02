@@ -17,6 +17,7 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - **Studio works in Google Flow itself** (Settings → Studio → Google Flow: Automatic, or By hand). It opens Flow in its own Safari tab, checks the account and your credits, adds the picture and the text, presses create once, and downloads the clips in 1080p or 720p. It waits while you use the Mac, never buys anything and never starts the same thing twice. `hm studio-flow-check` tries it without using credits.
 - With your own key: one picture, then four clips, each started by your click with its highest price on the button. A monthly limit ($10 until you change it), counted before every call. A call that may have gone through is never repeated by itself, and what you paid for is fetched after a restart, a Stop or with Studio off.
 - **Make Shorts by itself** (off): at most one Short a day, when a posting time in the next 7 days has none, inside your limit, up to Watch. Uploading always waits for your yes.
+- Scenes by app mood, kinds of Short, three first lines to choose from and hints before anything is made.
 - An app update waits for a running upload or paid call, and Quit asks first.
 
 **Changed**

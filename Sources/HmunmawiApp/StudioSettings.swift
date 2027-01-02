@@ -65,8 +65,9 @@ struct StudioForm: View {
                 TextField("", text: $usualLook, prompt: Text("none"), axis: .vertical).lineLimit(2...4).multilineTextAlignment(.trailing).frame(width: 360).accessibilityLabel("Usual place and outfit")
             } label: {
                 Text("Usual place and outfit")
-                Text("Followed when you leave a Short's own field empty.")
+                Text("Followed when you leave a Short's own field empty and its app has no mood below.")
             }
+            StudioMoodRows(apps: StudioModel.apps(model))
             Picker("Spoken language", selection: $language) {
                 ForEach(Self.languages, id: \.self) { Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0) }
             }
@@ -232,6 +233,23 @@ struct StudioAccountBar: View {
                 if let n = studio.sites?.credits(site: StudioPrefs.site), let other = StudioPrefs.otherAccount(all, than: StudioPrefs.account.id, needing: n) {
                     Button("Not enough here. Switch to \(other.name) (\(other.left ?? 0))") { StudioPrefs.use(other.id); studio.settingsChanged() }.buttonStyle(.pill)
                 }
+            }
+        }
+    }
+}
+
+/// One mood per app: Studio then picks a new place, outfit and pose for each Short.
+private struct StudioMoodRows: View {
+    let apps: [String]
+    @AppStorage("HMStudioMoodsTurn") private var turn = 0
+    var body: some View {
+        ForEach(apps, id: \.self) { app in
+            Picker(selection: Binding(get: { _ = turn; return StudioPrefs.mood(app) }, set: { StudioPrefs.setMood($0, app); turn += 1 })) {
+                Text("My usual one").tag(StudioMood?.none)
+                ForEach(StudioMood.allCases) { Text($0.name).tag(StudioMood?.some($0)) }
+            } label: {
+                Text("Mood for \(app)")
+                if app == apps.first { Text("A new place, outfit and pose for each Short, without repeating the last ones.") }
             }
         }
     }

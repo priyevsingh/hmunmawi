@@ -409,9 +409,9 @@ extension StudioEngine {
     }
 
     /// The app's own pick for today. Only the app calls it, never an agent.
-    public func pickByItself(app: String, topic: String, look: String) async throws -> Short {
+    public func pickByItself(app: String, topic: String, look: String, kind: ShortKind? = nil) async throws -> Short {
         guard let p = tools.paying, await mayStartByItself() else { throw StudioError("No Short can be started by itself now.") }
-        let s = try new(app: app, topic: topic, look: look, script: nil)
+        let s = try new(app: app, topic: topic, look: look, kind: kind, script: nil)
         do { try await p.ledger.pick(s.id, title: s.topic) } catch { _ = try? await stop(s.id); throw error }
         return s
     }

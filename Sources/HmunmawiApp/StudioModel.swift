@@ -95,6 +95,15 @@ enum StudioPrefs {
     /// The owner's wish for place and outfit, followed when a Short's own field is left empty.
     static var usualLook: String { StudioScript.clean(UserDefaults.standard.string(forKey: "HMStudioUsualLook") ?? "", 300) }
 
+    /// The mood chosen for an app. Without one, the usual wish counts as before.
+    static let moodsKey = "HMStudioMoods"
+    static func mood(_ app: String) -> StudioMood? { (UserDefaults.standard.dictionary(forKey: moodsKey)?[app] as? String).flatMap(StudioMood.init) }
+    static func setMood(_ mood: StudioMood?, _ app: String) {
+        var all = UserDefaults.standard.dictionary(forKey: moodsKey) as? [String: String] ?? [:]
+        all[app] = mood?.rawValue
+        UserDefaults.standard.set(all, forKey: moodsKey)
+    }
+
     static var youTube: Bool { UserDefaults.standard.bool(forKey: "HMStudioYouTube") }
     static var youTubeAnswered: Bool { UserDefaults.standard.object(forKey: "HMStudioYouTube") != nil }
     static var language: String { UserDefaults.standard.string(forKey: "HMStudioLanguage") ?? "en-US" }
@@ -549,6 +558,31 @@ final class StudioModel {
         return (topics + fresh).filter { (app == nil || $0.app == app || $0.app.isEmpty) && !used.contains($0.text.lowercased()) }
     }
 
+    /// Earlier Shorts, newest first: what the next one should differ from.
+    private var before: [ShortRow] { rows.filter { $0.id != short?.id || short?.state != .idea }.sorted { $0.updated > $1.updated } }
+    var openings: [String] { before.compactMap(\.opening) }
+
+    /// Place and outfit for an app with a mood; nil without one. Used by the page, the commands and "Make Shorts by itself".
+    func scene(_ app: String, not now: String = "") -> String? {
+        StudioPrefs.mood(app).map { StudioScenes.pick($0, before: ([now] + before.compactMap(\.look)).filter { !$0.isEmpty }) }
+    }
+    /// What a Short gets when nothing was typed: a scene, else nothing (the usual wish or the AI then decides).
+    func look(_ typed: String, app: String) -> String { typed.isEmpty ? scene(app) ?? "" : typed }
+
+    func hints(_ lines: [String], app: String, besides id: String?, facts: String? = nil) -> [String] {
+        ScriptCheck.hints(lines, openings: rows.filter { $0.id != id }.sorted { $0.updated > $1.updated }.compactMap(\.opening), facts: facts ?? Self.facts(app))
+    }
+    static func facts(_ app: String) -> String { storeFacts(app: app, releases: AppDelegate.model?.snapshots("release.snapshot") ?? []) }
+
+    func kind(app: String, topic: String) -> ShortKind { .next(news: topic.hasPrefix("What's new in ") && Self.news(app), before: before.map(\.kind)) }
+
+    private static func page(_ app: String) -> JSONValue? {
+        (AppDelegate.model?.snapshots("release.snapshot") ?? []).filter { $0.app.map(ComingSoon.shortName) == ComingSoon.shortName(app) && $0.payload[path: "live_description"]?.string != nil }
+            .max { $0.occurredAt < $1.occurredAt }?.payload
+    }
+    /// The store page says what is new, so a Short can be about it.
+    static func news(_ app: String) -> Bool { page(app)?[path: "live_whats_new"]?.string?.isEmpty == false }
+
     /// The live description and "What's new" that App Store Connect reported for this app; empty without them.
     static func storeFacts(app: String, releases: [StoredEvent]) -> String {
         let mine = releases.filter { $0.app.map(ComingSoon.shortName) == ComingSoon.shortName(app) && $0.payload[path: "live_description"]?.string != nil }
@@ -557,33 +591,35 @@ final class StudioModel {
     }
 
     /// The saved AI key (inside its budget), else Apple's AI on this Mac, else nothing: then the user or an agent writes it.
-    static func write(app: String, topic: String, look: String, mayPay: Bool) async throws -> StudioScript {
+    static func write(app: String, topic: String, look: String, kind: ShortKind, mayPay: Bool) async throws -> StudioScript {
         let facts = storeFacts(app: app, releases: AppDelegate.model?.snapshots("release.snapshot") ?? [])
-        let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language, facts: facts, usualLook: StudioPrefs.usualLook)
+        let prompt = StudioScript.prompt(app: app, topic: topic, look: look, language: StudioPrefs.language, facts: facts, usualLook: StudioPrefs.usualLook, kind: kind, not: shared.openings)
         var answer: String?
         let ai = AISettings.shared
         if mayPay, ai.hasKey, ai.budgetLeft, !ai.model.isEmpty { answer = try await AIWriter.draft(prompt) }
-        else if OnDeviceAI.available { answer = try await OnDeviceAI.draft(prompt, instructions: "You write short, honest video scripts. Answer with JSON only.", tokens: 700) }
+        else if OnDeviceAI.available { answer = try await OnDeviceAI.draft(prompt, instructions: "You write short, honest video scripts. Answer with JSON only.", tokens: 900) }
         guard let answer else { throw StudioError("No AI is set up to write the words. Write them yourself below, ask your agent, or add an AI key in Settings → General.") }
         guard let script = StudioScript(answer: answer) else { throw StudioError("The AI's answer can't be used. Try again or write the words yourself.") }
         return script
     }
 
-    /// "Make this Short": writes the words if there are none yet, then the picture is next.
-    func make(app: String, topic: String, look: String, lines: [String]?, ownPrompt: String? = nil) async -> Bool {
+    /// With words: the picture is next. Without: the words are written and shown first, so nothing is made from unread ones.
+    func make(app: String, topic: String, look: String, lines: [String]?, ownPrompt: String? = nil, kind: ShortKind? = nil) async -> Bool {
         await act("Writing the words…") { e in
             // With the owner's own words no AI picks a place, so the usual one is used.
-            let look = look.isEmpty && lines != nil ? StudioPrefs.usualLook : look
+            var look = self.look(look, app: app)
+            if look.isEmpty, lines != nil { look = StudioPrefs.usualLook }
+            let kind = kind ?? (lines == nil ? self.kind(app: app, topic: topic) : nil)
             var id = self.short?.state == .idea ? self.short?.id : nil
             // The prompt is saved first, so it survives if the words are then refused. With a key it is left as it was.
             let keepPrompt = StudioPrefs.withKey
             if let known = id {
-                var s = try await e.setIdea(known, app: app, topic: topic, look: look)
+                var s = try await e.setIdea(known, app: app, topic: topic, look: look, kind: kind)
                 if !keepPrompt { s = try await e.setOwnPrompt(known, ownPrompt) }
                 self.short = s
             }
             if id == nil {
-                var s = try await e.new(app: app, topic: topic, look: look, script: nil)
+                var s = try await e.new(app: app, topic: topic, look: look, kind: kind, script: nil)
                 id = s.id
                 if !keepPrompt { s = try await e.setOwnPrompt(s.id, ownPrompt) }
                 self.short = s
@@ -593,8 +629,9 @@ final class StudioModel {
                 guard let script = StudioScript(title: "", lines: lines) else { throw StudioError("A Short needs exactly \(Short.clipCount) lines, one per clip.") }
                 _ = try await e.setScript(id, script)
             }
-            else if self.short?.lines.isEmpty == true || look.isEmpty {
-                _ = try await e.setScript(id, try await Self.write(app: app, topic: topic, look: look, mayPay: true))
+            else {
+                self.short = try await e.setScript(id, try await Self.write(app: app, topic: topic, look: look, kind: kind ?? .talk, mayPay: true))
+                return
             }
             await self.addIcon(id, e)
             self.short = try await e.byOwner(id) { try $0.make(id) }

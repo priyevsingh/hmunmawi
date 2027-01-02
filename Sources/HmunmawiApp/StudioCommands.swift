@@ -43,12 +43,14 @@ enum StudioCommands {
                 StudioPrefs.use(found.id); studio.settingsChanged()
                 return ["ok": true, "result": "Now using \(found.name). The owner signs in to it on the website."]
             case "studio-new":
-                let app = args["app"] ?? "", topic = args["topic"] ?? "", look = args["look"] ?? ""
+                let app = args["app"] ?? "", topic = args["topic"] ?? ""
                 guard !InputRule.name.clean(app).isEmpty, !topic.isEmpty else { return bad("Give app=<name> and topic=<what the Short is about>.") }
                 if args["prompt"] != nil, args["lines"] == nil { return bad("With prompt=<your video prompt> also give lines=<the words said in each clip>.") }
                 if (args["prompt"]?.count ?? 0) > StudioScript.promptMax { return bad("The prompt can be \(StudioScript.promptMax) characters at most.") }
-                let script = try await words(args, app: app, topic: topic, look: look, agent: agent)
-                var s = try await e.new(app: app, topic: topic, look: look.isEmpty && args["lines"] != nil ? StudioPrefs.usualLook : look, script: script)
+                guard let kind = kind(args) else { return bad("Give kind=<\(ShortKind.allCases.map(\.rawValue).joined(separator: ", "))>.") }
+                let look = studio.look(args["look"] ?? "", app: app), chosen = kind ?? (args["lines"] == nil ? studio.kind(app: app, topic: topic) : nil)
+                let script = try await words(args, app: app, topic: topic, look: look, kind: chosen ?? .talk, agent: agent)
+                var s = try await e.new(app: app, topic: topic, look: look.isEmpty && args["lines"] != nil ? StudioPrefs.usualLook : look, kind: chosen, script: script)
                 if let prompt = args["prompt"] { s = try await e.setOwnPrompt(s.id, prompt) }
                 await studio.addIcon(s.id, e)
                 studio.dropTopic(app: app, text: topic)
@@ -63,13 +65,14 @@ enum StudioCommands {
                 if s.ownPrompt != nil, args["lines"] != nil, args["prompt"] == nil, (args["topic"] ?? s.topic) == s.topic, (args["app"] ?? s.app) == s.app {
                     return bad("This Short uses your own prompt. Give prompt=<the prompt with the new words> too, or prompt= (empty) for the standard one.")
                 }
-                if args["app"] != nil || args["topic"] != nil || args["look"] != nil || s.state == .ready || s.state == .clips {
+                guard let kind = kind(args) else { return bad("Give kind=<\(ShortKind.allCases.map(\.rawValue).joined(separator: ", "))>.") }
+                if args["app"] != nil || args["topic"] != nil || args["look"] != nil || kind != nil || s.state == .ready || s.state == .clips {
                     if s.state == .ready || s.state == .clips { _ = try await e.backToIdea(s.id) }
-                    _ = try await e.setIdea(s.id, app: args["app"], topic: args["topic"], look: args["look"])
+                    _ = try await e.setIdea(s.id, app: args["app"], topic: args["topic"], look: args["look"] ?? (s.look.isEmpty ? studio.scene(args["app"] ?? s.app) : nil), kind: kind)
                 }
                 let now = try await e.short(s.id)
-                if args["lines"] != nil || now.lines.isEmpty {
-                    guard let script = try await words(args, app: now.app, topic: now.topic, look: now.look, agent: agent) else { return bad("Give lines=<line 1|line 2|line 3|line 4>.") }
+                if args["lines"] != nil || now.lines.isEmpty || (kind != nil && now.ownPrompt == nil) {
+                    guard let script = try await words(args, app: now.app, topic: now.topic, look: now.look, kind: now.kind.flatMap(ShortKind.init) ?? studio.kind(app: now.app, topic: now.topic), agent: agent) else { return bad("Give lines=<line 1|line 2|line 3|line 4>.") }
                     _ = try await e.setScript(s.id, script)
                 }
                 if let prompt = args["prompt"] { _ = try await e.setOwnPrompt(s.id, prompt) }
@@ -264,14 +267,20 @@ enum StudioCommands {
         return n - 1
     }
 
-    private static func words(_ args: [String: String], app: String, topic: String, look: String, agent: String) async throws -> StudioScript? {
+    /// Nothing given: inner nil. Something unknown: outer nil.
+    private static func kind(_ args: [String: String]) -> ShortKind?? {
+        guard let raw = args["kind"] else { return .some(nil) }
+        return ShortKind(rawValue: raw).map { .some($0) }
+    }
+
+    private static func words(_ args: [String: String], app: String, topic: String, look: String, kind: ShortKind, agent: String) async throws -> StudioScript? {
         if let raw = args["lines"] {
             guard let script = StudioScript(title: args["title"] ?? "", about: args["about"], look: look.isEmpty ? nil : look, lines: raw.split(separator: "|").map(String.init)) else {
                 throw StudioError("Give exactly \(Short.clipCount) lines, one per clip: lines=<line 1|line 2|line 3|line 4>.")
             }
             return script
         }
-        return try await StudioModel.write(app: app, topic: topic, look: look, mayPay: AgentPolicy.shared.allows(.paidVideos, agent: agent))
+        return try await StudioModel.write(app: app, topic: topic, look: look, kind: kind, mayPay: AgentPolicy.shared.allows(.paidVideos, agent: agent))
     }
 
     private static func start(_ s: Short, _ e: StudioEngine) async throws -> Short {
@@ -307,6 +316,12 @@ enum StudioCommands {
         if s.isMaking { r["being_made"] = (s.runs ?? []).map { $0.part < 0 ? "picture" : "clip \($0.part + 1)" } }
         if s.state == .clips { r["clips_missing"] = s.clipsMissing.map { $0 + 1 } }
         if !s.warnings.isEmpty { r["warnings"] = s.warnings }
+        if let k = s.kind { r["kind"] = k }
+        if s.state == .idea || s.state == .picture {
+            if let o = s.openings { r["first_lines_offered"] = o }
+            let hints = StudioModel.shared.hints(s.lines.map(\.text), app: s.app, besides: s.id)
+            if !hints.isEmpty { r["hints"] = hints }
+        }
         if !s.refused.isEmpty { r["refused_files"] = s.refused }
         if let p = s.problem { r["problem"] = p.text }
         if let n = s.note { r["note"] = n }

@@ -260,6 +260,7 @@ public actor StudioEngine {
         row.folder = folder.path; row.state = s.state; row.title = s.title.isEmpty ? s.topic : s.title; row.app = s.app
         row.publicAt = s.upload?.approval.publicAt ?? s.publicAt; row.updated = s.updated; row.videoID = s.upload?.videoID; row.missing = false
         row.runs = s.runs?.count
+        row.look = s.look.isEmpty ? nil : s.look; row.kind = s.kind; row.opening = s.lines.first?.text
         if s.state != .stopped, s.state != .saved { row.removed = nil }   // it moved on, so it is listed again
         keep(row)
         tell.yield(.changed(s.id))
@@ -282,10 +283,11 @@ public actor StudioEngine {
 
     // MARK: 1. Idea
 
-    public func new(app: String, topic: String, look: String, script: StudioScript?) throws -> Short {
+    public func new(app: String, topic: String, look: String, kind: ShortKind? = nil, script: StudioScript?) throws -> Short {
         let root = tools.settings().root
         var s = Short(app: StudioScript.clean(app, 100), topic: StudioScript.clean(topic, 200), look: StudioScript.clean(look, 300), language: tools.settings().language, now: tools.now())
         guard !s.topic.isEmpty else { throw StudioError("Say what the Short is about first.") }
+        s.kind = kind?.rawValue
         let folder = try ShortFile.newFolder(for: s, in: root, now: tools.now())
         do {
             try enoughSpace(folder)
@@ -298,6 +300,8 @@ public actor StudioEngine {
     private func apply(_ script: StudioScript, to s: inout Short) {
         s.lines = script.lines.map { .init(text: $0) }
         if s.look.isEmpty, let look = script.look { s.look = look }
+        // Typed words keep the offers they were chosen from.
+        if !script.openings.isEmpty { s.openings = ([script.lines[0]] + script.openings) }
         if !script.title.isEmpty { s.title = script.title }
         if let about = script.about, !about.isEmpty { s.about = about }
         s.warnings = warnings(s)
@@ -324,14 +328,15 @@ public actor StudioEngine {
         }
     }
 
-    public func setIdea(_ id: String, app: String? = nil, topic: String? = nil, look: String? = nil) throws -> Short {
+    public func setIdea(_ id: String, app: String? = nil, topic: String? = nil, look: String? = nil, kind: ShortKind? = nil) throws -> Short {
         try change(id) { s in
             try mustBe(s, .idea, .picture); try notMaking(s)
             let oldTopic = s.topic, oldApp = s.app
             if let app { s.app = StudioScript.clean(app, 100) }
             if let topic, case let t = StudioScript.clean(topic, 200), !t.isEmpty { s.topic = t }
             if let look { s.look = StudioScript.clean(look, 300) }
-            if s.topic != oldTopic || s.app != oldApp { s.lines = []; s.ownPrompt = nil; s.clips = []; s.redo = nil; s.kept = nil; s.title = String(s.topic.prefix(StudioRules.titleMax)); s.warnings = [] }
+            if let kind { s.kind = kind.rawValue }
+            if s.topic != oldTopic || s.app != oldApp { s.lines = []; s.openings = nil; if kind == nil { s.kind = nil }; s.ownPrompt = nil; s.clips = []; s.redo = nil; s.kept = nil; s.title = String(s.topic.prefix(StudioRules.titleMax)); s.warnings = [] }
             if s.state == .picture { s.state = .idea; s.picture = nil }
         }
     }

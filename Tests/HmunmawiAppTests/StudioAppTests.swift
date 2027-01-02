@@ -54,7 +54,7 @@ private struct YouTube: StudioTransport {
 
 @MainActor
 @Suite(.serialized) struct StudioAppTests {
-    private static let keys = [StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage", "HMStudioWay", "HMStudioService", "HMStudioRecord", "HMStudioOpenRuns", "HMStudioGoogle", "HMStudioAccounts", "HMStudioAccount", "HMStudioCredits", "HMStudioCreditsDay", "HMStudioCreditsResets"]
+    private static let keys = [StudioPrefs.moodsKey, StudioPrefs.onKey, "HMStudioFolder", "HMStudioYouTube", "HMStudioKids", "HMPage", "HMStudioWay", "HMStudioService", "HMStudioRecord", "HMStudioOpenRuns", "HMStudioGoogle", "HMStudioAccounts", "HMStudioAccount", "HMStudioCredits", "HMStudioCreditsDay", "HMStudioCreditsResets"]
 
     /// A door of its own, so other suites' models are never swapped.
     private let bridge = AgentBridge()
@@ -88,6 +88,28 @@ private struct YouTube: StudioTransport {
         await bridge.handle(command, args, agent: "tester", reason: "")
     }
     private func result(_ r: [String: Any]) throws -> [String: Any] { try #require(r["result"] as? [String: Any], "\(r)") }
+
+    @Test func anAppWithAMoodGetsANewSceneAndTypedTextWins() async throws {
+        try await with { _, _ in
+            let words = ["app": "Example", "topic": "A topic", "lines": "One two three four five|b|c|d"]
+            UserDefaults.standard.set("My usual beach", forKey: "HMStudioUsualLook")
+            defer { UserDefaults.standard.removeObject(forKey: "HMStudioUsualLook") }
+            #expect(try result(await hm("studio-new", words))["look"] as? String == "My usual beach")
+            StudioPrefs.setMood(.training, "Example")
+            var places: Set<String> = []
+            for _ in 0..<4 {
+                let r = try result(await hm("studio-new", words))
+                places.insert(try #require(StudioScenes.place(in: r["look"] as? String)))
+                await StudioModel.shared.refresh()
+            }
+            #expect(places.count == 4 && places.isSubset(of: StudioScenes.set(.training).places))
+            #expect(try result(await hm("studio-new", words.merging(["look": "A park"]) { $1 }))["look"] as? String == "A park")
+            #expect(await hm("studio-new", words.merging(["kind": "nonsense"]) { $1 })["ok"] as? Bool == false)
+            #expect(try result(await hm("studio-new", words.merging(["kind": "problem"]) { $1 }))["kind"] as? String == "problem")
+            StudioPrefs.setMood(nil, "Example")
+            #expect(StudioPrefs.mood("Example") == nil)
+        }
+    }
 
     /// From an idea to a finished video with commands only.
     private func ready(_ dir: URL) async throws -> String {

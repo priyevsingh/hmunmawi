@@ -82,6 +82,10 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     /// The owner's own video prompt for the website, sent as written. Nil uses the website's standard text.
     public var ownPrompt: String?
     public var warnings: [String] = []
+    /// Which kind of script it is (`ShortKind`), as text. Missing in files of earlier versions and with typed words.
+    public var kind: String?
+    /// First lines the AI offered, the one it chose itself first. Only to choose from while this is still an idea.
+    public var openings: [String]?
 
     /// A file from Downloads that was handed in already: never picked up again by itself, also not after Remove or a restart.
     public struct Taken: Codable, Sendable, Hashable {
@@ -154,6 +158,7 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
         return id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && !id.isEmpty
             && app.count <= 200 && topic.count <= 500 && look.count <= 1_000 && title.count <= 500 && about.utf8.count <= 20_000
             && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
+            && (kind?.count ?? 0) <= 40 && (openings?.count ?? 0) <= 5 && (openings ?? []).allSatisfy { $0.count <= 1_000 }
             && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200 && (fromFlow?.media.count ?? 0) <= 200
             && name(picture) && name(icon) && name(screen?.picture) && (clips + [kept]).allSatisfy { name($0?.file) && name($0?.picture) }
             && (runs?.count ?? 0) <= 21 && (runs ?? []).allSatisfy { $0.isSane && $0.short == id } && (lost?.count ?? 0) <= 1_000
