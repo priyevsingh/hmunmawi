@@ -98,6 +98,8 @@ Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 
 
 No dashboards to open. Free, open source, and your data stays on your Mac. [Full capability list](docs/CAPABILITIES.md) · [Build your private workspace](docs/PRIVATE-WORKSPACE.md) · [See every add-on](docs/ADD-ONS.md).
 
+**Make it yours:** a private folder of small scripts on your Mac adds the cards, jobs and to-dos that only you need. [Start here](docs/PRIVATE-WORKSPACE.md#start-here-make-it-yours).
+
 How it fits together, in plain words: your sources are read by add-ons that never see your keys; your own private
 workspace (optional) adds scripts, Mac jobs, AI jobs and your extras; Hmunmawi turns it all into one answer, cards and to-dos;
 anything that changes something waits for your OK; alerts reach your phone and Watch.
