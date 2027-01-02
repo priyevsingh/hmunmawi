@@ -48,20 +48,25 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/menubar-popover.png" width="420" alt="Hmunmawi in the Mac menu bar, with its popover open">
-  <br><sub>From the menu bar: today's answer, what needs a look, and one click to open the full app.</sub>
+  <img src="docs/images/today.png" width="900" alt="The Today page with sample data: money, reach, health and the journey from seen to paid">
+  <br><sub>The Today page, with the sample data every new install starts with.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/today.png" width="900" alt="The Today page with sample data: money, reach, health and the journey from seen to paid">
-  <br><sub>The Today page, with the sample data every new install starts with.</sub>
+  <img src="docs/images/studio.png" width="900" alt="The Studio page: a Short with an AI presenter, scheduled for YouTube">
+  <br><sub>Studio (Beta): a Short about your app, scheduled for YouTube. The presenter is made with AI.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/menubar-popover.png" width="420" alt="Hmunmawi in the Mac menu bar, with its popover open">
+  <br><sub>From the menu bar: today's answer, what needs a look, and one click to open the full app.</sub>
 </p>
 
 <br>
 
 ## Ship healthier Apple apps and websites in minutes a day - catch problems early, never miss growth.
 
-Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 from your Mac's menu bar - turning revenue, search traffic, crashes, and background jobs into one calm morning answer, catching broken deploys or sites before users notice, and queueing every fix and outreach draft for your one-click OK.
+Hmunmawi watches all your Apple apps, website projects, and growth scripts 24/7 from your Mac - turning revenue, search traffic, crashes, and background jobs into one calm morning answer, catching broken deploys or sites before users notice, and queueing every fix and outreach draft for your one-click OK.
 
 <div align="center">
 <table>
