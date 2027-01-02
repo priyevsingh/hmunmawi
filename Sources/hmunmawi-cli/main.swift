@@ -89,7 +89,7 @@ let actCommands: [String] = ["refresh", "check", "set", "send-test", "publish", 
                              "bank-add", "outreach-check", "outreach-add", "outreach-followed-up", "outreach-send", "change-add", "plan-add", "approve", "skip",
                              "shield-fix", "review-reply", "promo-next", "promo-mark", "ai-pause-set", "ai-pause-clear", "deploy-redeploy", "python-repair",
                              "subscribers-add", "release-notify-draft", "deals-prepare-pr",
-                             "studio-account", "studio-topic-add", "studio-new", "studio-look", "studio-open-site", "studio-flow-check", "studio-clips-add", "studio-check", "studio-screen", "studio-edit",
+                             "studio-account", "studio-topic-add", "studio-new", "studio-look", "studio-open-site", "studio-flow-check", "studio-clips-add", "studio-check", "studio-own", "studio-screen", "studio-edit",
                              "studio-finish", "studio-save", "studio-stop", "studio-generate", "studio-publish"]
 /// Always wait for the owner's OK, even when allowed, in Smart Autopilot, or in Full Autopilot.
 let alwaysAskCommands = ["deploy-redeploy", "python-repair", "shield-fix item=submit", "outreach-send", "release-notify-draft", "deals-prepare-pr", "review-reply", "set-key", "publish", "remove-connection", "routine-remove", "change-remove", "plan-remove", "studio-generate", "studio-publish"]

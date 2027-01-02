@@ -54,6 +54,7 @@ extension StudioEngine {
     /// The sign-in changed: nothing of the one before is used any more.
     public func newSignIn() async {
         watchedAsked = nil; watchedState = .unknown; curves = [:]
+        channelAsked = nil; channelShorts = []; channelKnown = false
         await tools.youTube.forget()
     }
 

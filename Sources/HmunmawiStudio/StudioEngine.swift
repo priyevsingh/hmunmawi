@@ -112,6 +112,8 @@ public actor StudioEngine {
     // YouTube's reports (StudioWatched.swift): in memory only, apart from the percent in each row.
     var watchedAsked: Date?, watchedState = WatchedState.unknown
     var curves: [String: (asked: Date, curve: WatchCurve?)] = [:]
+    // The channel's other Shorts, and videos being changed there (StudioChannel.swift).
+    var channelAsked: Date?, channelShorts: [ChannelShort] = [], channelKnown = false, changing: Set<String> = []
     // Paid runs (StudioPaying.swift).
     var offers: [UUID: PaidOffer] = [:]
     /// What the owner last saw beside a paid button, by Short, and the Shorts that differ from it now.
@@ -197,6 +199,10 @@ public actor StudioEngine {
         guard let u = try load(id).short.upload, let video = u.videoID else { throw StudioError("This Short hasn't been uploaded to YouTube.") }
         guard let seen = try await tools.youTube.look(video) else { return OnYouTube(videoID: video, visibility: "missing", differences: ["YouTube doesn't have this video."]) }
         let waiting = seen.isPrivate && seen.publishAt != nil
+        if try load(id).short.held == true {
+            let off = seen.isPrivate && !waiting ? [] : ["It was taken off the schedule here, but YouTube shows it as \(waiting ? "scheduled" : seen.privacy ?? "private")."]
+            return OnYouTube(videoID: video, visibility: waiting ? "scheduled" : seen.privacy ?? "private", publicTime: seen.publishAt, differences: off)
+        }
         var differences: [String] = []
         let due = u.approval.publicAt
         if let at = seen.publishAt, abs(at.timeIntervalSince(due)) > 60 { differences.append("YouTube shows another public time.") }
@@ -258,9 +264,9 @@ public actor StudioEngine {
         try ShortFile.write(s, folder)
         var row = table[s.id] ?? ShortRow(id: s.id, folder: folder.path, state: s.state, title: s.title, app: s.app, updated: s.updated)
         row.folder = folder.path; row.state = s.state; row.title = s.title.isEmpty ? s.topic : s.title; row.app = s.app
-        row.publicAt = s.upload?.approval.publicAt ?? s.publicAt; row.updated = s.updated; row.videoID = s.upload?.videoID; row.missing = false
+        row.publicAt = s.held == true ? nil : s.upload?.approval.publicAt ?? s.publicAt; row.updated = s.updated; row.videoID = s.upload?.videoID; row.missing = false
         row.runs = s.runs?.count
-        row.look = s.look.isEmpty ? nil : s.look; row.kind = s.kind; row.opening = s.lines.first?.text
+        row.look = s.look.isEmpty ? nil : s.look; row.kind = s.own == true ? ShortKind.ownKey : s.kind; row.opening = s.lines.first?.text
         if s.state != .stopped, s.state != .saved { row.removed = nil }   // it moved on, so it is listed again
         keep(row)
         tell.yield(.changed(s.id))
@@ -372,12 +378,12 @@ public actor StudioEngine {
     }
 
     /// Copies a file into the Short's folder without opening it. Links and anything but normal files are refused.
-    func bring(_ file: URL, into folder: URL) throws -> String {
+    func bring(_ file: URL, into folder: URL, most: Int = StudioRules.maxFileBytes) throws -> String {
         let end = file.pathExtension.lowercased(), name = StudioScript.clean(file.lastPathComponent, 80)
         guard StudioRules.pictureEndings.contains(end) || StudioRules.clipEndings.contains(end) else { throw StudioError("“\(name)” isn't a normal picture or video.") }
         let v = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard v?.isRegularFile == true, v?.isSymbolicLink != true, let size = v?.fileSize, size > 0 else { throw StudioError("“\(name)” can't be opened.") }
-        guard size <= StudioRules.maxFileBytes else { throw StudioError("“\(name)” is too large.") }
+        guard size <= most else { throw StudioError("“\(name)” is too large.") }
         let raw = "raw-\(UUID().uuidString.prefix(8).lowercased()).\(end)"
         do { try FileManager.default.copyItem(at: file, to: folder.appending(path: raw)) } catch { throw StudioError("“\(name)” can't be copied.") }
         return raw
@@ -472,7 +478,7 @@ public actor StudioEngine {
 
     public func anotherPicture(_ id: String) throws -> Short {
         let (s, folder) = try load(id)
-        try mustBe(s, .picture, .clips); try notMaking(s); try notReplacing(s)
+        try mustBe(s, .picture, .clips); try notMaking(s); try notReplacing(s); try notOwn(s)
         let made = try change(id) { $0.state = .picture; $0.picture = nil; $0.openedSite = nil; $0.redo = nil }
         drop([s.picture], folder)
         return made
@@ -480,7 +486,7 @@ public actor StudioEngine {
 
     public func removeClip(_ id: String, _ n: Int) throws -> Short {
         let (s, folder) = try load(id)
-        try mustBe(s, .clips); try notMaking(s); try notReplacing(s)
+        try mustBe(s, .clips); try notMaking(s); try notReplacing(s); try notOwn(s)
         guard s.clips.indices.contains(n), let old = s.clips[n] else { throw StudioError("There is no clip \(n + 1).") }
         let made = try change(id) { $0.clips[n] = nil }
         drop([old.file, old.picture], folder)
@@ -505,6 +511,45 @@ public actor StudioEngine {
             s.state = .finishing; s.redo = nil; s.refused = []; s.openedSite = nil
         }
         finish(id)
+        return s
+    }
+
+    private func notOwn(_ s: Short) throws { if s.own == true { throw StudioError("This is your own video. Start another Short to use a different one.") } }
+
+    /// The owner's own video as a Short: it is checked and copied first; "Use these clips" then finishes it.
+    public func own(app: String, title: String, file: URL, aiMade: Bool) async throws -> Short {
+        guard StudioRules.clipEndings.contains(file.pathExtension.lowercased()) else { throw StudioError("Choose a video (MP4 or MOV).") }
+        let id = try new(app: app, topic: title, look: "", script: nil).id, folder = try load(id).folder
+        do {
+            let raw = try bring(file, into: folder, most: StudioRules.maxOwnBytes)
+            guard let a = try await checked(.init(items: [.init(file: raw, kind: .clip, name: "clip-" + UUID().uuidString.prefix(8).lowercased())]), folder).first else { throw StudioError("The video can't be checked.") }
+            guard let picture = a.picture, let seconds = a.seconds else { throw StudioError("“\(StudioScript.clean(file.lastPathComponent, 80))” can't be used. It has to be a normal video (MP4 or MOV) of at most 3 minutes.") }
+            return try change(id) { s in
+                try mustBe(s, .idea)
+                s.own = true; s.aiMade = aiMade; s.title = StudioScript.clean(title, StudioRules.titleMax)
+                s.about = (aiMade ? "Made with AI. " : "") + (s.app.isEmpty ? "" : "\(s.app) is linked on my channel.")
+                s.lines = [.init(text: "")]; s.clips = [.init(file: raw, picture: picture, seconds: seconds, hasSound: a.hasSound ?? false)]
+                s.state = .clips
+            }
+        } catch {
+            // Nothing of it was there before, so nothing stays.
+            if var row = table[id] { row.removed = true; row.state = .stopped; row.updated = max(tools.now(), row.updated); keep(row) }
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    /// The words of an own video, corrected by the owner: the captions follow them, timed by what was heard.
+    public func setWords(_ id: String, _ text: String) throws -> Short {
+        let words = StudioScript.clean(text, Short.ownWords)
+        if let p = tools.wordProblem(words) { throw StudioError("Words you never use: \(p)") }
+        let s = try change(id) { s in
+            try mustBe(s, .ready)
+            guard s.own == true, s.lines.count == 1 else { throw StudioError("Only the captions of your own video can be changed like this.") }
+            guard s.lines[0].text != words else { return }
+            s.lines[0].text = words; s.warnings = warnings(s); s.state = .finishing; s.checks = nil
+        }
+        if s.state == .finishing { finish(id) }
         return s
     }
 
@@ -622,7 +667,7 @@ public actor StudioEngine {
                 (c.clip...max(c.clip, c.video == nil ? c.clip : c.until ?? c.clip)).contains(n)
                     ? StudioProject.Screen(image: c.picture, x: 690, y: 130, width: 330, fullFromWord: n == c.clip ? c.word : nil, video: c.video, start: c.start, goesOn: n > c.clip ? true : nil) : nil
             }
-            return .init(file: c.file, line: line.text, label: line.label, screen: screen)
+            return .init(file: c.file, line: line.text, label: line.label, screen: screen, own: s.own)
         }
         let end = s.icon.map { StudioProject.EndCard(icon: $0, name: s.app, line: "On the App Store", note: "Link on my channel") }
         return StudioProject(clips: clips, end: end, language: s.language)
@@ -672,7 +717,10 @@ public actor StudioEngine {
                 }
             }
             let made = try change(id) { now in
-                guard now.state == .finishing, now.clips == s.clips, now.screen == s.screen else { return }
+                guard now.state == .finishing, now.clips == s.clips, now.screen == s.screen, now.lines == s.lines else { return }
+                if now.own == true, now.lines.count == 1, now.lines[0].text.isEmpty, let heard = result.wordChecks.first?.heard {
+                    now.lines[0].text = StudioScript.clean(heard, Short.ownWords); now.warnings = warnings(now)
+                }
                 now.state = .ready; now.problem = nil; now.resume = nil
                 now.checks = .init(seconds: result.seconds, words: result.wordChecks.map(\.state), heard: result.wordChecks.map { StudioScript.clean($0.heard, 400) }, loudness: result.loudness)
                 if let at = now.publicAt, at < tools.now().addingTimeInterval(StudioRules.leadTime) { now.publicAt = nil }
@@ -737,11 +785,12 @@ public actor StudioEngine {
         try change(id) { s in
             guard s.state == .ready || s.problem?.way == .redoClip else { return try mustBe(s, .ready) }
             guard s.clips.indices.contains(n) else { throw StudioError("There is no clip \(n + 1).") }
+            try notOwn(s)
             s.state = .clips; s.redo = n; s.kept = s.clips[n]; s.clips[n] = nil; s.openedSite = nil; s.checks = nil; s.problem = nil; s.resume = nil; s.refused = []
         }
     }
 
-    public func backToIdea(_ id: String) throws -> Short { try change(id) { s in try mustBe(s, .picture, .clips, .ready); try notMaking(s); s.state = .idea } }
+    public func backToIdea(_ id: String) throws -> Short { try change(id) { s in try mustBe(s, .picture, .clips, .ready); try notMaking(s); try notOwn(s); s.state = .idea } }
 
     /// `byOwner`: the button on the page, which also ends the app's own work on this Short.
     public func save(_ id: String, byOwner: Bool = false) async throws -> Short {
@@ -796,7 +845,7 @@ public actor StudioEngine {
         let video = try f.file(StudioFolder.videoName, maxBytes: 2_000_000_000), cover = try f.file(StudioFolder.coverName, maxBytes: 2_000_000)
         let bytes = (try? video.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         return Approval(shortID: id, file: try fresh ? StudioRules.hash(video) : shownHash(video), fileBytes: Int64(bytes), cover: try fresh ? StudioRules.hash(cover) : shownHash(cover), title: now.title, about: now.about,
-                        publicAt: now.publicAt ?? .distantPast, channelID: channel.id, channelTitle: channel.title, madeForKids: kids)
+                        publicAt: now.publicAt ?? .distantPast, channelID: channel.id, channelTitle: channel.title, madeForKids: kids, aiMark: now.own == true ? now.aiMade ?? true : true)
     }
 
     /// For the page only: fixes what is on screen. The Yes for it lives in memory, works once and is never written down.
@@ -976,7 +1025,7 @@ public actor StudioEngine {
             guard var u = s.upload else { return }
             var notes: [String] = []
             u.videoID = made.id; u.aiMarkConfirmed = made.aiMark; u.unknown = nil; u.sent = u.approval.fileBytes
-            if !made.aiMark { notes.append("YouTube didn't confirm the AI mark. Please check it in YouTube Studio.") }
+            if u.approval.aiMark, !made.aiMark { notes.append("YouTube didn't confirm the AI mark. Please check it in YouTube Studio.") }
             if let seen {
                 if !seen.isPrivate { notes.append("YouTube doesn't show it as private.") }
                 if let at = seen.publishAt { if abs(at.timeIntervalSince(u.approval.publicAt)) > 60 { notes.append("YouTube shows another public time.") } } else { notes.append("YouTube didn't confirm the public time. Please check it in YouTube Studio.") }
@@ -1039,7 +1088,7 @@ public actor StudioEngine {
     /// Only the owner's click. Takes a Short off the page's lists; its folder and files are left alone.
     public func removeFromList(_ id: String) async throws {
         guard var row = table[id] else { throw StudioError("There is no Short with this id.") }
-        guard row.state != .scheduled else { throw StudioError("It is scheduled on YouTube, so it stays listed until it is public.") }
+        guard row.state != .scheduled || row.publicAt == nil else { throw StudioError("It is scheduled on YouTube, so it stays listed until it is public.") }
         if !row.state.isOver {
             // Without its folder there is nothing to open, so it is stopped on the way.
             guard row.missing else { throw StudioError("Stop it first.") }

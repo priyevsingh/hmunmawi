@@ -80,7 +80,7 @@ import HmunmawiCore
     /// Addresses that are only opened in your browser, shown as text or used in an example: the app itself sends nothing there.
     static let linksOnly: Set<String> = [
         "appstoreconnect.apple.com", "apps.apple.com", "console.cloud.google.com", "platform.openai.com", "platform.claude.com",
-        "console.mistral.ai", "console.groq.com", "developers.cloudflare.com", "news.ycombinator.com", "bsky.app", "youtu.be",
+        "console.mistral.ai", "console.groq.com", "developers.cloudflare.com", "news.ycombinator.com", "bsky.app", "youtu.be", "www.youtube.com",
         "www.saashub.com", "howardhinnant.github.io", "indieappsales.com", "indiegoodies.com", "rarebigdeal.com", "apps.deals",
     ]
     /// Named in PRIVACY.md by service instead of by address.

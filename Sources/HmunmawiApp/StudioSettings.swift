@@ -88,6 +88,7 @@ struct StudioForm: View {
         Section("YouTube") {
             StudioChannelRow(studio: studio)
             if youTube { StudioPosting(studio: studio) }
+            StudioLinkRows(model: model)
         }
         Section {
             LabeledContent {

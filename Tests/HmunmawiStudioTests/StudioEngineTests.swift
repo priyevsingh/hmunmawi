@@ -62,6 +62,8 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         var next: [String] = [], covers = 0, requests: [URLRequest] = [], body: [String: String] = [:], processing = "succeeded", found = false
         var title = "", publishAt = "", openFails = false
         var lasting = true, revoke = 200, revokeError = "", reports = 0, reportStatus = 200, curve = "{\"columnHeaders\":[]}"
+        /// The rest of the channel, as answers of `videos`; and changes to video12345: how they arrive ("lost", "deaf", "no").
+        var others = "", change = "", changed: [Data] = [], privacy = "private"
         /// Runs while a piece is on its way, for example to let time pass.
         var during: (@Sendable () -> Void)?
     }
@@ -88,10 +90,21 @@ final class FakeYouTube: StudioTransport, @unchecked Sendable {
         switch (r.httpMethod, path) {
         case ("GET", "/youtube/v3/channels"):
             return answer(r, 200, "{\"items\":[{\"id\":\"\(now.channel)\",\"snippet\":{\"title\":\"My channel\"},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUone\"}}}]}")
+        case ("GET", "/youtube/v3/videos") where url.query()!.contains("maxHeight"): return answer(r, 200, "{\"items\":[\(now.others)]}")
+        case ("PUT", "/youtube/v3/videos"):
+            if now.change == "no" { return answer(r, 403, "{\"error\":{\"message\":\"Not allowed\"}}") }
+            if now.change != "deaf" {
+                let j = try JSONSerialization.jsonObject(with: r.httpBody!) as! [String: Any], status = j["status"] as! [String: Any]
+                s.change { $0.changed.append(r.httpBody!); $0.publishAt = status["publishAt"] as? String ?? ""; if let t = (j["snippet"] as? [String: Any])?["title"] as? String { $0.title = t } }
+            }
+            if now.change == "lost" { throw URLError(.networkConnectionLost) }
+            return answer(r, 200)
+        case ("GET", "/youtube/v3/playlistItems") where !now.others.isEmpty && url.query()!.contains("part=contentDetails"):
+            return answer(r, 200, "{\"items\":[{\"contentDetails\":{\"videoId\":\"video12345\"}}]}")
         case ("GET", "/youtube/v3/playlistItems"):
             return answer(r, 200, now.found ? "{\"items\":[{\"snippet\":{\"title\":\"\(now.title)\",\"publishedAt\":\"2099-01-01T00:00:00Z\"},\"contentDetails\":{\"videoId\":\"video12345\"}}]}" : "{\"items\":[]}")
         case ("GET", "/youtube/v3/videos"):
-            return answer(r, 200, "{\"items\":[{\"id\":\"video12345\",\"statistics\":{\"viewCount\":\"41\"},\"status\":{\"privacyStatus\":\"private\",\"publishAt\":\"\(now.publishAt)\",\"selfDeclaredMadeForKids\":false},\"processingDetails\":{\"processingStatus\":\"\(now.processing)\"}}]}")
+            return answer(r, 200, "{\"items\":[{\"id\":\"video12345\",\"statistics\":{\"viewCount\":\"41\"},\"snippet\":{\"title\":\"\(now.title)\",\"categoryId\":\"28\",\"tags\":[\"kept\"]},\"status\":{\"privacyStatus\":\"\(now.privacy)\",\"publishAt\":\"\(now.publishAt)\",\"embeddable\":false,\"license\":\"youtube\",\"publicStatsViewable\":true,\"selfDeclaredMadeForKids\":false},\"processingDetails\":{\"processingStatus\":\"\(now.processing)\"}}]}")
         case ("POST", "/upload/youtube/v3/thumbnails/set"): s.change { $0.covers += 1 }; return answer(r, 200)
         case ("POST", "/upload/youtube/v3/videos"):
             if now.openFails { throw URLError(.timedOut) }

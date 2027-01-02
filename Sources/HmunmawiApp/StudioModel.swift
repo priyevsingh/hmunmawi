@@ -214,6 +214,11 @@ final class StudioModel {
     var signing: Bool { signTask != nil }
     var signTask: Task<YouTubeSignedIn, any Error>?
     var signAddress: URL?
+    /// Shorts on the channel that weren't made here, posting days without one, and whether videos on YouTube may be changed.
+    var elsewhere: [ChannelShort] = []
+    var emptyDays: [Date] = []
+    var mayChange = false
+    @ObservationIgnored var dayWatch: Task<Void, Never>?
     /// Whether percent watched can be read.
     var watchedState = WatchedState.unknown
     /// The page is the one on screen (the window may still be behind others).
@@ -248,7 +253,7 @@ final class StudioModel {
         defer { opening = nil }
         let e = try await t.value
         guard StudioPrefs.isOn else { closing = Task { await e.close() }; resting = e; throw StudioError("Studio is off.") }
-        if engine == nil { engine = e; resting = nil; listen(e); watchPower(e); load() }
+        if engine == nil { engine = e; resting = nil; listen(e); watchPower(e); load(); watchDays() }
         return e
     }
 
@@ -282,7 +287,7 @@ final class StudioModel {
     func setOn(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: StudioPrefs.onKey)
         if on { Task { await act { _ = $0 } } } else {
-            pickup = nil; cancelSignIn(); watchedState = .unknown; StudioFlow.shared.stop()
+            pickup = nil; cancelSignIn(); dayWatch?.cancel(); elsewhere = []; emptyDays = []; mayChange = false; watchedState = .unknown; StudioFlow.shared.stop()
             for w in powerWatch { NotificationCenter.default.removeObserver(w) }
             powerWatch = []
             // Kept: a paid call is left to finish, and it says so here.
@@ -490,6 +495,7 @@ final class StudioModel {
         await refresh()
         if short == nil, let open = rows.first(where: { !$0.state.isOver && !$0.missing }) { await open_(open.id, remember: false) }
         await readResults()
+        await readChannel()
     }
 
     /// Pages looked at before this one, newest last; nil is the new-Short page. Back walks it.

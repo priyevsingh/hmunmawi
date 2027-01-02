@@ -18,6 +18,10 @@ All notable changes to Hmunmawi are listed here, newest first. Version numbers f
 - With your own key: one picture, then four clips, each started by your click with its highest price on the button. A monthly limit ($10 until you change it), counted before every call. A call that may have gone through is never repeated by itself, and what you paid for is fetched after a restart, a Stop or with Studio off.
 - **Make Shorts by itself** (off): at most one Short a day, when a posting time in the next 7 days has none, inside your limit, up to Watch. Uploading always waits for your yes.
 - Screen recordings of your app inside a Short, and the App demo kind.
+- Your own video as a Short: captions from what you say, even sound, end card and schedule; the AI mark is asked for each one.
+- Change the time or text of a scheduled Short, or take it off the schedule, after you allow one extra Google right. Each change is read back from YouTube.
+- The other Shorts on your channel, posting days without a Short (with one notification the day before), a related-video reminder, and an App Store link per app for your channel.
+- "What works": from 20 public Shorts on, what clearly stands out by percent watched.
 - Scenes by app mood, kinds of Short, three first lines to choose from and hints before anything is made.
 - An app update waits for a running upload or paid call, and Quit asks first.
 

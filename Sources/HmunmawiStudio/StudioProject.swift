@@ -10,9 +10,11 @@ public struct StudioProject: Codable, Sendable {
         /// A short note above the captions.
         public var label: String?
         public var screen: Screen?
+        /// The owner's own video: all of it is used, in normal colours, and without a line the captions show what was heard.
+        public var own: Bool?
 
-        public init(file: String, line: String, label: String? = nil, screen: Screen? = nil) {
-            self.file = file; self.line = line; self.label = label; self.screen = screen
+        public init(file: String, line: String, label: String? = nil, screen: Screen? = nil, own: Bool? = nil) {
+            self.own = own; self.file = file; self.line = line; self.label = label; self.screen = screen
         }
     }
 

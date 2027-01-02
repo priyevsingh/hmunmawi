@@ -9,7 +9,7 @@ enum StudioCommands {
     static let off = "Studio is off. The owner can switch it on in Settings → Studio."
     static let noKey = "The owner makes videos on a website, so nothing was started or paid. Use studio-prompt and the video website instead."
     /// Engine steps the page has and agents don't, on purpose.
-    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "removeFromList", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow", "stillFits", "useFromFlow"]
+    static let ownerOnly: Set<String> = ["show", "lookedAgain", "yes", "setCover", "settle", "found", "removeFromList", "clean", "importPicture", "pay", "looked", "byOwner", "keepOld", "relatedDone", "reschedule", "unschedule", "mayStartByItself", "pickByItself", "flowStarts", "addFromFlow", "stillFits", "useFromFlow"]
 
     /// Why an agent may not let Studio open Flow. The first check is the owner's, on the page, where the notice is.
     static var flowRefusal: String? {
@@ -27,7 +27,7 @@ enum StudioCommands {
             case "studio-status":
                 if args["id"] != nil { return try await answer(try await pick(args, e), e) }
                 let rows = studio.rows.isEmpty ? await e.rows() : studio.rows
-                return ["ok": true, "result": ["shorts": rows.filter { !$0.state.isOver || $0.state == .scheduled }.prefix(50).map(row), "over": rows.count { $0.state.isOver },
+                return ["ok": true, "result": ["shorts": rows.filter { !$0.state.isOver || $0.state == .scheduled }.prefix(50).map(row), "over": rows.count { $0.state.isOver }, "posting_days_without_a_short": (await e.emptyDays() ?? []).map(\.localDay),
                                                "next_step": rows.contains { !$0.state.isOver } ? "studio-status id=<id> says what is next for one Short." : "studio-topics for ideas, then studio-new."] as [String: Any]]
             case "studio-topics":
                 guard let model = AppDelegate.model ?? testModel else { return bad("The app isn't ready yet.") }
@@ -146,8 +146,16 @@ enum StudioCommands {
                     return try await answer(try await e.moveScreen(s.id, clip: at ?? now.clip, word: args["word"] ?? now.word ?? "", until: until ?? now.until, start: start), e)
                 }
                 return try await answer(try await e.setPicture(s.id, try allowed(file), clip: at, word: args["word"], until: until, start: start), e)
+            case "studio-own":
+                guard let file = args["file"], let app = args["app"], let title = args["title"], ["yes", "no"].contains(args["ai"] ?? "") else {
+                    return bad("Give file=</full/path>, app=<name>, title=<title> and ai=<yes|no>: yes when it shows realistic people or scenes made or changed with AI.")
+                }
+                let s = try await e.own(app: app, title: title, file: try allowed(file), aiMade: args["ai"] == "yes")
+                await studio.addIcon(s.id, e)
+                return try await answer(try await e.useClips(s.id, s.clips.compactMap { $0?.picture }), e)
             case "studio-edit":
                 var s = try await pick(args, e)
+                if let w = args["words"] { return try await answer(try await e.setWords(s.id, w), e) }
                 if let n = try clip(args["redo_clip"], s) { return try await answer(try await e.redoClip(s.id, n), e) }
                 var at: Date?
                 if let t = args["time"] {
@@ -168,7 +176,7 @@ enum StudioCommands {
                 r["video"] = folder.appending(path: StudioFolder.videoName).path
                 r["cover"] = folder.appending(path: StudioFolder.coverName).path
                 r["about"] = s.about
-                r["ai_mark"] = true
+                r["ai_mark"] = s.own == true ? s.aiMade ?? true : true
                 r["made_for_kids"] = StudioPrefs.kids.map { $0 as Any } ?? NSNull()
                 return ["ok": true, "result": r]
             case "studio-save": return try await answer(try await e.save(try await pick(args, e).id), e)
@@ -193,7 +201,13 @@ enum StudioCommands {
                     do { r["where_viewers_stopped"] = try await e.whereTheyStopped(s.id)?.text ?? "YouTube has no numbers on this yet." } catch { r["where_viewers_stopped"] = StudioModel.plain(error) }
                     return ["ok": true, "result": r]
                 }
-                return ["ok": true, "result": await e.rows().filter { $0.state == .public }.prefix(50).map(row)]
+                let rows = await e.rows(), made = rows.filter { $0.state == .public }
+                let others: [[String: Any]] = (StudioPrefs.youTube ? await e.elsewhere() : []).prefix(100).map { s in
+                    ["video_id": s.id, "title": s.title, "state": s.isPublic ? "public" : "scheduled", "public_time": s.publicAt?.formatted(.iso8601) ?? NSNull(), "views": s.views ?? NSNull()]
+                }
+                let found = StudioLearning.findings(rows).map(\.text)
+                return ["ok": true, "result": ["made_here": made.prefix(50).map(row), "others_on_the_channel": others,
+                                               "what_works": found.isEmpty ? ["\(StudioLearning.counted(rows).count) of \(StudioLearning.needed) Shorts with numbers so far, or nothing stands out yet."] : found] as [String: Any]]
             case "studio-cost":
                 if StudioPrefs.withKey || studio.money.auto != nil {
                     await studio.readMoney()
@@ -363,7 +377,7 @@ enum StudioCommands {
         case .finishing: ("app", "The app is finishing the video; studio-status shows how far it is.")
         case .ready: ("owner", "studio-preview, then studio-publish (the owner decides on the Studio page) or studio-save.")
         case .approved, .uploading: ("app", "The app is uploading the video.")
-        case .scheduled: ("nobody", "It is on YouTube and stays private until its time. Changes are made in YouTube Studio.")
+        case .scheduled: ("nobody", "It is on YouTube and stays private until its time. The owner changes it on the Studio page or in YouTube Studio.")
         case .public: ("nobody", "It is public. studio-results shows the views and how much was watched.")
         case .saved: ("nobody", "The video is saved in its folder. studio-finish opens it again.")
         case .stopped: ("agent or owner", "Stopped. studio-finish carries on.")

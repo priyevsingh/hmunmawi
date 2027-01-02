@@ -15,6 +15,8 @@ public enum ShortState: String, Codable, Sendable, CaseIterable {
 public struct Short: Codable, Sendable, Equatable, Identifiable {
     public static let fileName = "short.json"
     public static let clipCount = 4
+    /// Most characters of the words said in an own video.
+    public static let ownWords = 8_000
 
     public struct Line: Codable, Sendable, Equatable {
         /// What the presenter says in this clip.
@@ -139,6 +141,14 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
     public var publicAt: Date?
     public var checks: Checks?
     public var upload: Upload?
+    /// The owner's own video instead of a presenter: one clip, captions from what is said. Missing: made with a presenter.
+    public var own: Bool?
+    /// Whether it shows realistic people or scenes made with AI. Missing counts as yes.
+    public var aiMade: Bool?
+    /// The related video was set by hand, or isn't wanted.
+    public var related: Bool?
+    /// On YouTube, private, and taken off the schedule.
+    public var held: Bool?
     /// Things worth saying that don't stop anything.
     public var note: String?
 
@@ -164,7 +174,7 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
         func name(_ s: String?) -> Bool { s.map { !$0.isEmpty && $0.count <= 120 && !$0.contains("/") && !$0.hasPrefix(".") } ?? true }
         return id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } && !id.isEmpty
             && app.count <= 200 && topic.count <= 500 && look.count <= 1_000 && title.count <= 500 && about.utf8.count <= 20_000
-            && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
+            && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= (own == true ? Short.ownWords : 1_000) && ($0.label?.count ?? 0) <= 200 }
             && (kind?.count ?? 0) <= 40 && (openings?.count ?? 0) <= 5 && (openings ?? []).allSatisfy { $0.count <= 1_000 }
             && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200 && (fromFlow?.media.count ?? 0) <= 200
             && name(picture) && name(icon) && name(screen?.picture) && name(screen?.video) && (clips + [kept]).allSatisfy { name($0?.file) && name($0?.picture) }
@@ -185,7 +195,7 @@ public struct Approval: Codable, Sendable, Equatable {
     public var channelID: String
     public var channelTitle: String
     public var madeForKids: Bool
-    /// Always on: these videos are made with AI.
+    /// On for everything a presenter was made for; off only for the owner's own video, when they said so.
     public var aiMark = true
 }
 
@@ -196,6 +206,8 @@ public enum StudioRules {
     public static let leadTime: TimeInterval = 15 * 60
     public static let freeBytesNeeded: Int64 = 2_000_000_000
     public static let maxFileBytes = 500_000_000
+    /// An own video may come straight from an iPhone in full size.
+    public static let maxOwnBytes = 2_000_000_000
     public static let pictureEndings: Set<String> = ["png", "jpg", "jpeg", "heic"], clipEndings: Set<String> = ["mp4", "mov", "m4v"]
 
     public static func textProblem(title: String, about: String) -> String? {

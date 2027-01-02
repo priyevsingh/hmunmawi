@@ -36,19 +36,28 @@ extension StudioModel {
     nonisolated static func signInInUse() -> String? { StudioPrefs.ownGoogle ? StudioGoogle.saved() : savedSignIn() }
 
     /// Opens Google's page in the owner's browser and waits for the answer. True when connected, false when cancelled.
-    func signIn(_ client: GoogleClient, transport: any StudioTransport = StudioNetwork(), browse: @escaping @MainActor (URL) -> Bool = StudioModel.browse) async throws -> Bool {
+    func signIn(_ client: GoogleClient, changes: Bool = false, transport: any StudioTransport = StudioNetwork(), browse: @escaping @MainActor (URL) -> Bool = StudioModel.browse) async throws -> Bool {
         guard signTask == nil else { return false }
         guard !uploading else { throw StudioError(Self.uploadingText) }
-        let t = Task { try await YouTubeSignIn(transport: transport).run(client) { url in await self.goToGoogle(url, browse) } }
+        // A right that was allowed before is asked for again, so signing in anew never takes it away.
+        let ask = changes || mayChange
+        // To add a right, the sign-in in use must be the same channel's; it stays as it is unless the new one can do all it can.
+        let old = changes ? try? await YouTubeClient(signIn: { Self.signInInUse() }, transport: transport).channel().id : nil
+        let t = Task { try await YouTubeSignIn(transport: transport).run(client, changes: ask) { url in await self.goToGoogle(url, browse) } }
         signTask = t
         defer { signTask = nil; signAddress = nil }
         do {
             let done = try await t.value
             guard !t.isCancelled, StudioPrefs.isOn else { return false }
             guard !uploading else { throw StudioError(Self.uploadingText) }
+            if changes {
+                guard done.mayChange else { throw StudioError("Changing videos wasn't allowed, so everything stays as it was.") }
+                guard old == nil || old == done.channel.id else { throw StudioError("That is another channel (“\(done.channel.title)”), so everything stays as it was. Choose the Google Account of your channel.") }
+                guard done.readsWatched || watchedState != .fine else { throw StudioError("The reports weren't allowed this time, so everything stays as it was. Sign in again and allow everything.") }
+            }
             try await Task.detached { do { try StudioGoogle.save(done.signIn) } catch { throw StudioError("The sign-in can't be saved in your Keychain.") } }.value
             UserDefaults.standard.set("own", forKey: "HMStudioGoogle"); UserDefaults.standard.set(true, forKey: "HMStudioYouTube")
-            channelName = done.channel.title; watchedState = .unknown
+            channelName = done.channel.title; watchedState = .unknown; mayChange = done.mayChange
             await engine?.newSignIn()
             settingsChanged()
             return true
@@ -76,7 +85,7 @@ extension StudioModel {
         guard !uploading else { return Self.uploadingText }
         let gone = await Task.detached { StudioGoogle.forget() }.value
         UserDefaults.standard.removeObject(forKey: "HMStudioGoogle")
-        watchedState = .unknown
+        watchedState = .unknown; mayChange = false; elsewhere = []; emptyDays = []
         withoutYouTube()
         await engine?.newSignIn()
         return gone ? nil : "Studio no longer uses the sign-in, but it is still in your Keychain. End it in your Google Account under third-party connections."
@@ -99,6 +108,8 @@ struct StudioYouTubeSheet: View {
     let studio: StudioModel
     /// Straight to the steps, also when a sign-in is in use already.
     var guided = false
+    /// Also asks for the right to change videos that are on YouTube already.
+    var changes = false
     enum Stage { case asking, steps, connected }
     @State var stage = Stage.asking
     @State var problem: String?
@@ -107,13 +118,14 @@ struct StudioYouTubeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(stage == .steps ? "Connect your YouTube channel" : "Your YouTube channel").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(changes ? "Let Studio change scheduled Shorts" : stage == .steps ? "Connect your YouTube channel" : "Your YouTube channel").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if changes, stage == .steps { Text("Google asks you once more, with one extra permission: to edit your YouTube videos. Studio uses it only when you press a button to change or unschedule a Short.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             switch stage {
             case .asking:
                 HStack { ProgressView().controlSize(.small); Text("Asking YouTube…").foregroundStyle(.secondary) }
                 HStack { Spacer(); Button("Cancel") { dismiss() } }
             case .steps:
-                StudioGoogleSteps(studio: studio, problem: $problem, connected: { stage = .connected }, skip: guided ? nil : { studio.withoutYouTube(); dismiss() }, cancel: { dismiss() })
+                StudioGoogleSteps(studio: studio, changes: changes, problem: $problem, connected: { stage = .connected }, skip: guided ? nil : { studio.withoutYouTube(); dismiss() }, cancel: { dismiss() })
             case .connected:
                 Label("\(studio.channelName ?? "Your channel") is connected", systemImage: "checkmark.circle.fill").foregroundStyle(Brand.good)
                 StudioPosting(studio: studio)
@@ -135,6 +147,7 @@ struct StudioYouTubeSheet: View {
 /// Three steps at Google, then one button. Nothing is sent until that button is pressed.
 struct StudioGoogleSteps: View {
     let studio: StudioModel
+    var changes = false
     @Binding var problem: String?
     let connected: () -> Void
     var skip: (() -> Void)?
@@ -208,7 +221,8 @@ struct StudioGoogleSteps: View {
         }
         .task {
             guard known == nil, !other else { return }
-            known = await Task.detached { StudioGoogle.saved().flatMap { try? GoogleClient(json: Data($0.utf8)) } }.value
+            let any = changes
+            known = await Task.detached { (StudioGoogle.saved() ?? (any ? StudioModel.savedSignIn() : nil)).flatMap { try? GoogleClient(json: Data($0.utf8)) } }.value
         }
         .task { await look() }
         // Back from the browser, the file is there.
@@ -239,7 +253,7 @@ struct StudioGoogleSteps: View {
 
     private func go(_ client: GoogleClient) {
         problem = nil
-        Task { do { if try await studio.signIn(client) { id = ""; secret = ""; connected() } } catch { problem = StudioModel.plain(error) } }
+        Task { do { if try await studio.signIn(client, changes: changes) { id = ""; secret = ""; connected() } } catch { problem = StudioModel.plain(error) } }
     }
 }
 

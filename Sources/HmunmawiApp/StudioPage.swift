@@ -21,7 +21,7 @@ struct StudioPage: View {
                 }
                 KitCard { hero.frame(minHeight: 430) }
                 StudioHow(studio: studio)
-                if !studio.rows.isEmpty || studio.money.auto != nil {
+                if !studio.rows.isEmpty || studio.money.auto != nil || !studio.elsewhere.isEmpty || !studio.emptyDays.isEmpty {
                     HStack(alignment: .top, spacing: 16) { StudioComing(studio: studio); StudioResults(studio: studio) }
                 }
             }
@@ -253,6 +253,7 @@ private struct StudioIdea: View {
     /// The scene filled in here; typed text differs from it and is never replaced.
     @State private var scene = ""
     @State private var facts = ""
+    @State private var filming = false
     // The credits line follows the chosen account and its numbers.
     @AppStorage(StudioPrefs.accountsKey) private var storedAccounts = Data()
     @AppStorage(StudioPrefs.accountKey) private var chosenAccount = ""
@@ -317,8 +318,11 @@ private struct StudioIdea: View {
                 if !own { Button(typing ? "Let it write the words" : "Write the words myself") { typing.toggle(); openLines() } }
                 // With the owner's key the app builds the request itself.
                 if !StudioPrefs.withKey { Button(own ? "Use the standard prompt" : "Use my own prompt") { own.toggle(); typing = own; openLines() }.accessibilityIdentifier("studio.own") }
-                if let short { StudioStop(studio: studio, id: short.id) }
+                if let short { StudioStop(studio: studio, id: short.id) } else if !typing {
+                    Button("Use my own video") { filming = true }.accessibilityIdentifier("studio.ownVideo")
+                }
             }
+            .sheet(isPresented: $filming) { StudioOwnSheet(studio: studio, apps: StudioModel.apps(model), app: app) }
             if let b = studio.busy { HStack { ProgressView().controlSize(.small); Text(b).foregroundStyle(.secondary) } } else if let c = credits { Text(c).foregroundStyle(.secondary) }
             StudioAccountBar(studio: studio)
         } right: {
@@ -574,6 +578,7 @@ private struct StudioWatch: View {
     let isActive: Bool
     @State private var change = Change.none
     @State private var texts = false
+    @State private var words = false
 
     /// With a fixed version on screen, exactly its values are shown, and its button sends exactly those.
     private var shown: ShownShort? { studio.shown }
@@ -588,9 +593,10 @@ private struct StudioWatch: View {
             switch change {
             case .none: watch
             case .pick:
-                StudioTitle(text: "What should change?", sub: "Title, text, time and app screen are free. \(newClip)")
-                HStack { Button("Title, text or time") { texts = true }; Button("App screen") { change = .screen }; Button("One clip") { change = .clip }
-                    Button("The idea") { Task { await studio.act { _ = try await $0.backToIdea(short.id) } } } }
+                StudioTitle(text: "What should change?", sub: short.own == true ? "Everything here is free." : "Title, text, time and app screen are free. \(newClip)")
+                HStack { Button("Title, text or time") { texts = true }; Button("App screen") { change = .screen }
+                    if short.own == true { Button("Captions") { words = true } } else { Button("One clip") { change = .clip }
+                    Button("The idea") { Task { await studio.act { _ = try await $0.backToIdea(short.id) } } } } }
                 Button("Keep it as it is") { change = .none }.buttonStyle(.pillProminent)
             case .screen: StudioScreen(studio: studio, short: short) { change = .none }
             case .clip:
@@ -611,6 +617,7 @@ private struct StudioWatch: View {
             } else { StudioEmpty(text: "") }
         }
         .sheet(isPresented: $texts) { StudioTextEdit(studio: studio, short: short) { change = .none } }
+        .sheet(isPresented: $words) { StudioWordsEdit(studio: studio, short: short) { change = .none } }
     }
 
     @ViewBuilder private var watch: some View {
@@ -623,7 +630,7 @@ private struct StudioWatch: View {
             StudioFullText(title: "Description", text: a?.about ?? short.about)
             if let a {
                 StudioRow(title: "Goes public") { value(Self.day(a.publicAt)) }
-                StudioRow(title: "On") { value("\(a.channelTitle), marked as AI-made, \(a.madeForKids ? "made for kids" : "not made for kids")") }
+                StudioRow(title: "On") { value("\(a.channelTitle), \(a.aiMark ? "marked as AI-made" : "not marked as AI-made"), \(a.madeForKids ? "made for kids" : "not made for kids")") }
                 StudioRow(title: "Cover", align: .center) { StudioPicture(url: shown?.cover, label: "The cover", width: 40, version: studio.files?.cover ?? "") }
             } else if !StudioPrefs.youTube { StudioRow(title: "YouTube") { value("Not connected, so it is saved on this Mac") } }
         }
@@ -648,7 +655,10 @@ private struct StudioWatch: View {
 
     @ViewBuilder private var checks: some View {
         let words = short.checks?.words ?? []
-        if !words.isEmpty, words.allSatisfy({ $0 == .matches }) {
+        if short.own == true {
+            Label(short.lines.first?.text.isEmpty == false ? "The captions come from what was heard. Read them as you watch; “Change something” corrects them." : "No words were heard, so there are no captions. If you speak in it, check the spoken language in Studio settings.", systemImage: "captions.bubble")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if !words.isEmpty, words.allSatisfy({ $0 == .matches }) {
             Label("Words, captions and sound checked. The first picture is the cover.", systemImage: "checkmark").foregroundStyle(Brand.good).font(.callout)
         } else {
             ForEach(words.indices, id: \.self) { i in
@@ -774,13 +784,15 @@ private struct StudioDone: View {
             case .saved: StudioTitle(text: "Saved in your Shorts folder", sub: "Nothing was uploaded.")
             case .stopped: StudioTitle(text: "Stopped", sub: short.note ?? "You can carry on where you stopped.")
             case .public: StudioTitle(text: "It is public", sub: short.title)
-            default: StudioTitle(text: short.publicAt.map { "Scheduled for \(StudioWatch.day($0))" } ?? "Scheduled", sub: "It stays private until then. To stop it, open it in YouTube Studio.")
+            case .scheduled where short.held == true: StudioTitle(text: "Off the schedule", sub: "It is on YouTube, private and without a public time.")
+            default: StudioTitle(text: short.publicAt.map { "Scheduled for \(StudioWatch.day($0))" } ?? "Scheduled", sub: studio.mayChange ? "It stays private until then." : "It stays private until then. To stop it, open it in YouTube Studio.")
             }
             if short.state != .stopped, let n = short.note { Text(n).foregroundStyle(.secondary) }
             if short.state == .public {
                 if let r = studio.rows.first(where: { $0.id == short.id }), r.views != nil { Text(StudioResults.numbers(r)).font(.title3) }
                 if StudioPrefs.youTube { StudioDropOff(studio: studio, id: short.id) }
             }
+            if short.state.isOnYouTube, StudioPrefs.youTube { StudioAfter(studio: studio, short: short) }
             HStack {
                 if short.state == .stopped { Button("Carry on") { Task { await studio.act { _ = try await $0.carryOn(short.id) } } }.buttonStyle(.pillProminent) }
                 if short.state == .stopped { Button("Make a new one") { next() } } else { Button("Make the next one") { next() }.buttonStyle(.pillProminent) }
@@ -788,7 +800,7 @@ private struct StudioDone: View {
                     Button("Show in Finder") { if let f = studio.folder { NSWorkspace.shared.activateFileViewerSelecting([f.appending(path: StudioFolder.videoName)]) } }
                     Button("Back") { Task { await studio.act { _ = try await $0.carryOn(short.id) } } }
                 }
-                if short.state == .stopped || short.state == .saved { StudioRemove(studio: studio, id: short.id) }
+                if short.state == .stopped || short.state == .saved || short.held == true { StudioRemove(studio: studio, id: short.id) }
                 if short.state.isOnYouTube || short.upload?.unknown == true { StudioTube(short: short) }
                 if short.state.isOnYouTube, short.upload?.coverDone == nil, !studio.settingCover { Button("Set the cover") { Task { await studio.act { _ = try await $0.setCover(short.id) } } } }
             }
@@ -866,7 +878,8 @@ private struct StudioComing: View {
             CardHeader(symbol: "calendar", title: "Coming up", tint: Brand.Category.video,
                        info: "Every Short that isn't public yet: unfinished, ready, scheduled, saved or stopped.\nSource: your Shorts folder on this Mac\nAs of: now")
             StudioLostAuto(studio: studio)
-            if rows.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
+            StudioEmptyDays(studio: studio)
+            if rows.isEmpty, !studio.elsewhere.contains(where: { !$0.isPublic }) { Text("Nothing yet").foregroundStyle(.secondary) }
             ForEach(all ? rows : Array(rows.prefix(8))) { r in
                 HStack { Button { Task { await studio.open_(r.id) } } label: {
                     HStack { StudioRowName(title: r.title.isEmpty ? "New Short" : r.title, open: studio.short?.id == r.id); if studio.money.auto?.id == r.id { Text("by itself").font(.callout).foregroundStyle(.secondary) }; Spacer(); Text(Self.state(r)).foregroundStyle(r.missing || r.state == .problem ? Brand.caution : Brand.secondaryText) }.contentShape(.rect)
@@ -877,6 +890,7 @@ private struct StudioComing: View {
                 }
             }
             if rows.count > 8 { Button(all ? "Show fewer" : "Show all \(rows.count)") { all.toggle() }.controlSize(.small) }
+            StudioChannelComing(studio: studio)
             if !studio.old.isEmpty {
                 HStack {
                     Text("\(studio.old.count) finished Short\(studio.old.count == 1 ? "" : "s") older than 30 days").font(.callout).foregroundStyle(.secondary)
@@ -892,7 +906,7 @@ private struct StudioComing: View {
     static func state(_ r: ShortRow) -> String {
         if r.missing { return "Folder not found" }
         switch r.state {
-        case .scheduled: return r.publicAt?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) ?? "Scheduled"
+        case .scheduled: return r.publicAt?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) ?? "Off the schedule"
         case .idea: return "Idea"
         case .picture: return "At the picture"
         case .clips: return "At the clips"
@@ -923,6 +937,7 @@ struct StudioResults: View {
             }
             if rows.count > 8 { Button(all ? "Show fewer" : "Show all \(rows.count)") { all.toggle() }.controlSize(.small) }
             if StudioPrefs.youTube, !rows.isEmpty { StudioWatchedNote(studio: studio) }
+            StudioChannelResults(studio: studio)
         }
     }
 

@@ -109,6 +109,9 @@ public struct StudioScenes: Sendable {
 }
 
 /// How the four lines are built. Saved as text: a file from a newer version with another kind still opens.
+/// Name under which own videos are kept beside the kinds of script.
+extension ShortKind { public static let ownKey = "own" }
+
 public enum ShortKind: String, CaseIterable, Sendable, Identifiable {
     case talk, problem, news, demo
     public var id: String { rawValue }

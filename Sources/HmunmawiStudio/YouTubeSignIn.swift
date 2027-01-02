@@ -50,6 +50,8 @@ public struct YouTubeSignedIn: Sendable {
     public let channel: YouTubeChannel
     /// The owner also allowed the reports (percent watched).
     public let readsWatched: Bool
+    /// The owner also allowed changing videos.
+    public let mayChange: Bool
 }
 
 /// Guided sign-in as Google describes it for desktop apps: the user's own browser, an answer to an address on this Mac only,
@@ -72,20 +74,20 @@ public struct YouTubeSignIn: Sendable {
     }
     static func challenge(_ verifier: String) -> String { web64(Data(SHA256.hash(data: Data(verifier.utf8)))) }
 
-    static func address(_ client: GoogleClient, back: String, state: String, verifier: String) -> URL {
+    static func address(_ client: GoogleClient, back: String, state: String, verifier: String, changes: Bool = false) -> URL {
         var c = URLComponents(string: page)!
-        c.queryItems = ["client_id": client.id, "redirect_uri": back, "response_type": "code", "scope": (YouTubeClient.needed + [YouTubeClient.reports]).joined(separator: " "),
+        c.queryItems = ["client_id": client.id, "redirect_uri": back, "response_type": "code", "scope": (YouTubeClient.needed + [YouTubeClient.reports] + (changes ? [YouTubeClient.changing] : [])).joined(separator: " "),
                         "code_challenge": challenge(verifier), "code_challenge_method": "S256", "state": state].sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         return c.url!
     }
 
     /// Opens Google's page through `open` and waits for the answer. Cancelling the task closes the door at once.
-    public func run(_ client: GoogleClient, open: @escaping @Sendable (URL) async -> Void) async throws -> YouTubeSignedIn {
+    public func run(_ client: GoogleClient, changes: Bool = false, open: @escaping @Sendable (URL) async -> Void) async throws -> YouTubeSignedIn {
         let state = try Self.random(), verifier = try Self.random(48)
         let door = try await SignInDoor.open(state: state)
         defer { door.close() }
         let back = "http://127.0.0.1:\(door.port)"
-        await open(Self.address(client, back: back, state: state, verifier: verifier))
+        await open(Self.address(client, back: back, state: state, verifier: verifier, changes: changes))
         let wait = wait
         let code = try await withThrowingTaskGroup(of: String.self) { g in
             g.addTask { try await door.answer() }
@@ -107,7 +109,7 @@ public struct YouTubeSignIn: Sendable {
         }
         let signIn = String(decoding: try JSONSerialization.data(withJSONObject: ["client_id": client.id, "client_secret": client.secret, "refresh_token": refresh], options: [.sortedKeys]), as: UTF8.self)
         let channel = try await YouTubeClient(signIn: { signIn }, transport: transport).channel()
-        return YouTubeSignedIn(signIn: signIn, channel: channel, readsWatched: YouTubeClient.mayReadReports(rights))
+        return YouTubeSignedIn(signIn: signIn, channel: channel, readsWatched: YouTubeClient.mayReadReports(rights), mayChange: YouTubeClient.mayChange(rights))
     }
 
     /// Ends the sign-in at Google too. Google then ends every sign-in of the same project.

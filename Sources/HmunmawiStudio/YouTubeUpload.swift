@@ -45,7 +45,7 @@ public actor YouTubeClient {
     public func forget() { pass = nil; turn += 1 }
     func clock() -> Date { now() }
 
-    private static func object(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:] }
+    static func object(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:] }
 
     static func reason(_ data: Data, _ status: Int) -> String {
         let e = object(data)["error"] as? [String: Any]
@@ -64,7 +64,7 @@ public actor YouTubeClient {
         return r
     }
 
-    private func access() async throws -> (token: String, rights: Set<String>) {
+    func access() async throws -> (token: String, rights: Set<String>) {
         if let pass, pass.until > now() { return (pass.token, pass.rights) }
         guard let text = signIn(), let info = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let id = info["client_id"] as? String, let secret = info["client_secret"] as? String, let refresh = info["refresh_token"] as? String else {
@@ -105,7 +105,7 @@ public actor YouTubeClient {
         return try await transport.send(r)
     }
 
-    private func read(_ path: String, _ query: [String: String]) async throws -> [[String: Any]] {
+    func read(_ path: String, _ query: [String: String]) async throws -> [[String: Any]] {
         let (data, answer) = try await call("GET", "/youtube/v3/" + path, query)
         guard answer.statusCode == 200 else { throw YouTubeProblem(text: "YouTube answered: \(Self.reason(data, answer.statusCode))", status: answer.statusCode) }
         return Self.object(data)["items"] as? [[String: Any]] ?? []
@@ -161,7 +161,7 @@ public actor YouTubeClient {
     static func description(_ a: Approval) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "snippet": ["title": a.title, "description": a.about, "categoryId": "22"],
-            "status": ["privacyStatus": "private", "publishAt": a.publicAt.formatted(.iso8601), "containsSyntheticMedia": true,
+            "status": ["privacyStatus": "private", "publishAt": a.publicAt.formatted(.iso8601), "containsSyntheticMedia": a.aiMark,
                        "selfDeclaredMadeForKids": a.madeForKids] as [String: Any]], options: [.sortedKeys])
     }
 
@@ -217,14 +217,14 @@ public actor YouTubeClient {
         return try await put(session, "bytes \(from)-\(from + Int64(piece.count) - 1)/\(total)", piece)
     }
 
-    struct Seen: Sendable, Equatable { var isPrivate: Bool; var publishAt: Date?; var kids: Bool?; var processing: String?; var privacy: String? }
+    struct Seen: Sendable, Equatable { var isPrivate: Bool; var publishAt: Date?; var kids: Bool?; var processing: String?; var privacy: String?; var title: String? }
     /// Reads back what YouTube kept. Nil: the video isn't there.
     func look(_ id: String) async throws -> Seen? {
-        guard let item = try await read("videos", ["part": "status,processingDetails", "id": id]).first else { return nil }
+        guard let item = try await read("videos", ["part": "snippet,status,processingDetails", "id": id]).first else { return nil }
         let s = item["status"] as? [String: Any]
         return Seen(isPrivate: s?["privacyStatus"] as? String == "private", publishAt: (s?["publishAt"] as? String).flatMap(Self.date),
                     kids: s?["selfDeclaredMadeForKids"] as? Bool, processing: (item["processingDetails"] as? [String: Any])?["processingStatus"] as? String,
-                    privacy: s?["privacyStatus"] as? String)
+                    privacy: s?["privacyStatus"] as? String, title: (item["snippet"] as? [String: Any])?["title"] as? String)
     }
 
     func setCover(_ id: String, jpeg: Data) async throws {

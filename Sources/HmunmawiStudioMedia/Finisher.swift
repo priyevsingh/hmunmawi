@@ -28,6 +28,8 @@ public struct Finisher: Sendable {
         /// Frame (in the finished video) from which the large app screen is shown.
         var largeFrom: Int?
         var recording: Recording?
+        /// An own video: read upright, in normal colours and at an even pace, already as large as the video needs it.
+        var even: MediaFiles.Clip?
     }
     /// The app's own recording, large from `playFrom` (frame in the finished video), also through the clips after it.
     private struct Recording {
@@ -57,26 +59,33 @@ public struct Finisher: Sendable {
             let language = project.language
 
             // Only the spoken part is kept, with a little air around it.
-            let from = heard?.first.map { max(0, $0.start - 0.25) } ?? 0
-            let to = max(from + 0.2, min(clip.seconds, heard?.last.map { $0.end + 0.35 } ?? clip.seconds))
+            let own = item.own == true
+            let from = own ? 0 : heard?.first.map { max(0, $0.start - 0.25) } ?? 0
+            let to = own ? clip.seconds : max(from + 0.2, min(clip.seconds, heard?.last.map { $0.end + 0.35 } ?? clip.seconds))
+            let line = own && item.line.isEmpty ? (heard ?? []).map(\.text).joined(separator: " ") : item.line
             let frames = max(1, at(to - from))
             guard frame + frames <= 180 * Self.rate else { throw StudioError("The Short would be longer than 3 minutes.") }
             let offset = Double(frame) / Double(Self.rate) - from
 
-            let timed = Captions.times(line: item.line, heard: heard ?? [], from: from, to: to, language: language)
+            let timed = Captions.times(line: line, heard: heard ?? [], from: from, to: to, language: language)
             let end = Double(frame + frames) / Double(Self.rate)
             captions += Captions.groups(timed).map {
                 .init(start: $0.start + offset, end: min(end, $0.end + offset), text: $0.text.uppercased(with: Locale(identifier: language)))
             }
             if let heard {
                 let said = heard.map(\.text).joined(separator: " ")
-                let likeness = Captions.likeness(item.line, said, language: language)
+                let likeness = Captions.likeness(line, said, language: language)
                 checks.append(.init(state: likeness >= 0.9 ? .matches : .differs, heard: said, likeness: likeness))
             } else {
                 checks.append(.init(state: .notChecked, heard: "", likeness: 0))
             }
 
             var part = Part(clip: clip, from: from, frames: frames, firstFrame: frame)
+            if own {
+                let scale = max(CGFloat(Overlay.width) / clip.size.width, CGFloat(Overlay.height) / clip.size.height)
+                func even(_ v: CGFloat) -> CGFloat { (v * scale / 2).rounded(.up) * 2 }
+                part.even = .init(asset: clip.asset, video: clip.video, audio: clip.audio, seconds: clip.seconds, size: CGSize(width: even(clip.size.width), height: even(clip.size.height)), transform: .identity)
+            }
             if let screen = item.screen, let file = screen.video {
                 if screen.goesOn == true, let before = parts.last?.recording {
                     part.recording = before; part.largeFrom = frame
@@ -135,6 +144,7 @@ public struct Finisher: Sendable {
         if let end = project.end {
             endImage = try Overlay.endCard(end, icon: MediaFiles.picture(folder.file(end.icon, maxBytes: MediaFiles.maxPictureBytes)))
             frame += at(end.seconds)
+            guard frame <= 180 * Self.rate else { throw StudioError("With the end card the Short would be longer than 3 minutes. Use a video of at most 2 minutes 57 seconds.") }
         }
         let total = frame
 
@@ -317,7 +327,8 @@ public struct Finisher: Sendable {
             while frame < clipFrames, partIndex < 0 || frame >= parts[partIndex].firstFrame + parts[partIndex].frames {
                 partIndex += 1
                 let p = parts[partIndex]
-                pictures = try ClipPictures(p.clip, from: p.from, to: p.from + Double(p.frames) / Double(Self.rate))
+                let to = p.from + Double(p.frames) / Double(Self.rate)
+                pictures = try p.even.map { try ClipPictures(recording: p.clip, from: p.from, to: to, width: Int($0.size.width), height: Int($0.size.height)) } ?? ClipPictures(p.clip, from: p.from, to: to)
             }
             if frame < clipFrames, let r = parts[partIndex].recording, frame >= parts[partIndex].largeFrom ?? .max {
                 if film?.from != r.playFrom {
@@ -368,7 +379,7 @@ public struct Finisher: Sendable {
             image = large.composited(over: plain)
         } else {
             guard let picture = pictures?.picture(at: part.from + inClip), pictures?.failed == false else { throw StudioError("The picture of a clip can't be read to the end.") }
-            image = filled(CIImage(cvPixelBuffer: picture), part.clip)
+            image = filled(CIImage(cvPixelBuffer: picture), part.even ?? part.clip)
             if let small = part.small, inClip >= 0.3 {
                 let seen = min(1, (inClip - 0.3) / 0.25)
                 let card = seen >= 1 ? small : small.applyingFilter("CIColorMatrix", parameters: [

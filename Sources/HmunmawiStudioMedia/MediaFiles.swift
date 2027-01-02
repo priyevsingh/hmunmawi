@@ -6,7 +6,7 @@ import ImageIO
 
 /// Opens pictures and clips that came from a website or service: only the normal kinds, only within sane sizes.
 enum MediaFiles {
-    static let maxClipBytes = 500_000_000
+    static let maxClipBytes = StudioRules.maxOwnBytes   // the app keeps clips from websites far smaller
     static let maxPictureBytes = 50_000_000
 
     private static func head(_ url: URL) throws -> [UInt8] {

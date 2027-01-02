@@ -139,6 +139,19 @@ import Testing
         if turned { let top = try await grey(2.2, y: 200); #expect(top > 220) }
     }
 
+    /// An own video stays whole, also one stored on its side; only with the end card it may get too long.
+    @Test(arguments: [false, true]) func anOwnVideoStaysWhole(turned: Bool) async throws {
+        let url = try SyntheticMedia.folder()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await SyntheticMedia.clip(url.appending(path: "me.mp4"), frames: 72, width: turned ? 640 : 360, height: turned ? 360 : 640, turned: turned, tone: SyntheticMedia.sine(440, seconds: 3, amplitude: 0.05))
+        try SyntheticMedia.picture(url.appending(path: "icon.png"), width: 128, height: 128, red: 0, green: 0, blue: 1)
+        let project = StudioProject(clips: [.init(file: "me.mp4", line: "", own: true)], end: .init(icon: "icon.png", name: "Example", line: "A line", note: "A note", seconds: 1), language: "en-US", encoder: nil)
+        try JSONEncoder().encode(project).write(to: url.appending(path: StudioFolder.projectName))
+        let result = try await FinishingHelper().finish(folder: url, helper: Self.helper)
+        #expect(abs(result.seconds - 4) < 0.15 && result.captions.isEmpty)
+        #expect(result.loudness.map { abs($0 + 14.5) < 1 } ?? false)
+    }
+
     @Test func problemsAreSaidInPlainWords() async throws {
         let url = try await short()
         defer { try? FileManager.default.removeItem(at: url) }
