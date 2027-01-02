@@ -140,8 +140,12 @@ enum StudioCommands {
             case "studio-screen":
                 let s = try await pick(args, e)
                 if args["remove"] == "yes" { return try await answer(try await e.removeScreen(s.id), e) }
-                guard let file = args["file"] else { return bad("Give file=</full/path> or remove=yes.") }
-                return try await answer(try await e.setPicture(s.id, try allowed(file), clip: try clip(args["clip"], s), word: args["word"]), e)
+                let start = args["start"].map { Double($0) ?? -1 }, at = try clip(args["clip"], s), until = try clip(args["until"], s)
+                guard let file = args["file"] else {
+                    guard let now = s.screen, args["clip"] != nil || args["word"] != nil || args["until"] != nil || start != nil else { return bad("Give file=</full/path> of a screenshot or a recording, or remove=yes.") }
+                    return try await answer(try await e.moveScreen(s.id, clip: at ?? now.clip, word: args["word"] ?? now.word ?? "", until: until ?? now.until, start: start), e)
+                }
+                return try await answer(try await e.setPicture(s.id, try allowed(file), clip: at, word: args["word"], until: until, start: start), e)
             case "studio-edit":
                 var s = try await pick(args, e)
                 if let n = try clip(args["redo_clip"], s) { return try await answer(try await e.redoClip(s.id, n), e) }
@@ -317,6 +321,11 @@ enum StudioCommands {
         if s.state == .clips { r["clips_missing"] = s.clipsMissing.map { $0 + 1 } }
         if !s.warnings.isEmpty { r["warnings"] = s.warnings }
         if let k = s.kind { r["kind"] = k }
+        if let c = s.screen {
+            var shown: [String: Any] = ["clip": c.clip + 1, "until": (c.until ?? c.clip) + 1, "recording": c.video != nil]
+            shown["word"] = c.word; shown["start"] = c.start; shown["seconds"] = c.seconds
+            r["app_screen"] = shown
+        } else if s.kind == ShortKind.demo.rawValue { r["app_screen"] = "missing: give a recording with studio-screen" }
         if s.state == .idea || s.state == .picture {
             if let o = s.openings { r["first_lines_offered"] = o }
             let hints = StudioModel.shared.hints(s.lines.map(\.text), app: s.app, topic: s.topic, besides: s.id)

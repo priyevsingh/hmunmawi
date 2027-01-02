@@ -115,6 +115,30 @@ import Testing
         #expect(top[1] > 220 && bottom[1] < 120)
     }
 
+    /// Brightness of the recording rises with its time, so what is on screen says which second of it plays.
+    @Test(arguments: [false, true]) func aRecordingPlaysOnThroughTheNextClip(turned: Bool) async throws {
+        let url = try SyntheticMedia.folder()
+        defer { try? FileManager.default.removeItem(at: url) }
+        for n in ["a.mp4", "b.mp4", "c.mp4"] { try await SyntheticMedia.clip(url.appending(path: n), frames: 48, tone: SyntheticMedia.sine(440, seconds: 2, amplitude: 0.05)) }
+        // Three seconds only: its last picture stays until the clips are over. Turned: as an iPhone stores it.
+        try await SyntheticMedia.clip(url.appending(path: "app.mov"), frames: 72, width: turned ? 640 : 294, height: turned ? 294 : 640, turned: turned, tone: SyntheticMedia.sine(900, seconds: 3, amplitude: 0.9))
+        func film(_ on: Bool?) -> StudioProject.Screen { .init(image: "unused.jpg", x: 690, y: 130, width: 330, video: "app.mov", start: 0.5, goesOn: on) }
+        try JSONEncoder().encode(StudioProject(clips: [.init(file: "a.mp4", line: ""), .init(file: "b.mp4", line: "", screen: film(nil)), .init(file: "c.mp4", line: "", screen: film(true))], end: nil, language: "en-US"))
+            .write(to: url.appending(path: StudioFolder.projectName))
+        let result = try await FinishingHelper().finish(folder: url, helper: Self.helper)
+        let loud = try #require(result.loudness)
+        #expect(abs(result.seconds - 6) < 0.05 && abs(loud + 14.5) < 0.5)
+        #expect(result.peakMemoryMB < 900)
+        let video = url.appending(path: StudioFolder.videoName)
+        func grey(_ t: Double, x: Int = 540, y: Int = 1_200) async throws -> Int { Int(try await color(video, at: t, x: x, y: y)[1]) }
+        // Beside the recording is the plain background, and nothing of the presenter.
+        let side = try await grey(2.5, x: 60), sideUp = try await grey(2.5, x: 60, y: 300)
+        #expect(side < 30 && sideUp < 30)
+        let early = try await grey(2.2), later = try await grey(3.8), next = try await grey(4.2), held = try await grey(5.5), last = try await grey(5.9)
+        #expect(early + 40 < later && later < next && next <= held && abs(held - last) < 4)
+        if turned { let top = try await grey(2.2, y: 200); #expect(top > 220) }
+    }
+
     @Test func problemsAreSaidInPlainWords() async throws {
         let url = try await short()
         defer { try? FileManager.default.removeItem(at: url) }

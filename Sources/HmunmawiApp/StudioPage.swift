@@ -301,6 +301,13 @@ private struct StudioIdea: View {
                     Label($0, systemImage: "lightbulb").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if typing, let short, short.kind == ShortKind.demo.rawValue {
+                HStack(spacing: 10) {
+                    if let p = short.screen?.picture { StudioPicture(url: studio.folder?.appending(path: p), label: "Your app", width: 40) }
+                    Button(short.screen == nil ? "Choose app recording" : "Choose another recording") { Task { _ = await StudioScreen.choose(studio, short) } }.disabled(studio.busy != nil).accessibilityIdentifier("studio.recording")
+                    Text(short.screen?.video != nil ? "It fills the picture while lines 2 and 3 are said." : "Record your app on the iPhone for about 15 seconds. You can also add it before you publish.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
             HStack {
                 Button(typing ? "Make this Short" : "Write the words") { Task { await make() } }.buttonStyle(.pillProminent)
                     .disabled(studio.busy != nil || topic.isEmpty || app.isEmpty || (typing && ((look.isEmpty && StudioPrefs.usualLook.isEmpty && StudioPrefs.mood(app) == nil) || lines.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }))
@@ -705,31 +712,57 @@ private struct StudioScreen: View {
     let studio: StudioModel, short: Short
     let close: () -> Void
     @State private var clip = 0
+    @State private var until = 0
     @State private var word = ""
+    @State private var start = 0.0
+    private var film: Bool { short.screen?.video != nil }
+    private var moved: Bool {
+        guard let s = short.screen else { return false }
+        return s.clip != clip || (s.word ?? "") != word || (film && ((s.until ?? s.clip) != max(clip, until) || (s.start ?? 0) != start))
+    }
+
     var body: some View {
-        StudioTitle(text: "Pick an app screen", sub: "It fills the picture while the presenter goes on talking.")
-        HStack(spacing: 14) {
-            if let p = short.screen?.picture { StudioPicture(url: studio.folder?.appending(path: p), label: "Chosen app screen", width: 104) }
-            VStack(alignment: .leading, spacing: 10) {
-                Picker("In clip", selection: $clip) { ForEach(short.lines.indices, id: \.self) { Text("\($0 + 1)").tag($0) } }.fixedSize()
-                TextField("From this word on (optional)", text: $word).textFieldStyle(.roundedBorder).frame(width: 240).input(.short, $word)
+        StudioTitle(text: "Show your app", sub: "A screen recording plays, or a screenshot stands, while the presenter goes on talking. A recording's own sound is left out. Check that nothing private is in it.")
+        HStack(alignment: .top, spacing: 14) {
+            if let p = short.screen?.picture { StudioPicture(url: studio.folder?.appending(path: p), label: film ? "Chosen recording" : "Chosen app screen", width: 104) }
+            if short.screen != nil {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("In clip", selection: $clip) { ForEach(short.lines.indices, id: \.self) { Text("\($0 + 1)").tag($0) } }.fixedSize()
+                    if film {
+                        Picker("Until the end of clip", selection: Binding(get: { max(clip, until) }, set: { until = $0 })) { ForEach(Array(short.lines.indices.dropFirst(clip)), id: \.self) { Text("\($0 + 1)").tag($0) } }.fixedSize()
+                    }
+                    TextField(film ? "From this word on (empty: at once)" : "From this word on (optional)", text: $word).textFieldStyle(.roundedBorder).frame(width: 260).input(.short, $word)
+                    if film, let all = short.screen?.seconds, all > 2 {
+                        Stepper("Start at second \(Int(start)) of \(Int(all))", value: $start, in: 0...max(0, (all - 1).rounded(.down)), step: 1).fixedSize()
+                    }
+                }
             }
         }
         HStack {
-            if let s = short.screen, let file = studio.folder?.appending(path: s.picture), s.clip != clip || (s.word ?? "") != word {
-                Button("Use it") { Task { if await studio.act("Checking the picture…", { _ = try await $0.setPicture(short.id, file, clip: clip, word: word.isEmpty ? nil : word) }) { close() } } }.buttonStyle(.pillProminent)
+            if moved {
+                Button("Use it") { Task { if await studio.act(nil, { _ = try await $0.moveScreen(short.id, clip: clip, word: word.isEmpty && !film ? nil : word, until: film ? max(clip, until) : nil, start: film ? start : nil) }) { close() } } }.buttonStyle(.pillProminent)
             }
-            if short.screen == nil { Button("Choose picture", action: choose).buttonStyle(.pillProminent) } else { Button("Choose another picture", action: choose) }
+            if short.screen == nil { Button("Choose recording or screenshot", action: choose).buttonStyle(.pillProminent) } else { Button("Choose another", action: choose) }
             if short.screen != nil { Button("No app screen") { Task { if await studio.act(nil, { _ = try await $0.removeScreen(short.id) }) { close() } } } }
             Button("Back", action: close)
         }
         .disabled(studio.busy != nil)
-        .onAppear { clip = short.screen?.clip ?? max(0, short.lines.count - 2); word = short.screen?.word ?? "" }
+        .onAppear(perform: fill)
+    }
+
+    private func fill() {
+        clip = short.screen?.clip ?? max(0, short.lines.count - 2); until = short.screen?.until ?? clip
+        word = short.screen?.word ?? ""; start = short.screen?.start ?? 0
     }
 
     private func choose() {
-        guard let f = StudioModel.pickFile([.png, .jpeg, .heic], "Choose a screenshot of your app") else { return }
-        Task { if await studio.act("Checking the picture…", { _ = try await $0.setPicture(short.id, f, clip: clip, word: word.isEmpty ? nil : word) }) { close() } }
+        Task { if await StudioScreen.choose(studio, short) { close() } }
+    }
+
+    /// Also used beside the words of an app demo. Where it shows follows the kind of Short and can be changed here.
+    static func choose(_ studio: StudioModel, _ short: Short) async -> Bool {
+        guard let f = StudioModel.pickFile([.png, .jpeg, .heic, .mpeg4Movie, .quickTimeMovie], "Choose a screen recording (at most 3 minutes) or a screenshot of your app") else { return false }
+        return await studio.act("Checking the file…") { _ = try await $0.setPicture(short.id, f) }
     }
 }
 

@@ -110,10 +110,10 @@ public struct StudioScenes: Sendable {
 
 /// How the four lines are built. Saved as text: a file from a newer version with another kind still opens.
 public enum ShortKind: String, CaseIterable, Sendable, Identifiable {
-    case talk, problem, news
+    case talk, problem, news, demo
     public var id: String { rawValue }
     public var name: String {
-        switch self { case .talk: "One clear point"; case .problem: "Problem, then fix"; case .news: "What's new" }
+        switch self { case .talk: "One clear point"; case .problem: "Problem, then fix"; case .news: "What's new"; case .demo: "App demo" }
     }
     /// What the writing AI is told.
     var order: String {
@@ -121,10 +121,11 @@ public enum ShortKind: String, CaseIterable, Sendable, Identifiable {
         case .talk: "Build: one clear point, told from the presenter's own day. Line 1 opens it, lines 2 and 3 make it concrete, line 4 closes."
         case .problem: "Build: line 1 names an everyday problem the viewer knows, line 2 shows why the usual way fails, line 3 shows how the app helps, line 4 closes."
         case .news: "Build: line 1 says what can be done now that wasn't possible before, lines 2 and 3 show one or two new things from the “What is new” text, line 4 closes. Only things named there are new."
+        case .demo: "Build: line 1 says what the viewer will see done in the app. Lines 2 and 3 are heard while a recording of the app fills the picture: say step by step what happens there, in the order a person would tap. Line 4 closes."
         }
     }
 
-    /// The kind that was used longest ago. `before`: kinds of earlier Shorts, newest first.
+    /// The kind that was used longest ago; an app demo only when chosen, because it needs a recording. `before`: kinds of earlier Shorts, newest first.
     public static func next(news: Bool, before: [String?]) -> ShortKind {
         if news { return .news }
         let seen = before.map { $0.flatMap(ShortKind.init) ?? .talk }

@@ -508,39 +508,87 @@ public actor StudioEngine {
         return s
     }
 
-    /// The app screen (or the end card's icon) is a picture from outside too: checked and copied by the helper.
-    public func setPicture(_ id: String, _ file: URL, icon: Bool = false, clip: Int? = nil, word: String? = nil) async throws -> Short {
+    /// The app screen (or the end card's icon) is a file from outside too: checked by the helper. Of a picture only the
+    /// helper's copy is kept; a recording of the app stays in the folder as it came and is opened only by the helper.
+    /// `until`: the last clip a recording goes on through. An app demo shows it through the two middle clips at once.
+    public func setPicture(_ id: String, _ file: URL, icon: Bool = false, clip: Int? = nil, word: String? = nil, until: Int? = nil, start from: Double? = nil) async throws -> Short {
         let (start, folder) = try load(id)
         try mustBe(start, .idea, .picture, .clips, .ready)
         if let clip, !(0..<max(1, start.lines.count)).contains(clip) { throw StudioError("There is no clip \(clip + 1).") }
+        let moving = !icon && StudioRules.clipEndings.contains(file.pathExtension.lowercased())
         let raw = try bring(file, into: folder)
-        defer { drop([raw], folder) }
-        guard let a = try await checked(.init(items: [.init(file: raw, kind: .picture, name: (icon ? "icon-" : "screen-") + UUID().uuidString.prefix(8).lowercased())]), folder).first,
-              let picture = a.picture else { throw StudioError("“\(StudioScript.clean(file.lastPathComponent, 80))” isn't a normal picture (PNG, JPEG or HEIC).") }
-        var old: String?
+        var keep = false
+        defer { if !keep { drop([raw], folder) } }
+        guard let a = try await checked(.init(items: [.init(file: raw, kind: moving ? .clip : .picture, name: (icon ? "icon-" : "screen-") + UUID().uuidString.prefix(8).lowercased())]), folder).first,
+              let picture = a.picture else { throw StudioError("“\(StudioScript.clean(file.lastPathComponent, 80))” \(moving ? "isn't a normal video (MP4 or MOV) of at most 3 minutes." : "isn't a normal picture (PNG, JPEG or HEIC).")") }
+        var old: [String?] = []
         do {
             let s = try change(id) { s in
                 try mustBe(s, .idea, .picture, .clips, .ready)
-                if icon { old = s.icon; s.icon = picture } else {
-                    old = s.screen?.picture
+                if icon { old = [s.icon]; s.icon = picture } else if moving {
+                    old = [s.screen?.picture, s.screen?.video]
+                    let demo = s.kind == ShortKind.demo.rawValue, last = max(0, s.lines.count - 1), at = clip ?? (demo ? min(1, last) : max(0, last - 1))
+                    s.screen = .init(picture: picture, clip: at, word: demo && word == nil ? nil : Self.cue(word, s, at), video: raw, seconds: a.seconds)
+                    try Self.place(&s, until: until ?? (demo && clip == nil ? max(at, last - 1) : nil), start: from)
+                    if let mark = StudioPickup.mark(file) { s.taken = Array(((s.taken ?? []) + [mark]).suffix(200)) }   // never taken for a clip
+                } else {
+                    old = [s.screen?.picture, s.screen?.video]
                     let at = clip ?? max(0, s.lines.count - 2)
                     s.screen = .init(picture: picture, clip: at, word: word.map { StudioScript.clean($0, 60) } ?? (s.lines.indices.contains(at) ? Self.middleWord(s.lines[at].text) : nil))
                 }
                 if s.state == .ready { s.state = .finishing; s.checks = nil }
             }
-            drop([old], folder)
+            keep = moving
+            drop(old, folder)
             if s.state == .finishing { finish(id) }
             return s
         } catch { drop([picture], folder); throw error }
     }
 
+    /// From which word on: nil takes one from the middle, empty means from the start of the clip.
+    private static func cue(_ word: String?, _ s: Short, _ at: Int) -> String? {
+        guard let word else { return s.lines.indices.contains(at) ? middleWord(s.lines[at].text) : nil }
+        let w = StudioScript.clean(word, 60)
+        return w.isEmpty ? nil : w
+    }
+
+    private static func place(_ s: inout Short, until: Int?, start: Double?) throws {
+        guard var screen = s.screen else { return }
+        if let until {
+            guard (screen.clip..<max(1, s.lines.count)).contains(until) else { throw StudioError("The app screen can end at clip \(screen.clip + 1) to \(max(1, s.lines.count)).") }
+            screen.until = until == screen.clip ? nil : until
+        }
+        if let start {
+            guard start >= 0, start < (screen.seconds ?? 0) - 0.5 else { throw StudioError("The recording has \(Int(screen.seconds ?? 0)) seconds. Start earlier.") }
+            screen.start = start == 0 ? nil : start
+        }
+        s.screen = screen
+    }
+
+    /// Shows the app screen that is there at another moment.
+    public func moveScreen(_ id: String, clip: Int, word: String?, until: Int? = nil, start: Double? = nil) throws -> Short {
+        let s = try change(id) { s in
+            try mustBe(s, .idea, .picture, .clips, .ready)
+            guard let old = s.screen else { throw StudioError("There is no app screen yet.") }
+            guard (0..<max(1, s.lines.count)).contains(clip) else { throw StudioError("There is no clip \(clip + 1).") }
+            let cue = old.video != nil ? Self.cue(word, s, clip) : word.map { StudioScript.clean($0, 60) } ?? (s.lines.indices.contains(clip) ? Self.middleWord(s.lines[clip].text) : nil)
+            s.screen?.clip = clip; s.screen?.until = nil; s.screen?.word = cue
+            if old.video != nil { try Self.place(&s, until: until, start: start) }
+            if s.screen != old, s.state == .ready { s.state = .finishing; s.checks = nil }
+        }
+        if s.state == .finishing { finish(id) }
+        return s
+    }
+
     public func removeScreen(_ id: String) throws -> Short {
+        let (before, folder) = try load(id)
         let s = try change(id) { s in
             try mustBe(s, .idea, .picture, .clips, .ready)
             guard s.screen != nil else { return }
             s.screen = nil
             if s.state == .ready { s.state = .finishing; s.checks = nil }
         }
+        drop([before.screen?.video], folder)
         if s.state == .finishing { finish(id) }
         return s
     }
@@ -570,7 +618,10 @@ public actor StudioEngine {
     static func project(_ s: Short) throws -> StudioProject {
         let clips = try s.lines.enumerated().map { n, line -> StudioProject.Clip in
             guard s.clips.indices.contains(n), let c = s.clips[n] else { throw StudioError("Clip \(n + 1) is missing.") }
-            let screen = s.screen.flatMap { $0.clip == n ? StudioProject.Screen(image: $0.picture, x: 690, y: 130, width: 330, fullFromWord: $0.word) : nil }
+            let screen = s.screen.flatMap { c in
+                (c.clip...max(c.clip, c.video == nil ? c.clip : c.until ?? c.clip)).contains(n)
+                    ? StudioProject.Screen(image: c.picture, x: 690, y: 130, width: 330, fullFromWord: n == c.clip ? c.word : nil, video: c.video, start: c.start, goesOn: n > c.clip ? true : nil) : nil
+            }
             return .init(file: c.file, line: line.text, label: line.label, screen: screen)
         }
         let end = s.icon.map { StudioProject.EndCard(icon: $0, name: s.app, line: "On the App Store", note: "Link on my channel") }
@@ -1113,7 +1164,7 @@ public actor StudioEngine {
         var count = 0
         for id in ids where oldOnes().contains(where: { $0.id == id }) {
             guard let (s, folder) = try? load(id) else { continue }
-            for name in (s.clips + [s.kept]).compactMap({ $0?.file }) { try? FileManager.default.trashItem(at: folder.appending(path: name), resultingItemURL: nil) }
+            for name in (s.clips + [s.kept]).map({ $0?.file }) + [s.screen?.video] { guard let name else { continue }; try? FileManager.default.trashItem(at: folder.appending(path: name), resultingItemURL: nil) }
             let copy = tools.privateFolder.appending(path: id, directoryHint: .isDirectory)
             if FileManager.default.fileExists(atPath: copy.path) { try? FileManager.default.trashItem(at: copy, resultingItemURL: nil) }
             if var row = table[id] { row.cleaned = true; keep(row) }

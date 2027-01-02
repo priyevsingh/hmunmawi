@@ -27,6 +27,15 @@ public struct Finisher: Sendable {
         var large: CIImage?
         /// Frame (in the finished video) from which the large app screen is shown.
         var largeFrom: Int?
+        var recording: Recording?
+    }
+    /// The app's own recording, large from `playFrom` (frame in the finished video), also through the clips after it.
+    private struct Recording {
+        var clip: MediaFiles.Clip
+        var start: Double
+        var playFrom: Int
+        var width: Int, height: Int
+        var mask: CIImage
     }
     private struct Timed { var from: Int; var to: Int; var image: CIImage }
 
@@ -68,7 +77,27 @@ public struct Finisher: Sendable {
             }
 
             var part = Part(clip: clip, from: from, frames: frames, firstFrame: frame)
-            if let screen = item.screen {
+            if let screen = item.screen, let file = screen.video {
+                if screen.goesOn == true, let before = parts.last?.recording {
+                    part.recording = before; part.largeFrom = frame
+                } else {
+                    let film = try await MediaFiles.clip(folder.file(file, maxBytes: MediaFiles.maxClipBytes))
+                    let start = min(max(0, screen.start ?? 0), max(0, film.seconds - 0.5)), ratio = film.size.height / film.size.width
+                    if let word = screen.fullFromWord {
+                        // A word that wasn't heard: from the middle of the clip, so the app is always seen.
+                        let wanted = Captions.pieces(word, language: language)
+                        let spoken = heard == nil ? nil : timed.first { !wanted.isEmpty && Captions.pieces($0.word, language: language) == wanted }
+                        part.largeFrom = spoken.map { min(frame + frames, max(frame, at($0.start + offset - 0.1))) } ?? frame + frames / 2
+                        let still = try await Checker.still(film.asset, at: start, side: 960)
+                        part.small = try Overlay.card(still, crop: nil, x: screen.x, y: screen.y, width: min(screen.width, Int(717 / ratio)), radius: 34)
+                    } else { part.largeFrom = frame }
+                    // As wide as the video, or as tall as the room above the captions. Even numbers, as video needs them.
+                    let width = max(16, Int(min(1_016, 1_300 / ratio)) / 2 * 2), height = max(16, Int(CGFloat(width) * ratio) / 2 * 2)
+                    let y = max(100, (1_400 - height) / 2)
+                    part.recording = .init(clip: film, start: start, playFrom: part.largeFrom!, width: width, height: height,
+                                           mask: try Overlay.mask(x: (Overlay.width - width) / 2, y: y, width: width, height: height, radius: 48))
+                }
+            } else if let screen = item.screen {
                 let image = try MediaFiles.picture(folder.file(screen.image, maxBytes: MediaFiles.maxPictureBytes))
                 part.small = try Overlay.card(image, crop: screen.crop, x: screen.x, y: screen.y, width: screen.width, radius: 34)
                 if let word = screen.fullFromWord {
@@ -270,7 +299,7 @@ public struct Finisher: Sendable {
         // No colour management: the clip's own values go through unchanged, as the websites that show it expect.
         let painter = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false, .name: "studio"])
         let plain = try Overlay.plainBackground()
-        var fed = 0, partIndex = -1, pictures: ClipPictures?
+        var fed = 0, partIndex = -1, pictures: ClipPictures?, film: (from: Int, pictures: ClipPictures)?
         /// Gives the writer all the sound it will take, and tells it at once when that was the last of it: while it still
         /// expects sound it takes no more pictures, and both would wait for each other for ever.
         func feedSound() throws {
@@ -290,13 +319,18 @@ public struct Finisher: Sendable {
                 let p = parts[partIndex]
                 pictures = try ClipPictures(p.clip, from: p.from, to: p.from + Double(p.frames) / Double(Self.rate))
             }
+            if frame < clipFrames, let r = parts[partIndex].recording, frame >= parts[partIndex].largeFrom ?? .max {
+                if film?.from != r.playFrom {
+                    film = (r.playFrom, try ClipPictures(recording: r.clip, from: r.start, to: r.start + Double(clipFrames - r.playFrom) / Double(Self.rate), width: r.width, height: r.height))
+                }
+            } else { film = nil }
             try autoreleasepool {
                 let image: CIImage
                 if frame >= clipFrames, let end {
                     image = end
                 } else {
                     let p = parts[partIndex]
-                    image = try composed(p, pictures: pictures, frame: frame, plain: plain, layers: layers)
+                    image = try composed(p, pictures: pictures, film: film?.pictures, frame: frame, plain: plain, layers: layers)
                 }
                 var buffer: CVPixelBuffer?
                 guard let pool = adaptor.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let buffer else { throw EncoderProblem() }
@@ -308,7 +342,7 @@ public struct Finisher: Sendable {
             }
             if frame % 15 == 0 { progress("video", Double(frame) / Double(total)) }
         }
-        pictures = nil
+        pictures = nil; film = nil
         video.markAsFinished()
         while fed < sound.count {
             guard writer.status == .writing else { throw EncoderProblem() }
@@ -322,10 +356,15 @@ public struct Finisher: Sendable {
         try folder.swapIn(partial, as: folder.video)
     }
 
-    private func composed(_ part: Part, pictures: ClipPictures?, frame: Int, plain: CIImage, layers: [Timed]) throws -> CIImage {
+    private func composed(_ part: Part, pictures: ClipPictures?, film: ClipPictures?, frame: Int, plain: CIImage, layers: [Timed]) throws -> CIImage {
         let inClip = Double(frame - part.firstFrame) / Double(Self.rate)
         var image: CIImage
-        if let from = part.largeFrom, frame >= from, let large = part.large {
+        if let from = part.largeFrom, frame >= from, let r = part.recording {
+            guard let picture = film?.picture(at: r.start + Double(frame - r.playFrom) / Double(Self.rate)), film?.failed == false else { throw StudioError("The recording of the app can't be read to the end.") }
+            let place = r.mask.extent.origin
+            image = CIImage(cvPixelBuffer: picture).transformed(by: CGAffineTransform(translationX: place.x, y: place.y))
+                .applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: r.mask]).composited(over: plain)
+        } else if let from = part.largeFrom, frame >= from, let large = part.large {
             image = large.composited(over: plain)
         } else {
             guard let picture = pictures?.picture(at: part.from + inClip), pictures?.failed == false else { throw StudioError("The picture of a clip can't be read to the end.") }

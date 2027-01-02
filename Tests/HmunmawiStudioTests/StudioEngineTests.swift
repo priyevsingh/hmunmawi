@@ -553,6 +553,40 @@ struct Studio {
         #expect(s.helper.runs.now == 4)
     }
 
+    @Test func aRecordingOfTheAppIsKeptMovedAndTakenOut() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.ready(), folder = try #require(await s.engine.folder(id))
+        func there(_ n: String?) -> Bool { n.map { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) } ?? false }
+        var r = try await s.engine.setPicture(id, s.file("app.mov", "film"), clip: 1, word: "", until: 2)
+        let screen = try #require(r.screen)
+        #expect(there(screen.video) && there(screen.picture) && screen.word == nil && screen.until == 2)
+        try await s.reach(id, .ready)
+        let p = try StudioEngine.project(try await s.engine.short(id))
+        #expect(p.clips.map { $0.screen?.video != nil } == [false, true, true, false] && p.clips[2].screen?.goesOn == true && p.clips[1].screen?.goesOn == nil)
+        await #expect(throws: StudioError.self) { _ = try await s.engine.moveScreen(id, clip: 2, word: "", until: 1) }
+        await #expect(throws: StudioError.self) { _ = try await s.engine.moveScreen(id, clip: 1, word: "", start: 900) }
+        r = try await s.engine.moveScreen(id, clip: 3, word: "")
+        #expect(r.screen?.clip == 3 && r.screen?.until == nil && r.screen?.video == screen.video && r.state == .finishing)
+        try await s.reach(id, .ready)
+        let runs = s.helper.runs.now
+        #expect(try await s.engine.moveScreen(id, clip: 3, word: "").state == .ready && s.helper.runs.now == runs)   // nothing new, nothing made again
+        r = try await s.engine.removeScreen(id)
+        #expect(r.screen == nil && !there(screen.video))
+        try await s.reach(id, .ready)
+    }
+
+    @Test func anAppDemoShowsItInTheMiddle() async throws {
+        let s = try Studio(); defer { s.clean() }; try await s.engine.open()
+        let id = try await s.idea()
+        _ = try await s.engine.setIdea(id, kind: .demo)
+        let r = try await s.engine.setPicture(id, s.file("app.mp4", "film"))
+        #expect(r.screen?.clip == 1 && r.screen?.until == 2 && r.screen?.word == nil && r.taken?.count == 1)
+        var bad = r; bad.screen?.until = 0
+        #expect(!bad.isSane)
+        bad = r; bad.screen?.video = "../x.mp4"
+        #expect(!bad.isSane)
+    }
+
     @Test func aShortFileFromOutsideIsChecked() async throws {
         let s = try Studio(); defer { s.clean() }; try await s.engine.open()
         let id = try await s.idea(), folder = try #require(await s.engine.folder(id))

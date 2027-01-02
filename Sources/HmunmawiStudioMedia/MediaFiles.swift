@@ -95,20 +95,43 @@ enum MediaFiles {
 /// Reads a clip's pictures in order and answers which one is on screen at a time. Holds two pictures at most.
 final class ClipPictures {
     private let reader: AVAssetReader
-    private let output: AVAssetReaderTrackOutput
+    private let output: AVAssetReaderOutput
     private var current: CVPixelBuffer?
     private var next: (at: Double, picture: CVPixelBuffer)?
     private(set) var failed = false
+
+    /// A recording of the app: upright, in the asked size, in normal colours whatever it was recorded in (also HDR), and at
+    /// an even 30 pictures a second, which a phone's own recording doesn't have.
+    init(recording clip: MediaFiles.Clip, from: Double, to: Double, width: Int, height: Int) throws {
+        reader = try AVAssetReader(asset: clip.asset)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600), end: CMTime(seconds: min(to, clip.seconds), preferredTimescale: 600))
+        var layer = AVVideoCompositionLayerInstruction.Configuration(assetTrack: clip.video)
+        layer.setTransform(clip.transform.concatenating(CGAffineTransform(scaleX: CGFloat(width) / clip.size.width, y: CGFloat(height) / clip.size.height)), at: .zero)
+        let whole = AVVideoCompositionInstruction.Configuration(layerInstructions: [.init(configuration: layer)], timeRange: CMTimeRange(start: .zero, duration: CMTime(seconds: clip.seconds + 1, preferredTimescale: 600)))
+        let plan = AVVideoComposition(configuration: .init(colorPrimaries: AVVideoColorPrimaries_ITU_R_709_2, colorTransferFunction: AVVideoTransferFunction_ITU_R_709_2, colorYCbCrMatrix: AVVideoYCbCrMatrix_ITU_R_709_2,
+                                                           frameDuration: CMTime(value: 1, timescale: 30), instructions: [AVVideoCompositionInstruction(configuration: whole)], renderSize: CGSize(width: width, height: height)))
+        let pictures = AVAssetReaderVideoCompositionOutput(videoTracks: [clip.video], videoSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Int](), kCVPixelBufferMetalCompatibilityKey as String: true])
+        pictures.videoComposition = plan
+        pictures.alwaysCopiesSampleData = false
+        output = pictures
+        guard reader.canAdd(output) else { throw StudioError("The recording of the app can't be read.") }
+        reader.add(output)
+        guard reader.startReading() else { throw StudioError("The recording of the app can't be read.") }
+        advance()
+    }
 
     init(_ clip: MediaFiles.Clip, from: Double, to: Double) throws {
         reader = try AVAssetReader(asset: clip.asset)
         // Starts one picture early, so the first one asked for is always there.
         let start = max(0, from - 0.1)
         reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 48_000), end: CMTime(seconds: to + 0.1, preferredTimescale: 48_000))
-        output = AVAssetReaderTrackOutput(track: clip.video, outputSettings: [
+        let pictures = AVAssetReaderTrackOutput(track: clip.video, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Int](), kCVPixelBufferMetalCompatibilityKey as String: true])
-        output.alwaysCopiesSampleData = false
+        pictures.alwaysCopiesSampleData = false
+        output = pictures
         guard reader.canAdd(output) else { throw StudioError("The picture of a clip can't be read.") }
         reader.add(output)
         guard reader.startReading() else { throw StudioError("The picture of a clip can't be read.") }

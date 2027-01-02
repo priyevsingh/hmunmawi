@@ -37,6 +37,13 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
         public var clip: Int
         /// From this spoken word on it fills the video. Missing: it stays small.
         public var word: String?
+        /// The raw recording of the app, opened only by the helper; `picture` is then its safe still. Missing: a picture.
+        public var video: String?
+        public var seconds: Double?
+        /// Second of the recording at which it starts to play.
+        public var start: Double?
+        /// The last clip it goes on through, from 0. Missing: only `clip`.
+        public var until: Int?
     }
     public struct Problem: Codable, Sendable, Equatable {
         /// What the one main button does.
@@ -160,9 +167,9 @@ public struct Short: Codable, Sendable, Equatable, Identifiable {
             && lines.count <= 20 && clips.count <= 20 && lines.allSatisfy { $0.text.count <= 1_000 && ($0.label?.count ?? 0) <= 200 }
             && (kind?.count ?? 0) <= 40 && (openings?.count ?? 0) <= 5 && (openings ?? []).allSatisfy { $0.count <= 1_000 }
             && (clips.isEmpty || clips.count == lines.count) && warnings.count <= 50 && refused.count <= 50 && (taken?.count ?? 0) <= 200 && (fromFlow?.media.count ?? 0) <= 200
-            && name(picture) && name(icon) && name(screen?.picture) && (clips + [kept]).allSatisfy { name($0?.file) && name($0?.picture) }
+            && name(picture) && name(icon) && name(screen?.picture) && name(screen?.video) && (clips + [kept]).allSatisfy { name($0?.file) && name($0?.picture) }
             && (runs?.count ?? 0) <= 21 && (runs ?? []).allSatisfy { $0.isSane && $0.short == id } && (lost?.count ?? 0) <= 1_000
-            && (redo.map { clips.indices.contains($0) } ?? true) && (screen.map { (0..<20).contains($0.clip) } ?? true)
+            && (redo.map { clips.indices.contains($0) } ?? true) && (screen.map { (0..<20).contains($0.clip) && ($0.clip..<20).contains($0.until ?? $0.clip) && (0...180).contains($0.start ?? 0) && (0...200).contains($0.seconds ?? 0) && ($0.word?.count ?? 0) <= 200 } ?? true)
     }
 }
 

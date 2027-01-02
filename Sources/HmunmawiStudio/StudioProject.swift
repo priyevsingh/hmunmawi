@@ -29,8 +29,15 @@ public struct StudioProject: Codable, Sendable {
         public var fullFromWord: String?
         /// The note shown while it is large.
         public var fullLabel: String?
+        /// A recording that plays without its sound once it is large; `image` isn't used then. Without a word it is large at once.
+        public var video: String?
+        /// Second of the recording at which it starts.
+        public var start: Double?
+        /// Goes on from where the recording was at the end of the clip before.
+        public var goesOn: Bool?
 
-        public init(image: String, crop: [Int]? = nil, x: Int, y: Int, width: Int, fullFromWord: String? = nil, fullLabel: String? = nil) {
+        public init(image: String, crop: [Int]? = nil, x: Int, y: Int, width: Int, fullFromWord: String? = nil, fullLabel: String? = nil, video: String? = nil, start: Double? = nil, goesOn: Bool? = nil) {
+            self.video = video; self.start = start; self.goesOn = goesOn
             self.image = image; self.crop = crop; self.x = x; self.y = y; self.width = width
             self.fullFromWord = fullFromWord; self.fullLabel = fullLabel
         }

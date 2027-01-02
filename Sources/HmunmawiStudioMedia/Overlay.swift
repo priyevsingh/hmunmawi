@@ -100,6 +100,14 @@ enum Overlay {
         return try placed(c, centre: CGPoint(x: CGFloat(x) + CGFloat(w) / 2, y: CGFloat(y) + CGFloat(h) / 2))
     }
 
+    /// Keeps a moving picture of this size in round corners, its top left at x, y.
+    static func mask(x: Int, y: Int, width w: Int, height h: Int, radius: CGFloat) throws -> CIImage {
+        let c = try context(w, h)
+        c.setFillColor(white)
+        c.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerWidth: radius, cornerHeight: radius, transform: nil)); c.fillPath()
+        return try placed(c, centre: CGPoint(x: CGFloat(x) + CGFloat(w) / 2, y: CGFloat(y) + CGFloat(h) / 2))
+    }
+
     static func rectangle(x: Int, y: Int, width w: Int, height h: Int, color: CGColor) throws -> CIImage {
         let c = try context(w, h)
         c.setFillColor(color); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
